@@ -1,0 +1,22 @@
+title = "Gather fails"
+stage = "Requests"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "steered"
+about = "Gather reports failed: the card stalls there for a person."
+
+[canary.expect]
+stage = "Gather"
+status = "stalled"
+
+[[canary.person]]
+at = "Requests"
+move = "Gather"
+
+[[canary.steer]]
+at = "Gather"
+outcome = "failed"
+summary = "No source could be fetched."

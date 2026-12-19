@@ -1,0 +1,219 @@
+# How to put a shipped preset on a board
+
+The nexus repository holds two complete presets in `presets/transit/`. Each folder holds the
+preset file, the capsule manifests its stages run and their briefing templates.
+
+| Preset | Stages | A card carries |
+|---|---|---|
+| `research` | Requests, Gather, Synthesize, Edit, Approve, Publish, Done. Ends with a published document | `question` |
+| `runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to merged code | `request`, `kind` and `commit_type` |
+
+runtime-rust-sdlc's `README.md`, in its folder, says what each stage does.
+
+The presets are not part of the npm package. Get them from the repository:
+
+```bash
+git clone https://github.com/murmur-nexus/nexus.git
+```
+
+In the commands below, `<presets>` is the `presets/transit` folder of that clone.
+
+---
+
+## Step 1 — install what the capsules run
+
+The presets pin different drivers, and each driver needs its own `mur`:
+
+| Preset | Driver its capsules pin | `mur` it needs |
+|---|---|---|
+| `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.9.0 or later; an older `mur` refuses it with `E-WIT-LEVEL-001`. A `mur` whose `mur version --json` lists `murmur:driver` 0.7.0 refuses it too |
+| `runtime-rust-sdlc` | `murmur/driver-claude-code` 0.15.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.16.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing. It needs nexus 0.2.0 or later too |
+
+Research's capsules run Claude Code on your login. Install, once per machine,
+the exact versions its capsule manifests pin:
+
+```bash
+mur install -g murmur/driver-claude-code@0.11.0
+mur install -g murmur/tool-read@0.5.0
+mur install -g murmur/tool-write@0.5.0
+mur install -g murmur/tool-edit@0.5.0
+mur install -g murmur/tool-find@0.5.0
+mur install -g murmur/tool-report@0.9.0
+```
+
+runtime-rust-sdlc's install puts its pinned versions into each capsule's folder, so it needs none
+of these. Each of its capsule stages runs at its own model, effort and thinking, set in its
+`preset.yaml`.
+
+--8<-- "includes/mur-pull-info.md"
+
+## Step 2 — install the preset into the project
+
+[`nexus transit preset install`](../reference/cli.md#installing-a-preset) copies the whole preset
+folder into `<project>/.nexus/transit/`, runs `mur install` in each capsule's folder and ends with
+the readiness report:
+
+```bash
+nexus transit preset install <presets>/research --project <project>
+```
+
+runtime-rust-sdlc declares parameters: which manifest set runs the capsules (`transport`), which
+sets are installed (`install_set1_process` and `install_set2_http`, both by default), each
+capsule's CPU and memory, the rustup, cargo, vendor and verify folders, the GitHub repository,
+whether the board merges, the trunk branch, coverage, and where the whole suite runs. At a
+terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
+every default. The repository defaults to the project's github.com `origin`, and the trunk to its
+head branch:
+
+```bash
+nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set allow_merge=false
+```
+
+Both manifest sets are installed, so switching the set that runs changes only `preset.yaml` and
+`.preset-install.json`, and checks only the new set's login or key:
+
+| Set | `transport` | Needs |
+|---|---|---|
+| `capsules/set1-process/` | `set1-process` (the default) | The `claude` CLI, logged in (`claude auth login`) or with a [setup token](../reference/cli.md#claude-code-with-a-setup-token) in `CLAUDE_CODE_OAUTH_TOKEN` |
+| `capsules/set2-http/` | `set2-http` | `ANTHROPIC_API_KEY` in mur's credentials |
+
+```bash
+nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set transport=set2-http
+```
+
+The install makes the cargo, vendor and verify folders when they are absent. The rustup folder must
+exist and hold `toolchains/`.
+
+`transport` must name an installed set; leaving out the set it names is refused before anything is
+written.
+
+Its `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the board's GitHub
+token, is set. Its `left to do` list names the command that starts its daemon and, when the token is
+not set, the `mur config set` command that stores it, with the permissions the token needs. Install
+it again with `--set <name>=<value>` to change one value; the others are kept, and so is any file you
+edited.
+
+Everything the board does on GitHub uses that one token, so the host needs no `gh` login. A private
+repository also needs a git credential on the host that can read it, because Transit fetches the
+trunk for each card with the host's git. Check the token and the fetch before you start the board:
+
+```bash
+bash .nexus/transit/scripts/board.sh preflight
+```
+
+It prints a `MISSING` line for each thing the board lacks, such as a program or a permission of the
+token, and a last line that names them all:
+
+```
+preflight: nothing was started. Missing: <first>; <second>
+```
+
+`board.sh start` runs the same check and refuses to start until everything is fixed. To check that
+the token can push, the check creates branches named `rsdlc-preflight-…` in the repository and
+deletes them.
+
+The board pushes its commits unsigned, also when your git config signs them. On a repository whose
+rules require signed commits on every branch, GitHub blocks the merge and the card stops for a
+person.
+
+A second board on another owner's repository needs its own token. Give that board its own variable
+with `--credential`; later installs of that board keep it:
+
+```bash
+nexus transit preset install <presets>/runtime-rust-sdlc --project <other-project> --credential github=GITHUB_TOKEN_<OWNER>
+mur config set -g credentials.GITHUB_TOKEN_<OWNER> <a token for that owner's repository>
+```
+
+The install's readiness report lists each capsule stage as `ready` or `refused`, with `mur doctor`'s
+findings under it, including a missing [harness login](../reference/cli.md#harness-logins), and the
+install exits 0 only when every capsule is ready. Run `nexus transit doctor` for the same report
+later. These warnings can appear and need no action:
+
+| Warning | Why it appears |
+|---|---|
+| `W-REG-003` | The machine still has older versions of these artifacts installed. Doctor lists them; the capsule runs the versions it pins |
+| Warnings about the host, such as `W-SEC-013` or `W-SEC-028` | They come from the machine's own settings and file modes under `~/.murmur`, not from the capsule |
+
+Research ships canary cards in `.nexus/transit/proving/`. Run them on a throwaway board before
+real work; it needs no login and leaves nothing behind:
+
+```bash
+nexus transit prove <project>/.nexus/transit
+```
+
+Each canary reads `met`, and the report lists what the canaries exercised. Add `--live` to have
+Edit's real capsule judge three syntheses with a planted defect and one clean one; its catch rate
+is under `judges`. See [Proving a preset](../reference/cli.md#proving-a-preset).
+
+## Step 3 — add a card
+
+Write a card file into `.nexus/transit/cards/` (see [Card files](../reference/card-files.md)). A
+research card:
+
+```toml
+id = "crd_019a5c3e8f0c7d4e8f6a7b8c9d0e1f2a"
+title = "WAL mode in SQLite"
+
+[fields]
+question = "What does SQLite's WAL mode change, and when is it the wrong choice?"
+```
+
+Import it:
+
+```bash
+nexus transit import
+```
+
+The import opens the board and writes `.nexus/transit/.gitignore`, which keeps the board's state
+out of git. Card files stay out of git too: see
+[What is committed](set-up-transit-in-a-repository.md#what-is-committed).
+
+## Step 4 — commit the board's process
+
+Add the [ignore lines](set-up-transit-in-a-repository.md#ignore-lines) for your project to its
+`.gitignore`, then commit the board's process: the preset, its capsules, templates and scripts, and
+both `.gitignore` files. Card files and board state stay out of git:
+
+```bash
+git add .gitignore .nexus/transit
+git commit -m "transit: board process"
+git push
+```
+
+runtime-rust-sdlc's rustup, cargo, vendor and verify folders belong to the machine that installed
+it, so the capsule manifests and `scripts/machine.conf` that name them stay out of the commit: the
+install lists them in `.git/info/exclude`. Anyone who clones the project runs the install once, and
+`git status` stays clean:
+
+```bash
+nexus transit preset install <presets>/runtime-rust-sdlc --project <clone>
+```
+
+See [Values that belong to one machine](../reference/cli.md#values-that-belong-to-one-machine).
+To run runtime-rust-sdlc's board on a Linux host and reach it from another device, see
+[Set up Transit in a repository](set-up-transit-in-a-repository.md).
+
+## Step 5 — run the board
+
+Move the card out of the first stage and run the board:
+
+```bash
+nexus transit mv 1 Gather
+nexus transit daemon
+```
+
+Approve runs nothing: when the card reaches it, read the synthesis with
+`nexus transit deliverables 1`, then publish with `nexus transit mv 1 Publish`.
+
+---
+
+## Summary
+
+| Step | How |
+|---|---|
+| Install | The driver, the four file tools and `tool-report` |
+| Install the preset | `nexus transit preset install <presets>/<name> --project <project>` |
+| Cards | `id`, `title` and the preset's fields, in `.nexus/transit/cards/`, then `nexus transit import` |
+| Commit | `.nexus/transit/`. For runtime-rust-sdlc, each other clone runs `preset install` once |
+| Run | `mv` out of the first stage, `daemon` |
+| Your part | Moving cards out of the first stage, approving research |

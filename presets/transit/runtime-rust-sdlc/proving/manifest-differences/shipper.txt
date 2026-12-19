@@ -1,0 +1,18 @@
+<   - { name: murmur/driver-claude-code, runtime: driver, version: "0.15.0" }
+>   - name: murmur/driver-anthropic
+>     runtime: driver
+>     version: "0.26.0"
+>     gateway:
+>       endpoint: https://api.anthropic.com
+>       api_key: ${ANTHROPIC_API_KEY}
+<   harness:
+<     paths:
+<       - { path: ~/.claude, access: read-write }
+<     allow: [api.anthropic.com]
+>     allow: []
+<     allow: [HOME, PATH, CLAUDE_CODE_OAUTH_TOKEN]
+>     allow: [HOME, PATH]
+<   transport: process
+>   transport: http
+<     artifact: murmur/driver-claude-code
+>     artifact: murmur/driver-anthropic

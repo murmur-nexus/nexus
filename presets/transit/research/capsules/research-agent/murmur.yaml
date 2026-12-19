@@ -1,0 +1,52 @@
+# The Gather stage's capsule: it reads sources on the web and writes a cited source set.
+# Each run starts from its briefing alone (no lifecycle.conversation), runs one task and
+# exits.
+# It also builds into an installable capsule with `mur build`.
+name: transit-research-agent
+version: 0.1.0
+runtime: capsule
+execution: static
+
+artifacts:
+  - { name: murmur/driver-claude-code, runtime: driver, version: "0.11.0" }
+  # Writes the task report Transit reads, one per session.
+  - name: murmur/tool-report
+    runtime: tool
+    version: "0.9.0"
+    capabilities: { state: { store: transitresearchagent } }
+  - { name: murmur/tool-read, runtime: tool, version: "0.5.0" }
+  - { name: murmur/tool-write, runtime: tool, version: "0.5.0" }
+  - { name: murmur/tool-edit, runtime: tool, version: "0.5.0" }
+  - { name: murmur/tool-find, runtime: tool, version: "0.5.0" }
+  # For open-web search instead of the two sites below, add Tavily and store its key with
+  # `mur config set -g credentials.TAVILY_API_KEY <key>`:
+  # - name: murmur/tool-tavily
+  #   runtime: tool
+  #   gateway:
+  #     endpoint: https://api.tavily.com
+  #     api_key: ${TAVILY_API_KEY}
+
+capabilities:
+  env:
+    allow: [HOME, PATH]
+  # What driver-claude-code declares the claude harness needs; the launch is refused
+  # (E-CAP-021) unless both are granted.
+  harness:
+    paths:
+      - { path: ~/.claude, access: read-write }
+  shell:
+    allow: [curl]
+  # mur grants curl the host's TLS trust store because this capsule declares network.allow.
+  # api.anthropic.com is the harness's own need (E-CAP-021 without it).
+  network:
+    allow: [api.anthropic.com, en.wikipedia.org, export.arxiv.org]
+
+inference:
+  transport: process
+  model: sonnet
+  max_turns: 30
+  driver:
+    artifact: murmur/driver-claude-code
+
+context:
+  record_store: transitresearchagent

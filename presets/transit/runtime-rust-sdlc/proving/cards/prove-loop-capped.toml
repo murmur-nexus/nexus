@@ -1,0 +1,50 @@
+title = "Loop cap"
+stage = "Intake"
+
+[fields]
+request = "Add --demo to the tally tool."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "Review rejects every time with Track: Build: Build's max_visits (6) stops the card (0.8.1: to_chosen has no max_rounds)"
+
+[canary.expect]
+stage = "Review"
+status = "stalled"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "steered Plan success"
+write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-prove-loop-capped.txt", "contracts/demo.md" = "contract.md" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "touch-list", uri = ".transit/touch.txt" }, { kind = "contract", uri = "contracts/demo.md" } ]
+
+[[canary.steer]]
+at = "Route"
+outcome = "success"
+summary = "steered Route success"
+write = { ".transit/seal.txt" = "seal.txt" }
+deliverables = [ { kind = "seal", uri = ".transit/seal.txt" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "steered Build success"
+write = { ".transit/build.md" = "build.md", ".transit/plan.md" = "plan-standard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Review.standard"
+outcome = "rejected"
+summary = "steered Review.standard rejected"
+write = { ".transit/verdict.md" = "verdict-rejected.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" } ]

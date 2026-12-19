@@ -1,0 +1,22 @@
+# tests/fixtures/transit-unblock/preset.yaml without its unblock and on_failure blocks.
+version: 2
+name: transit-unblock
+stages:
+  - name: Intake
+    executor: null
+    advance_on: manual
+  - name: Wait
+    executor: { type: script, apply: "true", reverse: "true" }
+    advance_on: external_confirmation
+    confirmed_by: merged
+    confirm_check:
+      command: 'if [ "$number" = 1 ]; then echo "pull request conflicts with main" >&2; exit 2; fi; echo merged; exit 0'
+      every: 1s
+  - name: Host
+    executor: null
+    advance_on: manual
+  # Done runs a script so that Host is not a terminal stage: a card resting at a
+  # terminal stage (nothing runs there or after it) waits on nobody.
+  - name: Done
+    executor: { type: script, apply: "true", reverse: "true" }
+    advance_on: executor_success

@@ -1,0 +1,158 @@
+# The VM board: Transit continuing work on murmur. Draft 3.
+# The coding pipeline (the coding-pipeline fixture) sized for murmur: the same stages,
+# document chain, templates and Review-to-Work loop, with the murmur-coder capsule and longer
+# timeouts for cargo. install.sh --vm renders this file to <murmur clone>/.nexus/transit/preset.yaml
+# and copies its templates beside it.
+#
+# Each card gets a shallow clone of murmur on its own branch, transit/<card id>. The capsule
+# commits there; Test pushes the branch and opens the pull request through murmur/tool-github,
+# whose token the gateway holds. A person merges; within five minutes Test's confirm_check sees
+# the merge with gh on this host and records pr-merged, and the card moves to Done. `nexus transit
+# event pr-merged --card <n>` still records it by hand.
+version: 2
+name: "Murmur coding"
+description: "Design, Work, Review with a rejection loop, Test opens a PR, a person merges."
+mode: transit
+
+workspace_provider:
+  type: git-clone
+  budget: 2                      # each clone carries its own cargo target/, several GB
+  config:
+    depth: 1
+    base: "@@VM_REPO@@-clones"
+
+max_concurrent_capsules: 2
+
+card_fields:
+  - { name: source_doc, type: file, label: "Source specification" }
+  - name: commit_type
+    type: select
+    options: [feat, fix, chore, docs, refactor, test, perf]
+    label: "Commit type"
+
+deliverable_kinds:
+  - { name: specification, label: "Slice document" }
+  - { name: brief, label: "Work prompt" }
+  - { name: release-note, label: "Release note" }
+  - { name: implementation-record, label: "Build summary" }
+  - { name: assessment, label: "Review document" }
+  - { name: artifact, label: "Pull request" }
+
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+    new_card_position: bottom
+
+  - name: Design
+    executor:
+      type: roster
+      roster: { manifest: capsules/murmur-coder/murmur.yaml }
+      template: templates/design.md
+      stage_intent: |
+        Read the card's source document and cut one slice from it. Produce a slice
+        document (the specification of this one change), a work prompt (a ready-to-run
+        instruction that becomes the implementation stage's entire brief) and a release
+        note: one user-facing sentence, or the literal opt-out. Do not change code.
+      timeout_secs: 1800
+    advance_on: executor_success
+    concurrency: 1
+    requires_fields: [commit_type]
+    produces: [specification, brief, release-note]
+    require_report: true
+    post_conditions:
+      - { deliverable_kind: specification, non_empty: true, sections: [Scope, Deliverables] }
+      - { deliverable_kind: brief, non_empty: true }
+      - { deliverable_kind: release-note, non_empty: true }
+
+  - name: Work
+    executor:
+      type: roster
+      roster: { manifest: capsules/murmur-coder/murmur.yaml }
+      template: templates/work.md
+      stage_intent: |
+        Implement the slice inside the card's own clone and branch, starting from Design's
+        work prompt as your brief. Run cargo test and cargo clippy scoped to the crates you
+        changed, and mkdocs build --strict if you touched docs/. Write a build summary with
+        a Summary section, because that section becomes the pull request description. If
+        the card is returning here after a failed review, the reviewer's findings come with
+        the brief, and this run addresses them.
+      timeout_secs: 7200
+    advance_on: executor_success
+    concurrency: 1
+    max_visits: 3
+    requires: [specification]
+    produces: [implementation-record]
+    require_report: true
+    post_conditions:
+      - { deliverable_kind: implementation-record, non_empty: true, sections: [Summary] }
+    confirmation_before_reverse: true
+    reverse_unattended: false
+
+  - name: Review
+    executor:
+      type: roster
+      roster: { manifest: capsules/murmur-coder/murmur.yaml }
+      template: templates/review.md
+      stage_intent: |
+        Review the implementation against the slice, in the card's clone, with the slice
+        document, the build summary and the release note in hand. Rerun the scoped tests.
+        Write a review document carrying an explicit verdict and any findings. A failing
+        verdict carries your findings to Work as its notes, in your own words.
+      timeout_secs: 2700
+    advance_on: executor_success
+    concurrency: 1
+    requires: [specification, implementation-record]
+    produces: [assessment]
+    require_report: true
+    post_conditions:
+      - { deliverable_kind: assessment, non_empty: true, sections: [Verdict, Findings] }
+    on_outcome:
+      rejected: { return_to: Work }
+      blocked: { stall: true }
+
+  - name: Test
+    executor:
+      type: roster
+      roster: { manifest: capsules/murmur-coder/murmur.yaml }
+      template: templates/test.md
+      stage_intent: |
+        Commit any outstanding work with a semantic message derived from the card, push
+        the card's branch and open a pull request whose description is the build
+        summary's Summary section followed by the release-note block. Never merge: only
+        a person merges, and only a confirmed merge moves the card on.
+      timeout_secs: 900
+    advance_on: external_confirmation
+    confirmed_by: pr-merged
+    confirmation_timeout: 7d
+    confirm_check:
+      # 0 with the merged pull request's URL; 1 while one is open; 2 when every pull request on the
+      # branch was closed unmerged, or there is none; 3 when gh itself failed (gh's own exit 1 is an
+      # error, never "not yet"). --repo, never the clone's remote: a capsule can rewrite its clone's
+      # .git/config, and this runs on the host. install.sh renders @@VM_GITHUB_REPO@@, the repository
+      # murmur-coder's tool-github is given.
+      command: |
+        prs=$(gh pr list --repo @@VM_GITHUB_REPO@@ --head "transit/$card_id" --state all --json state,url --jq '.[] | "\(.state) \(.url)"') || exit 3
+        merged=$(printf '%s\n' "$prs" | awk '$1 == "MERGED" { print $2; exit }')
+        if [ -n "$merged" ]; then echo "merged: $merged"; exit 0; fi
+        if printf '%s\n' "$prs" | grep -q '^OPEN '; then exit 1; fi
+        if [ -z "$prs" ]; then echo "no pull request has head transit/$card_id in @@VM_GITHUB_REPO@@" >&2; exit 2; fi
+        echo "closed without merging: $(printf '%s\n' "$prs" | awk '{ printf "%s%s", sep, $2; sep = " " }')" >&2; exit 2
+      every: 5m
+    concurrency: 1
+    requires: [implementation-record]
+    produces: [artifact]
+    require_report: true
+    preflight: [network]
+
+  - name: Done
+    executor: null
+    advance_on: manual
+    new_card_position: top
+    requires: [artifact]
+    # Tears the card's clone down once it is here; a clone holding uncommitted or unpushed work is kept and raises a person.
+    release_workspace: true
+
+  - name: Archive
+    executor: null
+    advance_on: manual

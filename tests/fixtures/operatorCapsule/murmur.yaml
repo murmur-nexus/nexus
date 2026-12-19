@@ -1,0 +1,52 @@
+name: ops
+version: "1.0.0"
+
+artifacts:
+  - name: murmur/driver-anthropic
+    runtime: driver
+    version: "0.26.0"
+    gateway:
+      endpoint: https://api.anthropic.com
+      api_key: ${ANTHROPIC_API_KEY}
+  - name: murmur/hook-compact
+    runtime: hook
+    version: "0.13.0"
+  - name: murmur/tool-transit-board-relay
+    runtime: tool
+    version: "0.1.0"
+    gateway:
+      endpoint: http://127.0.0.1:47391
+      api_key: ${NEXUS_TRANSIT_TOOL_KEY}
+    config:
+      board: "/srv/shop"
+      verbs: [read, retry, rerun, park, resolve, "log add"]
+      protect: ["Review", "Merge"]
+
+network:
+  authentication:
+    scheme: bearer
+
+capabilities:
+  shell:
+    allow: [git, cat, ls, head, tail, wc, grep, find, sed, diff]
+  limits:
+    deadline_seconds: 1200
+
+context:
+  max_tokens: 200000
+
+inference:
+  transport: http
+  model: claude-sonnet-5
+  thinking: enabled
+  system_prompt_file: ./instructions.md
+  driver:
+    artifact: murmur/driver-anthropic
+  compaction:
+    model: claude-sonnet-5
+
+lifecycle:
+  task_acceptance: queue
+  queue_depth: 8
+  after_task: sleep
+  conversation: threaded

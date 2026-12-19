@@ -1,0 +1,13 @@
+title = "A card at Edit with no synthesis"
+stage = "Edit"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "steered"
+about = "A card placed at Edit holds no synthesis, so Edit's requires holds it: nothing runs."
+
+[canary.expect]
+stage = "Edit"
+status = "idle"

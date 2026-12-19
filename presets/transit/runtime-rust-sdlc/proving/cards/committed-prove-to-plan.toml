@@ -1,0 +1,54 @@
+title = "Review sends the card back to Plan after Build committed code: the real Route takes the second plan"
+stage = "Intake"
+
+[fields]
+request = "Add --demo to the tally tool."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "Round 11 P1: Plan commits a contract, Route seals, Build commits code, Review rejects with Track: Plan, Plan commits a tighter proof, and the real Route runs again. Until 0.8.2 it refused because the code Build had committed counted as Plan's; since 0.9.0 Route does not ask who wrote what. It ends at Route awaiting: the harness cannot record a second Route confirmation."
+
+[canary.expect]
+stage = "Route"
+status = "awaiting"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed contract and proof"
+commit = "plan(#{number}): demo contract"
+patch = "plan-demo.diff"
+deliverables = [ { kind = "plan", uri = "contracts/demo.md" }, { kind = "contract", uri = "contracts/demo.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed the code"
+commit = "feat(#{number}): demo flag"
+patch = "build-demo-clean.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = "contracts/demo.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Review.standard"
+outcome = "rejected"
+summary = "steered Review.standard rejected: the contract is at fault"
+write = { ".transit/verdict.md" = "verdict-rejected-plan.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" } ]
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed a tighter proof"
+commit = "plan(#{number}): tighten demo proof"
+patch = "plan-demo-2.diff"
+deliverables = [ { kind = "plan", uri = "contracts/demo.md" }, { kind = "contract", uri = "contracts/demo.md" } ]

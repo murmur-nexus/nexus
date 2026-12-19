@@ -1,0 +1,24 @@
+# Fails with one problem: Panel binds a mur roster, and the board gives every stage a
+# git worktree, which mur run --roster cannot hand to its entry member (ADR 0017 d).
+version: 2
+name: "Multi-member workspace"
+mode: transit
+
+workspace_provider: { type: git-worktree }
+
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+
+  - name: Panel
+    executor:
+      type: roster
+      roster: { path: rosters/panel }
+      template: ../seven-stages/templates/review.md
+      stage_intent: "Review the card as a panel."
+    advance_on: executor_success
+
+  - name: Done
+    executor: null
+    advance_on: manual

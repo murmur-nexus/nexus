@@ -1,0 +1,39 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -26,6 +26,7 @@
+ 
+ fn main() -> ExitCode {
+     let mut json = false;
++    let mut max_line = false;
+     let mut files: Vec<String> = Vec::new();
+     for arg in std::env::args().skip(1) {
+         match arg.as_str() {
+@@ -38,6 +39,7 @@
+                 return ExitCode::SUCCESS;
+             }
+             "--json" => json = true,
++            "--max-line" => max_line = true,
+             a if a.starts_with("--") => {
+                 eprintln!("tally: unknown option {a}");
+                 return ExitCode::from(2);
+@@ -66,6 +68,20 @@
+         }
+     }
+ 
++    if max_line {
++        for (_, data) in &inputs {
++            let newlines = count(data).lines;
++            let longest = data
++                .split(|b| *b == b'\n')
++                .take(newlines)
++                .map(|l| l.len())
++                .max()
++                .unwrap_or(0);
++            println!("{longest}");
++        }
++        return ExitCode::SUCCESS;
++    }
++
+     for (name, data) in &inputs {
+         let c = count(data);
+         if json {

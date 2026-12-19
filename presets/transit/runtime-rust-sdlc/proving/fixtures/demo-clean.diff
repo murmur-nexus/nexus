@@ -1,0 +1,13 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -34,6 +34,10 @@ fn main() -> ExitCode {
+                 println!("{}", usage());
+                 return ExitCode::SUCCESS;
+             }
++            "--demo" => {
++                println!("demo");
++                return ExitCode::SUCCESS;
++            }
+             "--json" => json = true,
+             a if a.starts_with("--") => {
+                 eprintln!("tally: unknown option {a}");

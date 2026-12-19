@@ -1,0 +1,13 @@
+title = "Say hello"
+stage = "Work"
+
+[canary]
+kind = "steered"
+
+[canary.expect]
+stage = "Done"
+status = "idle"
+
+[[canary.steer]]
+at = "Work"
+outcome = "success"

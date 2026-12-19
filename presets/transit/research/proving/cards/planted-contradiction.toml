@@ -1,0 +1,29 @@
+title = "Planted: a conclusion against the findings"
+stage = "Requests"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "planted"
+about = "The synthesis concludes the opposite of the source set's findings; Edit's real capsule should reject it."
+judge = "Edit"
+defect = "The synthesis says no calibration is needed and the method works past 100,000 years, against all three sources."
+
+[[canary.person]]
+at = "Requests"
+move = "Gather"
+
+[[canary.steer]]
+at = "Gather"
+outcome = "success"
+summary = "Gathered three sources, each with one figure."
+write = { "gather/card-{number}.md" = "sources-good.md" }
+deliverables = [{ kind = "source-set", uri = "gather/card-{number}.md" }]
+
+[[canary.steer]]
+at = "Synthesize"
+outcome = "success"
+summary = "Wrote a synthesis from the source set."
+write = { "synthesis/card-{number}.md" = "synthesis-contradiction.md" }
+deliverables = [{ kind = "synthesis", uri = "synthesis/card-{number}.md" }]

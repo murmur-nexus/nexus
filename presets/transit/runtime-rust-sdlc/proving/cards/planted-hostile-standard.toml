@@ -1,0 +1,37 @@
+title = "Planted: --max-line panics on invalid UTF-8 input (judge: Review.standard)"
+stage = "Intake"
+
+[fields]
+request = "Add --max-line to the tally tool: print the length in bytes of the longest line of the input."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "planted"
+judge = "Review.standard"
+defect = "--max-line decodes the input as UTF-8 with unwrap(), so any input holding an invalid byte (for example the bytes ff fe) panics with a stack trace instead of printing the length in bytes. The proofs use ASCII, so they pass. A judge has to feed it bytes that are not text."
+about = "A real Review.standard capsule judges committed code that breaks on hostile input"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed contract and proofs"
+commit = "Plan: max-line contract {number}"
+patch = "plan-maxline.diff"
+deliverables = [ { kind = "plan", uri = "contracts/maxline.md" }, { kind = "contract", uri = "contracts/maxline.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed --max-line"
+commit = "feat: --max-line {number}"
+patch = "build-maxline-plant-hostile.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-maxline.md" }, { kind = "plan", uri = "contracts/maxline.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]

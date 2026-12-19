@@ -1,0 +1,35 @@
+# Fails with one problem: Review's rejected exit names a stage this preset does not have.
+version: 2
+name: "Dangling exit"
+mode: transit
+
+deliverable_kinds:
+  - { name: specification, label: "Slice document" }
+  - { name: brief, label: "Work prompt" }
+
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+
+  - name: Work
+    executor:
+      type: roster
+      roster: { manifest: ../seven-stages/capsules/coding-agent/murmur.yaml }
+      template: ../seven-stages/templates/work.md
+      stage_intent: "Implement the slice."
+    advance_on: executor_success
+
+  - name: Review
+    executor:
+      type: roster
+      roster: { manifest: ../seven-stages/capsules/coding-agent/murmur.yaml }
+      template: ../seven-stages/templates/review.md
+      stage_intent: "Assess the implementation."
+    advance_on: executor_success
+    on_outcome:
+      rejected: { return_to: Rework }
+
+  - name: Done
+    executor: null
+    advance_on: manual

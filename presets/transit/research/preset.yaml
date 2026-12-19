@@ -1,0 +1,123 @@
+# The research pipeline from docs/transit/transit-preset-spec.md ("Non-coding boards"),
+# made runnable: the same stages, kinds and routing, with Gather, Synthesize and Edit each
+# bound to a capsule manifest beside this file and briefed by templates/briefing.md, and
+# Publish the spec's script. Where it goes beyond the spec's example, a comment says so.
+# See ../README.md.
+version: 2
+name: "Research Pipeline"
+description: "Answer a research question: gather and cite sources, write a synthesis, have an editor judge it (sending it back when it does not hold up), and publish it once a person approves."
+mode: transit
+
+workspace_provider: { type: tmpdir, budget: 20 }
+max_concurrent_capsules: 8
+
+card_fields:
+  - { name: question, type: text, label: "Research question" }
+
+deliverable_kinds:
+  - { name: source-set,  label: "Gathered sources" }
+  - { name: synthesis,   label: "Synthesis" }
+  - { name: assessment,  label: "Editorial assessment" }
+  - { name: artifact,    label: "Published output" }
+
+stages:
+  - { name: Requests, executor: null, advance_on: manual }
+
+  - name: Gather
+    executor:
+      type: roster
+      roster: { manifest: capsules/research-agent/murmur.yaml }  # a single capsule: it gets the tmpdir
+      template: templates/briefing.md
+      stage_intent: |
+        Gather and cite sources that bear on the research question.
+        Write gather/card-<n>.md with a "## Findings" section (what the sources say that
+        bears on the question) and a "## Sources" section listing every URL you used, and
+        attach it as kind source-set.
+      timeout_secs: 900
+    advance_on: executor_success
+    concurrency: 4
+    produces: [source-set]
+    require_report: true
+    post_conditions:
+      - { deliverable_kind: source-set, non_empty: true, sections: [Findings, Sources] }
+
+  # Beyond the spec: require_report, the post-condition and max_visits, so a synthesis
+  # that keeps failing editorial review stops for a person on its third return.
+  - name: Synthesize
+    executor:
+      type: roster
+      roster: { manifest: capsules/writer-agent/murmur.yaml }
+      template: templates/briefing.md
+      stage_intent: |
+        Write a synthesis from the gathered sources.
+        Write synthesis/card-<n>.md, answering the question from the source-set and citing
+        its sources, and attach it as kind synthesis. Rewrite it on every run.
+      timeout_secs: 900
+    advance_on: executor_success
+    max_visits: 3
+    requires: [source-set]
+    produces: [synthesis]
+    require_report: true
+    post_conditions:
+      - { deliverable_kind: synthesis, non_empty: true }
+
+  # Beyond the spec: require_report.
+  - name: Edit
+    executor:
+      type: roster
+      roster: { manifest: capsules/editor-agent/murmur.yaml }
+      template: templates/briefing.md
+      stage_intent: |
+        Assess the synthesis. If it does not hold up, say why and to whom.
+        Write edit/card-<n>-<k>.md, where <k> is the next free number, with a "## Verdict"
+        section and a "## Findings" section, and attach it as kind assessment. When the
+        synthesis does not hold up, report rejected with a note for Synthesize saying what
+        it must fix.
+      timeout_secs: 600
+    advance_on: executor_success
+    requires: [synthesis]
+    produces: [assessment]
+    require_report: true
+    on_outcome:
+      rejected: { return_to: Synthesize }
+
+  - name: Approve
+    executor: null              # a human advances it
+    advance_on: manual
+    requires: [assessment]
+
+  # The spec's example: a script, which files no task report, so it has no
+  # require_report. It attaches the published file as an artifact by writing
+  # "artifact <path>" to $TRANSIT_DELIVERABLES, and the post-condition checks that file.
+  - name: Publish
+    executor:
+      type: script
+      apply: |
+        set -eu
+        synthesis="synthesis/card-${number}.md"
+        out="published/card-${number}.md"
+        if [ ! -s "$synthesis" ]; then
+          echo "there is no synthesis to publish at $synthesis" >&2
+          exit 1
+        fi
+        mkdir -p published
+        {
+          printf '# %s\n\n' "$title"
+          if [ -n "${question:-}" ]; then printf '**Question:** %s\n\n' "$question"; fi
+          cat "$synthesis"
+          if [ -f "gather/card-${number}.md" ] && ! grep -q '^## Sources' "$synthesis"; then
+            printf '\n'
+            sed -n '/^## Sources/,$p' "gather/card-${number}.md"
+          fi
+        } > "$out.partial"
+        mv "$out.partial" "$out"
+        printf 'artifact %s\n' "$out" >> "$TRANSIT_DELIVERABLES"
+        echo "published $PWD/$out"
+      reverse: |
+        rm -f "published/card-${number}.md"
+      timeout_secs: 60
+    advance_on: executor_success
+    produces: [artifact]
+    post_conditions: [{ deliverable_kind: artifact, non_empty: true }]
+
+  - { name: Done, executor: null, advance_on: manual }

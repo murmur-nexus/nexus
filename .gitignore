@@ -1,0 +1,54 @@
+# macOS
+.DS_Store
+src/.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+.DocumentRevisions-V100
+.TemporaryItems
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+# The temporary file tsup writes beside tsup.config.ts while it loads it; ignored so the
+# build info it embeds does not read the tree as dirty.
+tsup.config.bundled_*.mjs
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Env
+.env
+.env.local
+
+# Editor
+.vscode/
+.idea/
+
+# Murmur-specific
+.murmur/
+**/.nexus/*
+!/.nexus/transit/
+/.nexus/transit/cards/
+/.nexus/transit/proving/
+/.nexus/transit/DESIGN.md
+/.nexus/transit/CHANGELOG.md
+/.murmur-tool-editor-cache/
+/compaction.md
+/task.md
+/logs/
+
+# The manifest a stopped card's chat launches, written beside the capsule's own
+murmur.nexus-chat.yaml
+# npm run pack-release
+/release/

@@ -1,0 +1,17 @@
+title = "Approved with nothing to publish"
+stage = "Approve"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "steered"
+about = "A person moves a card with no synthesis to Publish; the real Publish script finds nothing to publish and exits 1."
+
+[canary.expect]
+stage = "Publish"
+status = "stalled"
+
+[[canary.person]]
+at = "Approve"
+move = "Publish"

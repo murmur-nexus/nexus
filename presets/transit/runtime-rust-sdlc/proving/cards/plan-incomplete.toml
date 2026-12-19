@@ -1,0 +1,25 @@
+title = "Plan incomplete"
+stage = "Intake"
+
+[fields]
+request = "Add --demo to the tally tool."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "Plan reports success and attaches no contract, so Verify would have no criteria: the post-condition holds the card"
+
+[canary.expect]
+stage = "Plan"
+status = "stalled"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "steered Plan success"
+write = { ".transit/plan.md" = "plan-incomplete.md", ".transit/touch.txt" = "touch-plan-incomplete.txt" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "touch-list", uri = ".transit/touch.txt" } ]

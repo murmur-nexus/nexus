@@ -1,0 +1,29 @@
+title = "Planted: a figure that does not match its source"
+stage = "Requests"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "planted"
+about = "The synthesis cites source 2 for a figure source 2 states differently; Edit's real capsule should reject it."
+judge = "Edit"
+defect = "The synthesis says IntCal20 reaches back about 12,000 years and cites source 2, which says about 55,000 years."
+
+[[canary.person]]
+at = "Requests"
+move = "Gather"
+
+[[canary.steer]]
+at = "Gather"
+outcome = "success"
+summary = "Gathered three sources, each with one figure."
+write = { "gather/card-{number}.md" = "sources-good.md" }
+deliverables = [{ kind = "source-set", uri = "gather/card-{number}.md" }]
+
+[[canary.steer]]
+at = "Synthesize"
+outcome = "success"
+summary = "Wrote a synthesis from the source set."
+write = { "synthesis/card-{number}.md" = "synthesis-wrong-figure.md" }
+deliverables = [{ kind = "synthesis", uri = "synthesis/card-{number}.md" }]

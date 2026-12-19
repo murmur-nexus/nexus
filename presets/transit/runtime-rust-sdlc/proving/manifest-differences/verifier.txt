@@ -1,0 +1,19 @@
+<   - { name: murmur/driver-claude-code, runtime: driver, version: "0.15.0" }
+>   - name: murmur/driver-anthropic
+>     runtime: driver
+>     version: "0.26.0"
+>     gateway:
+>       endpoint: https://api.anthropic.com
+>       api_key: ${ANTHROPIC_API_KEY}        # read from credentials.ANTHROPIC_API_KEY in ~/.murmur/config.yaml; the model never sees it
+<   harness:
+<     paths:
+<       - { path: ~/.claude, access: read-write }   # the claude-code driver keeps its login and sessions here
+<     allow: [api.anthropic.com]
+>     allow: []
+<     allow: [HOME, PATH, CLAUDE_CODE_OAUTH_TOKEN, RUSTUP_TOOLCHAIN, RUSTUP_HOME]
+>     allow: [HOME, PATH, RUSTUP_TOOLCHAIN, RUSTUP_HOME]
+>   shell_grace_secs: 45
+<   transport: process
+>   transport: http
+<     artifact: murmur/driver-claude-code
+>     artifact: murmur/driver-anthropic

@@ -1,0 +1,5 @@
+--- /dev/null
++++ b/hello.ts
+@@ -0,0 +1,2 @@
++export const hello = "world";
++console.log(hello);
