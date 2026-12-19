@@ -2,17 +2,27 @@
 
 A release is the npm package `@murmur-nexus/nexus-cli`: the bundled JavaScript, `package.json`, `README.md`,
 `LICENSE` and an `npm-shrinkwrap.json`, with murmur-sdk-ts built in. The presets stay in the
-repository. `npm run pack-release` builds the package and checks that it installs and starts. Publishing is a person's step; nothing publishes on its own.
+repository. `npm run pack-release` builds the package and checks that it installs and starts. Pushing
+a version tag publishes it.
 
 ## Steps
 
 1. Bump the minor with `npm version minor --no-git-tag-version`, which changes `package.json` and
    `package-lock.json`, and merge that change into `main`.
-2. From a clean checkout of `main`, run `npm test`, then `npm run pack-release`.
-3. Tag and publish with the commands under [Publishing](#publishing).
+2. Push the tag of that version from `main`:
 
-The version is what
-`nexus --version` prints and what a preset's `min_nexus_version` and a package's
+    ```bash
+    git tag -a v<version> -m "nexus <version>"
+    git push origin v<version>
+    ```
+
+The `Release` workflow (`.github/workflows/release.yml`) does the rest: it checks the tag against
+`package.json`, runs the tests and `npm run pack-release` with the newest released `murmur-sdk-ts`,
+publishes to npm and creates the GitHub release with the package attached. When nexus needs an SDK
+change, release the SDK first. To try the build without publishing, run the workflow by hand from the
+Actions tab.
+
+The version is what `nexus --version` prints and what a preset's `min_nexus_version` and a package's
 [`requires.nexus`](../reference/preset.md#the-versions-a-package-needs) are compared with.
 
 ## What `pack-release` does
@@ -48,7 +58,7 @@ Pass options after `--`: `npm run pack-release -- --out /tmp/rel`.
 
 `release/` is ignored by git.
 
-## Publishing
+## Publishing by hand
 
 The script prints these last, with the version and the commit filled in, and runs none of them. Run
 them in order, and skip the first two when the tag is already on GitHub. `--verify-tag` makes `gh`
@@ -57,7 +67,7 @@ refuse when the tag is not there.
 ```bash
 git tag -a v<version> -m "nexus <version>" <commit>
 git push origin v<version>
-npm publish release/murmur-nexus-nexus-cli-<version>.tgz --access public
+npm publish ./release/murmur-nexus-nexus-cli-<version>.tgz --access public
 gh release create v<version> --verify-tag release/murmur-nexus-nexus-cli-<version>.tgz release/murmur-nexus-nexus-cli-<version>.tgz.sha256
 ```
 
