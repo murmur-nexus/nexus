@@ -122,7 +122,7 @@ The oldest nexus that may drive the board, as a quoted `MAJOR.MINOR.PATCH` with 
 part. Absent, any nexus drives it.
 
 ```yaml
-min_nexus_version: "0.2.0"
+min_nexus_version: "0.3.0"
 ```
 
 | Command | On an older nexus |
@@ -2179,7 +2179,7 @@ the package as having an unknown key.
 ```yaml
 requires:
   mur: ">=0.16.0"
-  nexus: ">=0.2.0"
+  nexus: ">=0.3.0"
 ```
 
 | Key | Compared with |

@@ -31,7 +31,7 @@ then exits 2 without opening the window.
 | `--continue` | `-c` | Continue this folder's newest session |
 | `--resume [<id>]` | | Continue a session; with no id, pick one from a list that also shows running teams |
 | `--formation <frm_id>` | | Open a running team's member list |
-| `--version` | | Print the nexus version on one line, for example `0.2.0`. Wins over every other top-level flag |
+| `--version` | | Print the nexus version on one line, for example `0.3.0`. Wins over every other top-level flag |
 | `--json` | | With `--version`: print one JSON object: `name`, `version`, `commit`, `dirty` and `sdk`, the bundled murmur-sdk-ts (`name`, `version`, `commit`, `dirty`). `dirty` is `true` when the tree it was built from had uncommitted changes. A `commit` is `null` when nexus was not built from a git checkout |
 | `--help` | | Print help |
 
@@ -1034,7 +1034,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
   {"name":"GITHUB_TOKEN","declaredAs":["github"],"manifests":["capsules/set1-process/shipper/murmur.yaml","capsules/github/murmur.yaml"]}],
  "harnessLogins":[
   {"driver":"murmur/driver-claude-code","harness":"claude-code","tokenVariable":"CLAUDE_CODE_OAUTH_TOKEN","tokenNotAllowedIn":[]}],
- "requires":{"mur":">=0.16.0","nexus":">=0.2.0"},
+ "requires":{"mur":">=0.16.0","nexus":">=0.3.0"},
  "unresolved":[]}
 ```
 
