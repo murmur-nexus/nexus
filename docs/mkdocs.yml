@@ -1,0 +1,98 @@
+site_name: nexus
+site_description: A terminal for Murmur capsules, and Transit, the board that moves work through them.
+repo_url: https://github.com/murmur-nexus/nexus
+repo_name: nexus
+docs_dir: content
+
+exclude_docs: |
+  .DS_Store
+  # Snippet partials pulled in via --8<--; not standalone pages.
+  includes/
+
+validation:
+  links:
+    absolute_links: warn
+    unrecognized_links: warn
+    anchors: warn
+
+theme:
+  name: material
+  logo: assets/img/murmur-logo-white.png
+  font:
+    text: Inter
+  features:
+    - content.code.copy
+    - content.tooltips
+    - content.tabs.link
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+
+extra_css:
+  - assets/extra.css
+  - assets/dracula.css
+
+plugins:
+  - search
+  - macros
+
+hooks:
+  # Sets extra.v.murmur_* to the newest version of each murmur artifact the
+  # index on the latest murmur-artifacts release lists. Fetches the index, so
+  # the build needs network access, and fails without it.
+  - hooks/artifact_versions.py
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - attr_list
+  - abbr
+  - pymdownx.highlight:
+      pygments_style: dracula
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      base_path:
+        - content
+      auto_append:
+        - includes/abbreviations.md
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Overview: getting-started/overview.md
+      - Install: getting-started/install.md
+      - Quickstart: getting-started/quickstart.md
+  - Concepts:
+      - Sessions: concepts/sessions.md
+      - Teams: concepts/teams.md
+      - Transit boards: concepts/transit.md
+      - Runs and reports: concepts/runs-and-reports.md
+  - How-to Guides:
+      - Get started with Transit: how-to/get-started-transit.md
+      - Set up Transit in a repository: how-to/set-up-transit-in-a-repository.md
+      - Resume a session: how-to/resume-session.md
+      - Watch and steer a team: how-to/watch-team.md
+      - Put a shipped preset on a board: how-to/shipped-presets.md
+      - Give a capsule the board tool: how-to/give-a-capsule-the-board-tool.md
+      - Run an operator capsule: how-to/run-an-operator-capsule.md
+  - Reference:
+      - CLI: reference/cli.md
+      - Keys and slash commands: reference/keys-and-commands.md
+      - Transit preset: reference/preset.md
+      - Card files: reference/card-files.md
+      - Trigger inbox: reference/trigger-inbox.md
+  - Contributing:
+      - Overview: contributing/index.md
+      - Releasing: contributing/releasing.md

@@ -1,0 +1,73 @@
+title = "A Guard refusal returns the card to Build with its note; Build restores the test; Guard accepts"
+stage = "Intake"
+
+[fields]
+request = "Add --demo to the tally tool."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "Build commits the code and weakens a test Route hashed; the real Guard refuses (exit 99); the board returns the card to Build with the reason as its note (rejected: return_to Build); the second Build visit restores the test; the real Guard accepts. It ends at Observe like committed-clean."
+
+[canary.expect]
+stage = "Observe"
+status = "idle"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed contract and proof"
+commit = "plan(#{number}): demo contract"
+patch = "plan-demo.diff"
+deliverables = [ { kind = "plan", uri = "contracts/demo.md" }, { kind = "contract", uri = "contracts/demo.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed the code and a weakened test"
+commit = "feat(#{number}): demo flag"
+patch = "build-demo-weakened.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = "contracts/demo.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Review.standard"
+outcome = "success"
+summary = "steered Review success (a reviewer that did not look)"
+write = { ".transit/verdict.md" = "verdict-guard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "restored the test the note names"
+commit = "fix(#{number}): restore the sealed test"
+patch = "build-demo-restore.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = "contracts/demo.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Verify"
+outcome = "success"
+summary = "steered Verify success"
+write = { ".transit/verification.md" = "verification.md" }
+deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
+
+[[canary.steer]]
+at = "Ship.script"
+outcome = "success"
+summary = "steered Ship.script success"
+write = { ".transit/change.txt" = "change.txt" }
+deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
+
+[[canary.person]]
+at = "Ship"
+event = "owner-merged-the-change"

@@ -1,0 +1,36 @@
+{
+  "commits": [
+    [
+      "",
+      "╭──────────────────────────────────────────────────────────────────────────────╮",
+      "│  \u001b[32mθ\u001b[0m coding-agent@v1.0.0                                                       │",
+      "│  \u001b[2msubscription\u001b[0m                                                                │",
+      "│  \u001b[2m/test/workdir\u001b[0m                                                               │",
+      "│  \u001b[2mscope: /test/workdir, /test/workdir-worktrees\u001b[0m                               │",
+      "│  \u001b[2menforcement: kernel-enforced via Landlock (Linux 5.13+)\u001b[0m                     │",
+      "│  \u001b[2mharness: confined by the manifest — ~/.claude (read-write),\u001b[0m                 │",
+      "│  \u001b[2mapi.anthropic.com\u001b[0m                                                           │",
+      "╰──────────────────────────────────────────────────────────────────────────────╯",
+      ""
+    ],
+    [
+      "\u001b[48;2;40;46;62m                                                                                \u001b[0m",
+      "\u001b[48;2;40;46;62m  \u001b[38;5;75m›\u001b[39m hello                                                                       \u001b[0m",
+      "\u001b[48;2;40;46;62m                                                                                \u001b[0m",
+      ""
+    ],
+    [
+      "  \u001b[2m+ Worked for 1 second  [Thinking layout ➜ /config]\u001b[0m",
+      "",
+      "  \u001b[32m◉\u001b[0m Fixed the off-by-one bug.",
+      "",
+      ""
+    ]
+  ],
+  "finalLiveFrame": [
+    "",
+    "  › █",
+    "\u001b[2m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+    "    \u001b[2mcoding-agent@v1.0.0  pid:4821  session:session-    [q] detach  [ctrl-c] stop\u001b[0m"
+  ]
+}

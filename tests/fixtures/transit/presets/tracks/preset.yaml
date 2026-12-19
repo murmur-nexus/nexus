@@ -1,0 +1,91 @@
+# Tracks and exits (T1): a branch stage chosen by the previous stage's exits, a fan_out
+# stage joined by the stage after it, and routes back and forward.
+version: 2
+name: "Tracks"
+mode: transit
+
+workspace_provider: { type: tmpdir, budget: 4 }
+
+deliverable_kinds:
+  - { name: proposal, label: "Proposal" }
+  - { name: measurement, label: "Measurement" }
+
+stages:
+  - name: Prepare
+    executor: null
+    advance_on: manual
+
+  - name: Propose
+    executor:
+      type: roster
+      roster: { manifest: capsules/proposer/murmur.yaml }
+      template: templates/brief.md
+      stage_intent: "Propose one change."
+    advance_on: executor_success
+    produces: [proposal]
+    require_report: true
+    on_outcome:
+      blocked: { to: Close }
+
+  - name: Measure
+    executor:
+      type: roster
+      roster: { capsule: local/judge, version: 0.1.0 }
+      template: templates/brief.md
+      stage_intent: "Measure the proposal."
+    advance_on: executor_success
+    requires: [proposal]
+    produces: [measurement]
+    on_outcome:
+      success: { to: Settle.keep }
+      rejected: { to: Settle.revert }
+
+  - name: Settle
+    mode: branch
+    tracks:
+      - name: keep
+        executor:
+          type: roster
+          roster: { manifest: capsules/proposer/murmur.yaml }
+          template: templates/brief.md
+          stage_intent: "Keep the change."
+        on_outcome:
+          success: { to: Panel }
+      - name: revert
+        executor:
+          type: roster
+          roster: { manifest: capsules/proposer/murmur.yaml }
+          template: templates/brief.md
+          stage_intent: "Revert the change."
+        on_outcome:
+          success: { return_to: Propose }
+    advance_on: executor_success
+
+  - name: Panel
+    mode: fan_out
+    workspace_provider: { type: none }
+    tracks:
+      - name: security
+        executor:
+          type: roster
+          roster: { path: rosters/panel }
+          template: templates/brief.md
+          stage_intent: "Review the change for security."
+      - name: style
+        executor:
+          type: roster
+          roster: { manifest: capsules/proposer/murmur.yaml }
+          template: templates/brief.md
+          stage_intent: "Review the change for style."
+    advance_on: executor_success
+    on_outcome:
+      failed: { stall: true }
+
+  - name: Merge
+    join: all
+    executor: null
+    advance_on: manual
+
+  - name: Close
+    executor: null
+    advance_on: manual

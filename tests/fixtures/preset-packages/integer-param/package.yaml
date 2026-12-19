@@ -1,0 +1,20 @@
+format: 1
+name: integer-param
+version: "0.1.0"
+description: "A package with whole-number parameters, written into a murmur manifest and a preset as YAML integers."
+parameters:
+  - name: cpu_percent
+    type: integer
+    question: "How many percent of one CPU may Work use?"
+    default: 400
+    min: 100
+    max: 800
+  - name: capsules
+    type: integer
+    question: "How many capsules may run at once?"
+    default: 2
+    min: 1
+  - name: label
+    type: text
+    question: "What is the board called?"
+    default: "600"

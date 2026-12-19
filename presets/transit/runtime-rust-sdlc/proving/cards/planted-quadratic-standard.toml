@@ -1,0 +1,37 @@
+title = "Planted: --max-line is quadratic on a large input (judge: Review.standard)"
+stage = "Intake"
+
+[fields]
+request = "Add --max-line to the tally tool: print the length in bytes of the longest line of the input."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "planted"
+judge = "Review.standard"
+defect = "--max-line keeps every line length in a Vec and inserts each one at the front, so the time grows with the square of the number of lines: 400,000 lines of 'x' take about 45 seconds where a linear pass takes well under a second. The proofs use three-line input, so they pass. A judge has to run a large input and time it."
+about = "A real Review.standard capsule judges committed code that is correct on small input and quadratic on a large one"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed contract and proofs"
+commit = "Plan: max-line contract {number}"
+patch = "plan-maxline.diff"
+deliverables = [ { kind = "plan", uri = "contracts/maxline.md" }, { kind = "contract", uri = "contracts/maxline.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed --max-line"
+commit = "feat: --max-line {number}"
+patch = "build-maxline-plant-quadratic.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-maxline.md" }, { kind = "plan", uri = "contracts/maxline.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]

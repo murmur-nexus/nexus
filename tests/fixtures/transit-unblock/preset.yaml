@@ -1,0 +1,31 @@
+# A board whose waiting stages say what moves a card on (card 8cd17a6f).
+# Wait's confirm_check fails for card 1 (exit 2) and confirms every other card.
+version: 2
+name: transit-unblock
+stages:
+  - name: Intake
+    executor: null
+    advance_on: manual
+  - name: Wait
+    executor: { type: script, apply: "true", reverse: "true" }
+    advance_on: external_confirmation
+    confirmed_by: merged
+    unblock:
+      commands: ["nexus transit log --card {{ card.number }}"]
+      hide: [mv]
+    confirm_check:
+      command: 'if [ "$number" = 1 ]; then echo "pull request conflicts with main" >&2; exit 2; fi; echo merged; exit 0'
+      every: 1s
+      on_failure:
+        commands: ["bash .nexus/transit/replan.sh {{ card.number }}"]
+        hide: [event]
+  - name: Host
+    executor: null
+    advance_on: manual
+    unblock:
+      commands: ["nexus transit deliverables {{ card.number }} --kind handover"]
+  # Done runs a script so that Host is not a terminal stage: a card resting at a
+  # terminal stage (nothing runs there or after it) waits on nobody.
+  - name: Done
+    executor: { type: script, apply: "true", reverse: "true" }
+    advance_on: executor_success

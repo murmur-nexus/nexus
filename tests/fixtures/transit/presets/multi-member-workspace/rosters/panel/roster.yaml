@@ -1,0 +1,9 @@
+roster_version: 1
+members:
+  - name: lead
+    capsule: local/demo-lead
+    version: 0.1.0
+    entry: true
+  - name: worker
+    capsule: local/demo-worker
+    version: 0.1.0

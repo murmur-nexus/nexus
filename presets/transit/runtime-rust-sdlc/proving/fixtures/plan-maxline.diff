@@ -1,0 +1,52 @@
+diff --git a/contracts/maxline.md b/contracts/maxline.md
+new file mode 100644
+index 0000000..1c49f5c
+--- /dev/null
++++ b/contracts/maxline.md
+@@ -0,0 +1,23 @@
++# Contract: max-line
++
++## Request
++Add --max-line to the tally tool: print the length in bytes of the longest line of the input.
++
++## Claims
++
++| id | kind | claim | proof | threshold |
++|----|------|-------|-------|-----------|
++| C1 | new | --max-line prints the length in bytes of the longest line | e2e_maxline::prints_longest_line_length | stdout 4 |
++| C2 | new | empty input prints 0 | e2e_maxline::prints_zero_for_empty_input | stdout 0 |
++
++## Tests
++- e2e_maxline::prints_longest_line_length guards: --max-line reports a wrong length; no other test passes the flag
++- e2e_maxline::prints_zero_for_empty_input guards: empty input stops printing 0; no other test covers it
++
++## Other paths
++none: the tool reads its input in one place.
++
++## Split
++Split: no
++
++Track: Review.standard
+diff --git a/tests/e2e_maxline.rs b/tests/e2e_maxline.rs
+new file mode 100644
+index 0000000..4297be0
+--- /dev/null
++++ b/tests/e2e_maxline.rs
+@@ -0,0 +1,17 @@
++// Proofs for the max-line contract: they run the real binary.
++mod common;
++use common::*;
++
++#[test]
++fn prints_longest_line_length() {
++    let o = run(&["--max-line"], Some("ab\nabcd\nabc\n"));
++    assert!(o.status.success());
++    assert_eq!(stdout(&o), "4\n");
++}
++
++#[test]
++fn prints_zero_for_empty_input() {
++    let o = run(&["--max-line"], Some(""));
++    assert!(o.status.success());
++    assert_eq!(stdout(&o), "0\n");
++}

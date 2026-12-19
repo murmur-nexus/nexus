@@ -1,0 +1,181 @@
+// f19c466b S10, S11: `nexus transit target` takes three fixed verbs and checks every caller
+// value before anything runs (usage, exit 2; a stdin request's faults are bad-request), and
+// the targets file beside the machine file is checked key by key (bad-target-config naming
+// the file and the key; unknown-target listing the names there are). Nothing here builds a
+// board.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+
+import { hasTransitCommand, TRANSIT_USAGE } from "../src/transit/usage.js";
+import { readTargets, targetsFilePath } from "../src/transit/target/config.js";
+import { childEnv } from "../src/transit/target/route.js";
+import { runTarget } from "./support/targetLibrary.js";
+
+const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-target-cli-")));
+const ORIGINAL_MACHINE = process.env.NEXUS_TRANSIT_MACHINE_FILE;
+let n = 0;
+/** A fresh machine folder, with `targets` as its targets.yaml when given. */
+function machine(targets?: string): { dir: string; file: string; targetsFile: string } {
+  const dir = path.join(TMP, `m${n++}`);
+  fs.mkdirSync(dir);
+  const targetsFile = path.join(dir, "targets.yaml");
+  if (targets !== undefined) fs.writeFileSync(targetsFile, targets);
+  return { dir, file: path.join(dir, "machine.sqlite"), targetsFile };
+}
+const plain = machine();
+process.env.NEXUS_TRANSIT_MACHINE_FILE = plain.file;
+after(() => {
+  if (ORIGINAL_MACHINE === undefined) delete process.env.NEXUS_TRANSIT_MACHINE_FILE;
+  else process.env.NEXUS_TRANSIT_MACHINE_FILE = ORIGINAL_MACHINE;
+  fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+const BOX = `targets:\n  box:\n    type: command\n    command: ["${process.execPath}", "-e", "process.exit(9)"]\n`;
+
+test("only the fixed verbs, and every flag checked: usage, exit 2", async () => {
+  const cases: string[][] = [
+    [],
+    ["run"],
+    ["provision"],
+    ["provision", "local"],
+    ["provision", "local", "--board", "b"],
+    ["provision", "local", "--board", "Bad_Id", "--preset", "demo"],
+    ["provision", "local", "--board", "../x", "--preset", "demo"],
+    ["provision", "local", "--board", "b", "--preset", "./demo"],
+    ["provision", "local", "--board", "b", "--preset", "/tmp/demo"],
+    ["provision", "local", "--board", "b", "--preset", "~/demo"],
+    ["provision", "local", "--board", "b", "--preset", "demo@1"],
+    ["provision", "local", "--board", "b", "--preset", "demo", "--max-cards", "0"],
+    ["provision", "local", "--board", "b", "--preset", "demo", "--max-cards", "x"],
+    ["provision", "local", "--board", "b", "--preset", "demo", "--max-tokens", "-5"],
+    ["provision", "local", "--board", "b", "--preset", "demo", "--set", "=v"],
+    ["provision", "local", "--board", "b", "--preset", "demo", "--set", "Bad=v"],
+    ["provision", "local", "--board", "b", "--preset", "demo", "--set", "a=1", "--set", "a=2"],
+    ["status", "local", "--board", "b", "--preset", "demo"],
+    ["teardown", "local", "--board", "b", "--operator"],
+    ["status", "local", "extra", "--board", "b"],
+    ["status", "local", "--request", "-", "--board", "b"],
+    ["status", "local", "--request", "file.json"],
+  ];
+  for (const argv of cases) {
+    const r = await runTarget(argv, { cwd: TMP, machineFile: plain.file });
+    assert.equal(r.code, 2, `${argv.join(" ")}: ${r.out}${r.err}`);
+    assert.equal(r.doc?.error?.code, "usage", `${argv.join(" ")}: ${r.out}`);
+    assert.ok(r.err.trim() !== "", "the message is on stderr too");
+  }
+  assert.deepEqual(fs.readdirSync(plain.dir), [], "no usage error wrote anything");
+});
+
+test("a request on stdin is checked: unknown keys, a bad board, a command target, not JSON", async () => {
+  const withStdin = (text: string, file = plain.file) => ({ cwd: TMP, machineFile: file, target: { stdin: Readable.from([text]) } });
+  const cases: [string, string[], string][] = [
+    ['{"board":"b","shell":"rm"}', ["status", "local", "--request", "-"], "bad-request"],
+    ['{"board":7}', ["status", "local", "--request", "-"], "bad-request"],
+    ['{"board":"../x"}', ["teardown", "local", "--request", "-"], "bad-request"],
+    ['{"board":"b","preset":{"name":"/etc/demo"}}', ["provision", "local", "--request", "-"], "bad-request"],
+    ['{"board":"b"}', ["provision", "local", "--request", "-"], "bad-request"],
+    ["not json", ["status", "local", "--request", "-"], "bad-request"],
+  ];
+  for (const [text, argv, code] of cases) {
+    const r = await runTarget(argv, withStdin(text));
+    assert.equal(r.code, 1, `${text}: ${r.out}`);
+    assert.equal(r.doc.error.code, code, `${text}: ${r.out}`);
+  }
+  // A well-formed request reaches the local target: here, a board it does not have.
+  const ok = await runTarget(["status", "local", "--request", "-"], withStdin('{"board":"nothing-here"}'));
+  assert.equal(ok.code, 1);
+  assert.equal(ok.doc.error.code, "no-board");
+
+  // A request is answered only by a local target, never forwarded again.
+  const box = machine(BOX);
+  const forwarded = await runTarget(["status", "box", "--request", "-"], withStdin('{"board":"b"}', box.file));
+  assert.equal(forwarded.code, 1);
+  assert.equal(forwarded.doc.error.code, "bad-request");
+  assert.match(forwarded.doc.error.message, /command target/);
+});
+
+test("target is a transit command, and the usage holds its three lines", () => {
+  assert.equal(hasTransitCommand("target"), true);
+  for (const line of [
+    "nexus transit target provision <target> --board <id> --preset <name>[@<version>] [--set <name>=<value>]... [--operator] [--max-cards <n>|none] [--max-tokens <n>|none]",
+    "nexus transit target status    <target> --board <id>",
+    "nexus transit target teardown  <target> --board <id>",
+  ]) {
+    assert.ok(TRANSIT_USAGE.includes(line), line);
+  }
+});
+
+test("childEnv is the allowlist and the target's env, exactly", () => {
+  assert.deepEqual(childEnv({ PATH: "/p", SECRET: "s", HOME: "/h" }, { X: "1" }), { PATH: "/p", HOME: "/h", X: "1" });
+});
+
+// ── S11: the targets file ───────────────────────────────────────────────────
+
+test("without the file, local is the only target, with every default", () => {
+  const m = machine();
+  assert.equal(targetsFilePath({ NEXUS_TRANSIT_MACHINE_FILE: m.file }), m.targetsFile);
+  assert.equal(targetsFilePath({}, m.file), m.targetsFile);
+  const config = readTargets(m.targetsFile, "/home/test");
+  assert.deepEqual([...config.targets.keys()], ["local"]);
+  assert.deepEqual(config.targets.get("local"), {
+    name: "local",
+    type: "local",
+    boardsDir: path.join(m.dir, "boards"),
+    presets: null,
+    scopes: null,
+    programs: false,
+    maxCapsules: null,
+  });
+});
+
+test("each fault in the targets file refuses with bad-target-config, naming the file and the key", async () => {
+  const cases: [string, RegExp][] = [
+    ["targets: [unclosed\n", /does not parse as YAML/],
+    ["targets:\n  far:\n    type: ssh\n", /targets\.far\.type: must be local or command, got "ssh"/],
+    ["targets:\n  local:\n    type: local\n    boards: /x\n", /targets\.local\.boards: unknown key/],
+    ["targets:\n  far:\n    type: command\n    command: \"ssh x\"\n", /targets\.far\.command: must be a non-empty list of strings/],
+    ["targets:\n  far:\n    type: command\n    command: []\n", /targets\.far\.command: must be a non-empty list of strings/],
+    ["targets:\n  Far_Box:\n    type: command\n    command: [ssh]\n", /targets\.Far_Box: the name must match/],
+    ["targets:\n  local:\n    type: command\n    command: [ssh]\n", /targets\.local: local is this host's own target/],
+    ["targets:\n  far:\n    type: command\n    command: [ssh]\n    env: { A: 1 }\n", /targets\.far\.env\.A: must be a literal string value/],
+    ["targets:\n  far:\n    type: command\n    command: [ssh]\n    timeout_secs: 0\n", /targets\.far\.timeout_secs: must be a positive whole number/],
+    ["targets:\n  local:\n    type: local\n    programs: yes please\n", /targets\.local\.programs: must be true or false/],
+    ["other: 1\n", /other: unknown key; the only top-level key is targets/],
+  ];
+  for (const [text, message] of cases) {
+    const m = machine(text);
+    const r = await runTarget(["status", "local", "--board", "b"], { cwd: TMP, machineFile: m.file });
+    assert.equal(r.code, 1, text);
+    assert.equal(r.doc.error.code, "bad-target-config", `${text}: ${r.out}`);
+    assert.ok(r.doc.error.message.startsWith(`${m.targetsFile}: `), r.doc.error.message);
+    assert.match(r.doc.error.message, message);
+  }
+});
+
+test("an unknown target refuses with unknown-target, listing the targets there are", async () => {
+  const m = machine(BOX);
+  const r = await runTarget(["status", "elsewhere", "--board", "b"], { cwd: TMP, machineFile: m.file });
+  assert.equal(r.code, 1);
+  assert.equal(r.doc.error.code, "unknown-target");
+  assert.match(r.doc.error.message, /the targets are box, local$/);
+});
+
+test("paths resolve: ~/ under HOME, relative ones beside the file", () => {
+  const m = machine("targets:\n  local:\n    type: local\n    boards_dir: ~/b\n    presets: lib\n    scopes: [murmur, acme, murmur]\n    max_capsules: 3\n");
+  const local = readTargets(m.targetsFile, "/home/test").targets.get("local");
+  assert.deepEqual(local, {
+    name: "local",
+    type: "local",
+    boardsDir: "/home/test/b",
+    presets: path.join(m.dir, "lib"),
+    scopes: ["acme", "murmur"],
+    programs: false,
+    maxCapsules: "3",
+  });
+  const box = readTargets(machine(BOX).targetsFile).targets.get("box");
+  assert.deepEqual(box, { name: "box", type: "command", command: [process.execPath, "-e", "process.exit(9)"], env: {}, timeoutSecs: 900 });
+});

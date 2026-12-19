@@ -1,0 +1,193 @@
+// Content migration 9, run profiles: on a fresh board and on one made before it;
+// recorded and listed newest first per (address, capsule); measured values and
+// an unmeasured reason exclude each other; a card's deletion keeps its rows.
+// Content migration 14, run profile scope: whether a measured run was counted
+// as its whole Murmur scope.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+import { boardPaths, openBoard, type NewRunProfile } from "../src/transit/board/index.js";
+import { CONTENT_MIGRATIONS } from "../src/transit/board/migrations.js";
+import { openDoltliteFile } from "../src/transit/board/doltliteFile.js";
+import { initializeContentFile } from "../src/transit/board/doltliteContentStore.js";
+import { fakeClock, makeProject, rawExec } from "./support/transitBoard.js";
+
+const T0 = 1_790_000_000_000;
+
+function profile(cardId: string, overrides: Partial<NewRunProfile> = {}): NewRunProfile {
+  return {
+    cardId,
+    stage: "Work",
+    address: "Work",
+    capsuleKey: "manifest:abc",
+    runId: "ses_1",
+    fence: 1,
+    startedAt: T0,
+    endedAt: T0 + 60_000,
+    memoryPeakBytes: 1_200_000_000,
+    cpuUsec: 30_000_000,
+    rampMs: 12_000,
+    unmeasured: null,
+    ...overrides,
+  };
+}
+
+test("migration 9 is run profiles", () => {
+  const m = CONTENT_MIGRATIONS[8]!;
+  assert.deepEqual([m.version, m.name], [9, "run profiles"]);
+  assert.match(m.sql, /CREATE INDEX run_profiles_by_address ON run_profiles \(address, capsule_key, ended_at\)/);
+});
+
+test("a fresh board has run_profiles; profiles list newest first per address and capsule, with a limit", async () => {
+  const clock = fakeClock(T0);
+  const board = await openBoard({ projectDir: makeProject("run-profiles"), clock });
+  try {
+    const [content] = await board.describeSchema();
+    const table = content.tables.find((t) => t.name === "run_profiles");
+    assert.ok(table?.strict, "run_profiles is STRICT");
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    const recorded = await board.recordRunProfile(profile(cardId));
+    assert.match(recorded.profileId, /^prf_[0-9a-f]{32}$/);
+    assert.deepEqual({ ...recorded, profileId: "x" }, { ...profile(cardId), profileId: "x", wholeScope: null });
+    await board.recordRunProfile(profile(cardId, { endedAt: T0 + 120_000, runId: "ses_2", fence: 2 }));
+    await board.recordRunProfile(profile(cardId, { endedAt: T0 + 90_000, runId: "ses_3", fence: 3, memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled" }));
+    await board.recordRunProfile(profile(cardId, { endedAt: T0 + 200_000, address: "Review", runId: "ses_4" }));
+    await board.recordRunProfile(profile(cardId, { endedAt: T0 + 300_000, capsuleKey: "manifest:other", runId: "ses_5" }));
+
+    const listed = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual(listed.map((p) => p.runId), ["ses_2", "ses_3", "ses_1"]);
+    assert.equal(listed[1]!.unmeasured, "not sampled");
+    assert.deepEqual((await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc", limit: 2 })).map((p) => p.runId), ["ses_2", "ses_3"]);
+    assert.deepEqual((await board.listAllRunProfiles()).map((p) => p.runId), ["ses_5", "ses_4", "ses_2", "ses_3", "ses_1"]);
+  } finally {
+    await board.close();
+  }
+});
+
+test("measured values and an unmeasured reason exclude each other, in the service and in the table's CHECK", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles") });
+  const paths = board.paths;
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { unmeasured: "both" })), TypeError);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { memoryPeakBytes: null })), TypeError);
+    await assert.rejects(board.write((tx) => tx.recordRunProfile(profile(cardId, { unmeasured: "both" }))), /CHECK constraint failed/);
+    await assert.rejects(board.write((tx) => tx.recordRunProfile(profile(cardId, { memoryPeakBytes: null }))), /CHECK constraint failed/);
+    await board.recordRunProfile(profile(cardId));
+  } finally {
+    await board.close();
+  }
+  assert.throws(() => rawExec(paths.contentFile, "UPDATE run_profiles SET memory_peak_bytes = -1"), /CHECK constraint failed/);
+  assert.throws(() => rawExec(paths.contentFile, "UPDATE run_profiles SET unmeasured = 'x'"), /CHECK constraint failed/);
+});
+
+test("a board at content schema v8 gains run_profiles on open", async () => {
+  const project = makeProject("run-profiles");
+  const paths = boardPaths(project);
+  fs.mkdirSync(paths.dir, { recursive: true });
+  openDoltliteFile(paths.contentFile, CONTENT_MIGRATIONS.slice(0, 8), { busyTimeoutMs: 1000, initialize: (raw) => initializeContentFile(raw, 1000) }).close();
+  const board = await openBoard({ projectDir: project });
+  try {
+    const [content] = await board.describeSchema();
+    assert.equal(content.userVersion, CONTENT_MIGRATIONS.length);
+    const { commits } = await board.history();
+    // Each later migration commits on its own, newest first.
+    assert.match(commits[CONTENT_MIGRATIONS.length - 9]!.message, /content schema v9 \(run profiles\)/);
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    await board.recordRunProfile(profile(cardId));
+    assert.equal((await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" })).length, 1);
+  } finally {
+    await board.close();
+  }
+});
+
+test("deleting a card keeps its run profiles: they are the board's workload record", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles") });
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    await board.recordRunProfile(profile(cardId));
+    await board.write((tx) => tx.deleteCard(cardId, { actor: "test" }));
+    assert.equal(await board.findCard({ cardId }), null);
+    const kept = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual(kept.map((p) => p.cardId), [cardId]);
+    // A profile can still be recorded for a card that is gone.
+    await board.recordRunProfile(profile(cardId, { runId: "ses_late" }));
+  } finally {
+    await board.close();
+  }
+});
+
+test("migration 14 is run profile scope", () => {
+  const m = CONTENT_MIGRATIONS[13]!;
+  assert.deepEqual([m.version, m.name], [14, "run profile scope"]);
+  assert.match(m.sql, /ALTER TABLE run_profiles ADD COLUMN whole_scope INTEGER/);
+});
+
+test("wholeScope round-trips true, false and absent (null)", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles"), clock: fakeClock(T0) });
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    assert.equal((await board.recordRunProfile(profile(cardId, { runId: "ses_t", wholeScope: true }))).wholeScope, true);
+    assert.equal((await board.recordRunProfile(profile(cardId, { runId: "ses_f", endedAt: T0 + 61_000, wholeScope: false }))).wholeScope, false);
+    assert.equal((await board.recordRunProfile(profile(cardId, { runId: "ses_n", endedAt: T0 + 62_000 }))).wholeScope, null);
+    assert.equal(
+      (await board.recordRunProfile(profile(cardId, { runId: "ses_u", endedAt: T0 + 63_000, memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled", wholeScope: null }))).wholeScope,
+      null,
+    );
+    const listed = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual(listed.map((p) => [p.runId, p.wholeScope]), [["ses_u", null], ["ses_n", null], ["ses_f", false], ["ses_t", true]]);
+    assert.deepEqual((await board.listAllRunProfiles()).map((p) => p.wholeScope), [null, null, false, true]);
+  } finally {
+    await board.close();
+  }
+});
+
+test("an unmeasured profile has no wholeScope, in the service and in the table's CHECK; wholeScope is a boolean or null", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles") });
+  const paths = board.paths;
+  const unmeasured = { memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled" } as const;
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { ...unmeasured, wholeScope: true })), TypeError);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { ...unmeasured, wholeScope: false })), TypeError);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { wholeScope: 1 as unknown as boolean })), TypeError);
+    await assert.rejects(board.write((tx) => tx.recordRunProfile(profile(cardId, { ...unmeasured, wholeScope: true }))), /CHECK constraint failed/);
+    await board.recordRunProfile(profile(cardId, { runId: "ses_m", wholeScope: true }));
+    await board.recordRunProfile(profile(cardId, { runId: "ses_u", ...unmeasured }));
+  } finally {
+    await board.close();
+  }
+  assert.throws(() => rawExec(paths.contentFile, "UPDATE run_profiles SET whole_scope = 1 WHERE run_id = 'ses_u'"), /CHECK constraint failed/);
+  assert.throws(() => rawExec(paths.contentFile, "UPDATE run_profiles SET whole_scope = 2 WHERE run_id = 'ses_m'"), /CHECK constraint failed/);
+});
+
+test("a board at content schema v13 gains whole_scope on open; a row written before reads wholeScope null", async () => {
+  const project = makeProject("run-profiles");
+  const paths = boardPaths(project);
+  fs.mkdirSync(paths.dir, { recursive: true });
+  const db = openDoltliteFile(paths.contentFile, CONTENT_MIGRATIONS.slice(0, 13), { busyTimeoutMs: 1000, initialize: (raw) => initializeContentFile(raw, 1000) });
+  try {
+    const before = (db.prepare("PRAGMA table_info(run_profiles)").all() as { name: string }[]).map((c) => c.name);
+    assert.ok(!before.includes("whole_scope"), before.join(", "));
+    db.exec(
+      `INSERT INTO run_profiles (profile_id, card_id, stage, address, capsule_key, run_id, fence, started_at, ended_at, memory_peak_bytes, cpu_usec, ramp_ms, unmeasured)
+         VALUES ('prf_old', 'crd_gone', 'Work', 'Work', 'manifest:abc', 'ses_old', 1, ${T0}, ${T0 + 60_000}, 1200000000, 30000000, 12000, NULL);`,
+    );
+  } finally {
+    db.close();
+  }
+  const board = await openBoard({ projectDir: project });
+  try {
+    const [content] = await board.describeSchema();
+    assert.equal(content.userVersion, CONTENT_MIGRATIONS.length);
+    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name).at(-1), "whole_scope");
+    const { commits } = await board.history();
+    assert.match(commits[CONTENT_MIGRATIONS.length - 14]!.message, /content schema v14 \(run profile scope\)/);
+    const [old] = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.equal(old!.runId, "ses_old");
+    assert.equal(old!.wholeScope, null);
+  } finally {
+    await board.close();
+  }
+});

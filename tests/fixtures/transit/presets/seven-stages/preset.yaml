@@ -1,0 +1,109 @@
+version: 2
+name: "Seven stages"
+description: "A coding pipeline: seven stages, a document chain, and the Review to Work loop."
+mode: transit
+
+workspace_provider:
+  type: git-worktree
+  budget: 8
+
+card_fields:
+  - { name: source_doc, type: file, label: "Source specification" }
+  - name: commit_type
+    type: select
+    options: [feat, fix, chore, docs, refactor, test, perf]
+    label: "Commit type"
+
+deliverable_kinds:
+  - { name: specification, label: "Slice document" }
+  - { name: brief, label: "Work prompt" }
+  - { name: release-note, label: "Release note" }
+  - { name: implementation-record, label: "Build summary" }
+  - { name: assessment, label: "Review document" }
+  - { name: artifact, label: "Pull request" }
+
+domain_events:
+  needs_human: [ci-result-failed]
+
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+    new_card_position: bottom
+
+  - name: Design
+    executor:
+      type: roster
+      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      template: templates/design.md
+      stage_intent: |
+        Cut one implementable slice from the source specification. Produce the slice
+        document, a brief the implementing stage can start from, and a release note.
+    workspace_provider: { type: none }
+    advance_on: executor_success
+    concurrency: 1
+    produces: [specification, brief, release-note]
+    require_report: true
+    post_conditions:
+      - { deliverable_kind: specification, non_empty: true, sections: [Scope, Deliverables] }
+      - { deliverable_kind: release-note, non_empty: true }
+
+  - name: Work
+    executor:
+      type: roster
+      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      template: templates/work.md
+      stage_intent: "Implement the slice in the provided workspace and write a build summary."
+    advance_on: executor_success
+    concurrency: 1
+    requires: [specification]
+    produces: [implementation-record]
+    require_report: true
+    post_conditions:
+      - { deliverable_kind: implementation-record, non_empty: true, sections: [Summary] }
+    confirmation_before_reverse: true
+    reverse_unattended: false
+
+  - name: Review
+    executor:
+      type: roster
+      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      template: templates/review.md
+      stage_intent: |
+        Assess the implementation against its slice. If it does not pass, say why,
+        addressed to the stage that should act on it.
+    advance_on: executor_success
+    concurrency: 1
+    requires: [specification, implementation-record]
+    produces: [assessment]
+    require_report: true
+    on_outcome:
+      rejected: { return_to: Work }
+      blocked: { stall: true }
+    preflight: [network]
+
+  - name: Test
+    executor:
+      type: script
+      apply: |
+        gh pr create --title "${title}" --body-file "${workspace}/.pr-body.md"
+      reverse: |
+        gh pr close "${pr_url}"
+    advance_on: external_confirmation
+    confirmed_by: pr-merged
+    confirmation_timeout: 7d
+    concurrency: 1
+    requires: [implementation-record]
+    produces: [artifact]
+    reverse_unattended: false
+
+  - name: Done
+    executor: null
+    advance_on: manual
+    new_card_position: top
+    requires: [artifact]
+
+  - name: Archive
+    executor: null
+    advance_on: manual
+    new_card_position: bottom

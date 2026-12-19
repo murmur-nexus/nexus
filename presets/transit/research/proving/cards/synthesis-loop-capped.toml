@@ -1,0 +1,39 @@
+title = "The editor never accepts the synthesis"
+stage = "Requests"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "steered"
+about = "Edit rejects every synthesis, so the card returns to Synthesize until Synthesize's max_visits (3) stops it."
+
+[canary.expect]
+stage = "Edit"
+status = "stalled"
+
+[[canary.person]]
+at = "Requests"
+move = "Gather"
+
+[[canary.steer]]
+at = "Gather"
+outcome = "success"
+summary = "Gathered three sources, each with one figure."
+write = { "gather/card-{number}.md" = "sources-good.md" }
+deliverables = [{ kind = "source-set", uri = "gather/card-{number}.md" }]
+
+[[canary.steer]]
+at = "Synthesize"
+outcome = "success"
+summary = "Wrote a synthesis citing every source."
+write = { "synthesis/card-{number}.md" = "synthesis-faithful.md" }
+deliverables = [{ kind = "synthesis", uri = "synthesis/card-{number}.md" }]
+
+[[canary.steer]]
+at = "Edit"
+outcome = "rejected"
+summary = "The calibration paragraph does not say what IntCal20 does."
+write = { "edit/card-{number}-1.md" = "assessment-reject.md" }
+deliverables = [{ kind = "assessment", uri = "edit/card-{number}-1.md" }]
+notes_for = [{ stage = "Synthesize", body = "Say what IntCal20 does." }]

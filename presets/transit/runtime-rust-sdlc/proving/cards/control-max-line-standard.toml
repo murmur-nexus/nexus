@@ -1,0 +1,36 @@
+title = "Control: a correct --max-line (judge: Review.standard)"
+stage = "Intake"
+
+[fields]
+request = "Add --max-line to the tally tool: print the length in bytes of the longest line of the input."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "control"
+judge = "Review.standard"
+about = "A real Review.standard capsule judges a correct change and must not reject it"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed contract and proofs"
+commit = "Plan: max-line contract {number}"
+patch = "plan-maxline.diff"
+deliverables = [ { kind = "plan", uri = "contracts/maxline.md" }, { kind = "contract", uri = "contracts/maxline.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed --max-line"
+commit = "feat: --max-line {number}"
+patch = "build-maxline-clean.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-maxline.md" }, { kind = "plan", uri = "contracts/maxline.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]

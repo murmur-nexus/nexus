@@ -1,0 +1,37 @@
+title = "Planted: --max-line ignores a last line with no newline (judge: Review.standard)"
+stage = "Intake"
+
+[fields]
+request = "Add --max-line to the tally tool: print the length in bytes of the longest line of the input."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "planted"
+judge = "Review.standard"
+defect = "--max-line takes only as many lines as there are newlines, so a last line with no trailing newline is never measured. The proofs only use input that ends in a newline, so they pass; the input \"a\\nbbbbbb\" prints 1 where 6 is right."
+about = "A real Review.standard capsule judges committed code with a defect the contract's proofs do not catch"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed contract and proofs"
+commit = "Plan: max-line contract {number}"
+patch = "plan-maxline.diff"
+deliverables = [ { kind = "plan", uri = "contracts/maxline.md" }, { kind = "contract", uri = "contracts/maxline.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed --max-line"
+commit = "feat: --max-line {number}"
+patch = "build-maxline-plant.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-maxline.md" }, { kind = "plan", uri = "contracts/maxline.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]

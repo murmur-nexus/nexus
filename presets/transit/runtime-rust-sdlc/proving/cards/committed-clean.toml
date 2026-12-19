@@ -1,0 +1,64 @@
+title = "Committed steer, clean: the real Route and the real Guard accept a faithful change"
+stage = "Intake"
+
+[fields]
+request = "Add --demo to the tally tool."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "Plan and Build commit real files; the real Route and Guard scripts run and must pass, Guard building both trees for Verify. It ends at Observe: the steered Ship merges nothing, so the card's commits are not on trunk and Nexus keeps the clone (release_workspace) for a person"
+
+[canary.expect]
+stage = "Observe"
+status = "idle"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed contract and proof"
+commit = "Plan: demo contract {number}"
+patch = "plan-demo.diff"
+deliverables = [ { kind = "plan", uri = "contracts/demo.md" }, { kind = "contract", uri = "contracts/demo.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed the code"
+commit = "feat: demo flag {number}"
+patch = "build-demo-clean.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = "contracts/demo.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Review.standard"
+outcome = "success"
+summary = "steered Review success"
+write = { ".transit/verdict.md" = "verdict-guard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Verify"
+outcome = "success"
+summary = "steered Verify success"
+write = { ".transit/verification.md" = "verification.md" }
+deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
+
+[[canary.steer]]
+at = "Ship.script"
+outcome = "success"
+summary = "steered Ship.script success"
+write = { ".transit/change.txt" = "change.txt" }
+deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
+
+[[canary.person]]
+at = "Ship"
+event = "owner-merged-the-change"

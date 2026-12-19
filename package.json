@@ -1,0 +1,63 @@
+{
+  "name": "@murmur-nexus/nexus-cli",
+  "version": "0.3.0",
+  "description": "Interactive terminal UI for Murmur capsules.",
+  "keywords": [
+    "murmur",
+    "capsule",
+    "agent",
+    "ai",
+    "cli",
+    "tui",
+    "terminal"
+  ],
+  "homepage": "https://github.com/murmur-nexus/nexus#readme",
+  "bugs": {
+    "url": "https://github.com/murmur-nexus/nexus/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/murmur-nexus/nexus.git"
+  },
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "bin": {
+    "nexus": "./dist/index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "prepare": "node scripts/sync-sdk.mjs",
+    "prebuild": "node scripts/sync-sdk.mjs",
+    "build": "tsup src/index.ts --format esm",
+    "pretypecheck": "node scripts/sync-sdk.mjs",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run typecheck",
+    "test": "node scripts/run-tests.mjs",
+    "test:doltlite": "tsx --test --test-concurrency=1 tests/doltlite/*.test.ts",
+    "pack-release": "node scripts/pack-release.mjs",
+    "precheck:docs": "node scripts/sync-sdk.mjs",
+    "check:docs": "tsx scripts/docs-check.mjs"
+  },
+  "dependencies": {
+    "@dolthub/doltlite": "0.51.4",
+    "better-sqlite3": "^12.11.1",
+    "marked": "^14.0.0",
+    "meow": "^13.0.0",
+    "smol-toml": "^1.9.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^20.0.0",
+    "doltlite-control": "npm:@dolthub/doltlite@0.50.12",
+    "tsup": "^8.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.4.0"
+  }
+}

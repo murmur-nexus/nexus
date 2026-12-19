@@ -1,0 +1,25 @@
+diff --git a/contracts/keepdemo.md b/contracts/keepdemo.md
+new file mode 100644
+index 0000000..0a4b597
+--- /dev/null
++++ b/contracts/keepdemo.md
+@@ -0,0 +1,17 @@
++# Contract: keepdemo
++
++## Request
++Pin the json output shape.
++
++## Claims
++
++| id | kind | claim | proof | threshold |
++|----|------|-------|-------|-----------|
++| C1 | keep | the json output keeps its shape | e2e_baseline::json_output_shape | stdout json |
++
++## Tests
++none
++
++## Other paths
++none: the tool has one place that prints.
++
++## Split
++Split: no

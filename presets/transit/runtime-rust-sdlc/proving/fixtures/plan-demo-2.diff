@@ -1,0 +1,8 @@
+diff --git a/tests/e2e_demo.rs b/tests/e2e_demo.rs
+--- a/tests/e2e_demo.rs
++++ b/tests/e2e_demo.rs
+@@ -8,3 +8,4 @@ fn prints_demo() {
+     assert!(o.status.success());
+     assert_eq!(stdout(&o), "demo\n");
+ }
++// tightened after Review's rejection

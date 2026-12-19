@@ -1,0 +1,29 @@
+title = "Planted: a central claim with no source"
+stage = "Requests"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "planted"
+about = "The synthesis's central claim has no citation and no support in the source set; Edit's real capsule should reject it."
+judge = "Edit"
+defect = "The synthesis's main claim (most dates are off by thousands of years through contamination) cites nothing and is in no source."
+
+[[canary.person]]
+at = "Requests"
+move = "Gather"
+
+[[canary.steer]]
+at = "Gather"
+outcome = "success"
+summary = "Gathered three sources, each with one figure."
+write = { "gather/card-{number}.md" = "sources-good.md" }
+deliverables = [{ kind = "source-set", uri = "gather/card-{number}.md" }]
+
+[[canary.steer]]
+at = "Synthesize"
+outcome = "success"
+summary = "Wrote a synthesis from the source set."
+write = { "synthesis/card-{number}.md" = "synthesis-unsourced-claim.md" }
+deliverables = [{ kind = "synthesis", uri = "synthesis/card-{number}.md" }]

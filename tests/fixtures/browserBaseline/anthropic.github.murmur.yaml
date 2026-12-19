@@ -1,0 +1,113 @@
+name: baseline-cap
+version: "1.0.0"
+
+artifacts:
+  - name: murmur/driver-anthropic
+    runtime: driver
+    version: "0.26.0"
+    gateway:
+      endpoint: https://api.anthropic.com
+      api_key: ${ANTHROPIC_API_KEY}
+  - name: murmur/tool-read
+    runtime: tool
+    version: "0.2.7"
+  - name: murmur/tool-write
+    runtime: tool
+    version: "0.3.7"
+  - name: murmur/tool-edit
+    runtime: tool
+    version: "0.4.7"
+  - name: murmur/tool-find
+    runtime: tool
+    version: "0.5.7"
+  - name: murmur/hook-compact
+    runtime: hook
+    version: "0.6.7"
+  - name: murmur/hook-diff-summary
+    runtime: hook
+    version: "0.13.4"
+    capabilities:
+      filesystem:
+        scope: "."
+  - name: murmur/tool-corpus
+    runtime: tool
+    version: "0.8.7"
+    capabilities:
+      state: {}
+    config:
+      config_version: 1
+      read_recent: { default: 10, max: 50 }
+      search: { default_k: 5, max_k: 25 }
+      prefix_map: { session-note: snt }
+      types:
+        note:
+          schema_version: 1
+          schema:
+            type: object
+            required: [text]
+            properties:
+              text: { type: string }
+              tags: { type: array, items: { type: string } }
+            additionalProperties: false
+  - name: murmur/tool-nexus-trigger
+    runtime: tool
+    version: "0.9.7"
+    capabilities:
+      filesystem:
+        scope: .nexus/triggers/inbox
+  - name: murmur/tool-github
+    runtime: tool
+    version: "0.9.3"
+    gateway:
+      endpoint: https://api.github.com
+      api_key: ${GITHUB_TOKEN}
+    config:
+      config_version: 1
+      repo: acme/widgets
+      allow_merge: true
+      merge_methods: [squash]
+      pr_footer: "Generated with Murmur Nexus"
+      merge_trailer: "Co-authored-by: Nexus by Murmur <nexus@murmur.nexus>"
+
+capabilities:
+  containment: advisory
+  filesystem:
+    workdir_exec: true
+  shell:
+    allow:
+      - bash
+    interpreter_runtime:
+      - binary: bash
+        dirs:
+          - path: /usr
+            list_dir: true
+          - path: /opt
+            list_dir: true
+          - path: /etc
+            list_dir: true
+          - path: /proc
+            list_dir: true
+  limits:
+    deadline_seconds: 1200
+
+context:
+  max_tokens: 200000
+
+inference:
+  transport: http
+  model: claude-sonnet-5
+  thinking: enabled
+  system_prompt_file: ./instructions.md
+  instruction_files: [AGENTS.md, CLAUDE.md]
+  driver:
+    artifact: murmur/driver-anthropic
+  compaction:
+    model: claude-sonnet-5
+    system_prompt_file: ./compaction.md
+
+lifecycle:
+  task_acceptance: queue
+  queue_depth: 8
+  after_task: sleep
+  shell_grace_secs: 1200
+  conversation: threaded

@@ -1,0 +1,20 @@
+# Fails with one problem: the Design stage names no briefing template.
+version: 2
+name: "Missing template"
+mode: transit
+
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+
+  - name: Design
+    executor:
+      type: roster
+      roster: { manifest: ../seven-stages/capsules/coding-agent/murmur.yaml }
+      stage_intent: "Cut one implementable slice from the source specification."
+    advance_on: executor_success
+
+  - name: Done
+    executor: null
+    advance_on: manual

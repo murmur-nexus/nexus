@@ -1,0 +1,8 @@
+# Fixture only: the preset loader checks that this file exists and never launches it.
+# It lists tool-report because the Propose stage sets require_report.
+name: local/proposer
+version: 0.1.0
+artifacts:
+  - name: murmur/tool-report
+    runtime: tool
+    capabilities: { state: {} }

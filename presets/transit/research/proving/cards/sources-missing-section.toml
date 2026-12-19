@@ -1,0 +1,24 @@
+title = "Gather attaches a source set with no Sources section"
+stage = "Requests"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "steered"
+about = "Gather reports success, but its source set has no Sources section, so Gather's post_conditions fail the run."
+
+[canary.expect]
+stage = "Gather"
+status = "stalled"
+
+[[canary.person]]
+at = "Requests"
+move = "Gather"
+
+[[canary.steer]]
+at = "Gather"
+outcome = "success"
+summary = "Gathered findings."
+write = { "gather/card-{number}.md" = "sources-no-sources-section.md" }
+deliverables = [{ kind = "source-set", uri = "gather/card-{number}.md" }]

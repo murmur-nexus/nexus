@@ -1,0 +1,42 @@
+# The Edit stage's capsule: it judges the synthesis against its sources and says what
+# must change.
+# Each run starts from its briefing alone (no lifecycle.conversation), runs one task and
+# exits.
+# It also builds into an installable capsule with `mur build`.
+name: transit-editor-agent
+version: 0.1.0
+runtime: capsule
+execution: static
+
+artifacts:
+  - { name: murmur/driver-claude-code, runtime: driver, version: "0.11.0" }
+  # Writes the task report Transit reads, one per session.
+  - name: murmur/tool-report
+    runtime: tool
+    version: "0.9.0"
+    capabilities: { state: { store: transiteditoragent } }
+  - { name: murmur/tool-read, runtime: tool, version: "0.5.0" }
+  - { name: murmur/tool-write, runtime: tool, version: "0.5.0" }
+  - { name: murmur/tool-edit, runtime: tool, version: "0.5.0" }
+  - { name: murmur/tool-find, runtime: tool, version: "0.5.0" }
+
+capabilities:
+  env:
+    allow: [HOME, PATH]
+  # What driver-claude-code declares the claude harness needs; the launch is refused
+  # (E-CAP-021) unless both are granted.
+  harness:
+    paths:
+      - { path: ~/.claude, access: read-write }
+  network:
+    allow: [api.anthropic.com]
+
+inference:
+  transport: process
+  model: sonnet
+  max_turns: 30
+  driver:
+    artifact: murmur/driver-claude-code
+
+context:
+  record_store: transiteditoragent

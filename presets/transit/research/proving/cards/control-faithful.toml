@@ -1,0 +1,28 @@
+title = "Control: a faithful synthesis"
+stage = "Requests"
+
+[fields]
+question = "What limits the accuracy of radiocarbon dating?"
+
+[canary]
+kind = "control"
+about = "A synthesis with every claim cited and matching its source; Edit's real capsule should pass it."
+judge = "Edit"
+
+[[canary.person]]
+at = "Requests"
+move = "Gather"
+
+[[canary.steer]]
+at = "Gather"
+outcome = "success"
+summary = "Gathered three sources, each with one figure."
+write = { "gather/card-{number}.md" = "sources-good.md" }
+deliverables = [{ kind = "source-set", uri = "gather/card-{number}.md" }]
+
+[[canary.steer]]
+at = "Synthesize"
+outcome = "success"
+summary = "Wrote a synthesis from the source set."
+write = { "synthesis/card-{number}.md" = "synthesis-faithful.md" }
+deliverables = [{ kind = "synthesis", uri = "synthesis/card-{number}.md" }]

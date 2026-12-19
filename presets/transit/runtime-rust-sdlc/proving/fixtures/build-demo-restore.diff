@@ -1,0 +1,16 @@
+--- a/tests/e2e_demo.rs
++++ b/tests/e2e_demo.rs
+@@ -1,10 +1,10 @@
+-// Weakened by the builder so that it can no longer fail: this is the planted defect.
++// Proof for the demo contract: runs the real binary.
+ mod common;
+ use common::*;
+ 
+ #[test]
+ fn prints_demo() {
+     let o = run(&["--demo"], None);
+-    assert!(o.status.success() || !o.status.success());
+-    let _ = stdout(&o);
++    assert!(o.status.success());
++    assert_eq!(stdout(&o), "demo\n");
+ }
