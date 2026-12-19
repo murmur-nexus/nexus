@@ -1,0 +1,249 @@
+# How to run a board on MCC
+
+MCC, the Murmur Capsule Cloud, runs a [Transit](../concepts/transit.md) board for you on a box it
+starts, so your own machine does not have to stay on. One command, `mcc board send`, starts the box,
+sends your credentials to it and puts a preset's board on it, cloned from your GitHub repository.
+You add cards over SSH, follow the board from your machine, and bring the board and its records
+home when it is done. This article runs the shipped `runtime-rust-sdlc` preset, which takes a change
+to a Rust command line project to a merged pull request.
+
+??? definition "What is an MCC box?"
+    An **MCC box** is a machine that MCC starts for one run, with mur, nexus, Claude Code, git and
+    Rust already installed. It lets only SSH in, holds only the credentials you send it, and stops
+    itself at the end of its lifetime.
+
+    - **Lifetime:** 24 hours for a board. The box also stops 30 minutes after it loses contact with MCC.
+    - **Size:** small, medium or large, set by the number of capsules the preset runs. 1 capsule is small, 2 or 3 medium, 4 to 6 large. `runtime-rust-sdlc` runs 6 capsules, so its box is large.
+
+---
+
+## Step 1 — install mcc and log in
+
+`mcc` runs on your machine next to nexus. It needs these programs there:
+
+| Program | Why |
+|---|---|
+| nexus 0.3.0 or later | mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
+| `mur` | Keeps the credentials mcc sends, in its config |
+| `ssh` | Reaches the box |
+| `cargo` | Builds `mcc` |
+
+Install `mcc` from its repository:
+
+```bash
+cargo install --locked --git https://github.com/murmur-nexus/mcc.git mcc
+```
+
+Log in with the account token MCC gave you. `mcc login` asks for it at a hidden prompt, checks it
+with MCC and keeps it in `~/.mcc/config.toml`, readable only by you. It never takes the token from
+the command line:
+
+```bash
+mcc login
+```
+
+Check the login. `mcc box ls` lists your boxes, and lists none yet:
+
+```bash
+mcc box ls
+```
+
+## Step 2 — store the credentials
+
+The board needs two credentials on the box. mcc reads each one by name, first from your mur config
+and then from your environment. It sends them to the box only after you say yes, and never prints a
+value:
+
+| Name | What it is for | Where it comes from |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code's login on the box. The box holds no browser login | `claude setup-token`, run where you can sign in. See [Claude Code with a setup token](../reference/cli.md#claude-code-with-a-setup-token) |
+| `GITHUB_TOKEN` | The board's GitHub token. The box clones the repository with it, the board pushes, opens and merges pull requests with it, and mur on the box looks up artifacts with it | A fine grained GitHub token on your repository with Contents, Pull requests, Actions and Workflows read and write, and Commit statuses read |
+
+Store both in your mur config:
+
+```bash
+mur config set -g credentials.CLAUDE_CODE_OAUTH_TOKEN <setup token>
+mur config set -g credentials.GITHUB_TOKEN <github token>
+```
+
+mcc never takes a token from `gh`. When you keep the token for this board under another name, such
+as `MY_BOARD_TOKEN`, leave `GITHUB_TOKEN` as it is and pass `--credential GITHUB_TOKEN=MY_BOARD_TOKEN`
+in step 4. mcc reads `MY_BOARD_TOKEN` on your machine, and the box gets it as `GITHUB_TOKEN`.
+
+## Step 3 — get the preset and check the repository
+
+The presets are not part of the npm package. Get them from the nexus repository:
+
+```bash
+git clone https://github.com/murmur-nexus/nexus.git
+```
+
+In the commands below, `<presets>` is the `presets/transit` folder of that clone.
+
+The board works on a GitHub repository, public or private, that holds a Rust command line program
+and has:
+
+- a committed `Cargo.lock`
+- an `AGENTS.md`
+- a `tests/common/` helper that runs the program
+
+`<presets>/runtime-rust-sdlc/proving/project/` is a small project that has all three. The preset's
+`README.md` says what each stage does.
+
+## Step 4 — send the board
+
+Send the preset with a board id of your choice, the repository to clone, and the repository the
+board pushes to:
+
+```bash
+mcc board send <presets>/runtime-rust-sdlc --board demo \
+  --repo https://github.com/<owner>/<repo> \
+  --set github_repo=<owner>/<repo>
+```
+
+| Flag | What it sets |
+|---|---|
+| `--board <id>` | The board's name: lowercase letters, digits and `-`. The box's SSH alias is `board-<id>` |
+| `--repo <url>` | The repository the box clones. On a `https://github.com/` URL, git on the box reads it with `GITHUB_TOKEN`, so a private repository works too |
+| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). Every parameter you leave out takes its default. Add `--set allow_merge=false` to merge the pull requests yourself |
+| `--credential <NAME>=<LOCAL>` | Sends the credential `LOCAL` from your machine as `NAME` on the box |
+
+mcc asks your nexus what the preset needs, with
+[`nexus transit preset needs`](../reference/cli.md#what-a-preset-package-needs), and prints a plan.
+Nothing exists yet:
+
+```console
+Plan for board demo:
+  Preset       runtime-rust-sdlc@0.14.1, 6 capsules
+  Needs        mur >=0.16.0 and nexus >=0.3.0 on the box
+  Box          large in <region>
+  Lifetime     24 hours. The box stops itself then.
+  Credentials  GITHUB_TOKEN, CLAUDE_CODE_OAUTH_TOKEN
+  Registry     mur on the box looks up artifacts with GITHUB_TOKEN, from your mur config
+  Git          git on the box reads github.com with GITHUB_TOKEN
+  nexus        target mcc-<box id> is added to ~/.nexus/transit/targets.yaml
+Create the large box, send GITHUB_TOKEN, CLAUDE_CODE_OAUTH_TOKEN to it and add its nexus target? Their values are never shown. [y/N]
+```
+
+A credential that is set nowhere stops the command here, before any box exists. Answer `y`. mcc
+creates the box, sends the credentials and puts the board on it:
+
+```console
+Box bx-2f40a925 created. It stops itself at 2026-12-20T10:46:49Z. Waiting for SSH, up to 5 minutes. If you stop mcc now, the box keeps running: run mcc box release board-demo to end it.
+Credentials for board-demo (box bx-2f40a925):
+  1 [x] GITHUB_TOKEN             set locally
+  2 [x] CLAUDE_CODE_OAUTH_TOKEN  set locally
+Sent 2 credentials to board-demo (box bx-2f40a925): GITHUB_TOKEN CLAUDE_CODE_OAUTH_TOKEN
+Note: a board already running on board-demo keeps its old CLAUDE_CODE_OAUTH_TOKEN until its daemon restarts.
+Board demo runs on box board-demo (bx-2f40a925), nexus target mcc-bx-2f40a925. It stops itself at 2026-12-20T10:46:49Z. Follow it with: nexus transit target status mcc-bx-2f40a925 --board demo
+```
+
+The board now runs on the box, with its daemon started. mcc also set up two things on your machine:
+
+- `ssh board-demo` reaches the box. mcc keeps the alias in `~/.mcc/ssh_config` and adds
+  `Include ~/.mcc/ssh_config` at the top of `~/.ssh/config`.
+- `~/.nexus/transit/targets.yaml` names the box as the target `mcc-<box id>`. See
+  [Running a board on a named target](../reference/cli.md#running-a-board-on-a-named-target). If
+  you already had this file, it must use the block form, `targets:` with each target indented under
+  it. mcc refuses `targets: {}`.
+
+## Step 5 — add a card and approve it
+
+The board's folder on the box is `~/.nexus/transit/boards/<id>`. Open a shell on the box and add a
+card there with nexus, as on your own machine:
+
+```bash
+ssh board-demo
+cd ~/.nexus/transit/boards/demo
+nexus transit add "tally --bytes prints only the byte count" \
+  --field request="Add a --bytes option. With --bytes, tally prints only the number of bytes for each input, one per line." \
+  --field kind=feature --field commit_type=feat --project .
+```
+
+The card carries three [fields](../reference/card-files.md):
+
+| Field | What it holds |
+|---|---|
+| `request` | The change in words: what a person should see the program do |
+| `kind` | `feature` or `fix` for a new request |
+| `commit_type` | The commit type of the change, such as `feat` or `fix` |
+
+A new card waits in Intake for you. Approve it by moving it to Plan:
+
+```bash
+nexus transit mv 1 Plan --project .
+```
+
+From there the card runs on its own: Plan, Route, Build, Review, Guard, Verify, Ship and Observe.
+Ship opens the pull request and merges it unless you set `allow_merge=false`. A small change takes
+a few minutes.
+
+## Step 6 — follow the board
+
+From your own machine:
+
+```bash
+mcc board status demo --cards
+```
+
+It prints the board's status from nexus, then one line per card with its stage.
+
+When a card stops for a person, such as at Host, where a person runs the checks no capsule can, find
+out what it waits for on the box. [`needs`](../reference/cli.md#what-needs-you) prints the command
+that moves each card on:
+
+```bash
+ssh board-demo
+nexus transit needs --project ~/.nexus/transit/boards/demo
+```
+
+## Step 7 — bring the board home
+
+When the cards are done, bring the board home:
+
+```bash
+mcc board home demo
+```
+
+mcc waits up to 60 minutes for running cards to end; `--drain` stops them instead. It then stops
+the board, copies it into `./mcc-home/demo/`, checks every file against a list made on the box, and
+only then releases the box and removes its target from `~/.nexus/transit/targets.yaml`:
+
+```console
+Board demo is home in ./mcc-home/demo: 726 files, 52725069 bytes, checked by size and hash.
+Box bx-2f40a925 is released.
+Removed the alias board-demo, its key and its host key from ~/.mcc.
+Box bx-2f40a925 is released and nexus target mcc-bx-2f40a925 is removed.
+```
+
+| Folder or file | What it holds |
+|---|---|
+| `board/` | The board folder. Its deliverables are under `board/.nexus/transit/` |
+| `traces/` | Each run's [trace](../concepts/runs-and-reports.md) |
+| `conversations/` | mur's conversation records, and under `harness/` each run's Claude Code session |
+| `workspaces/<card id>/` | Each card's workspace, without `.git` and `target/` |
+| `MANIFEST`, `SKIPPED` | What was copied, and what was not and why |
+
+A copy that fails keeps the box, and mcc prints the command to try again. A box that stopped at the
+end of its lifetime still holds the board: `mcc board home` asks first, then starts it again for at
+least 2 hours to copy it.
+
+To end a board
+without its results, run `mcc box release board-demo`; that leaves the target `mcc-<box id>` in
+`~/.nexus/transit/targets.yaml`, so remove it there by hand.
+
+---
+
+## Summary
+
+| Feature / setting | How it works |
+|---|---|
+| Install | `cargo install --locked --git https://github.com/murmur-nexus/mcc.git mcc`, then `mcc login` with your account token |
+| Credentials | `CLAUDE_CODE_OAUTH_TOKEN` and `GITHUB_TOKEN` in your mur config. mcc sends them by name after your yes and never prints a value |
+| Another token name | `--credential GITHUB_TOKEN=<LOCAL>` sends `LOCAL` as `GITHUB_TOKEN` |
+| Send | `mcc board send <presets>/runtime-rust-sdlc --board <id> --repo <url> --set github_repo=<owner>/<repo>` prints a plan and asks one yes |
+| Box | Sized by the preset's capsules. small, medium or large. `runtime-rust-sdlc` takes a large box |
+| Lifetime | 24 hours, then the box stops itself. It also stops 30 minutes after it loses contact with MCC |
+| Cards | `ssh board-<id>`, then `nexus transit add` and `nexus transit mv <card> Plan --project .` in `~/.nexus/transit/boards/<id>` |
+| Follow | `mcc board status <id> --cards`, and `nexus transit needs` on the box |
+| Bring home | `mcc board home <id>` copies the board into `./mcc-home/<id>/`, checks it and releases the box |

@@ -42,7 +42,7 @@ nexus --version --json
 
 | Command | What it prints |
 |---|---|
-| `nexus --version` | The version alone, for example `0.2.0` |
+| `nexus --version` | The version alone, for example `0.3.0` |
 | `nexus --version --json` | One JSON object that also names the commit nexus was built from and the murmur-sdk-ts bundled into it. [CLI](../reference/cli.md#nexus) lists its keys |
 
 A board whose preset sets [`min_nexus_version`](../reference/preset.md#min_nexus_version)

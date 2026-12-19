@@ -87,6 +87,7 @@ nav:
       - Put a shipped preset on a board: how-to/shipped-presets.md
       - Give a capsule the board tool: how-to/give-a-capsule-the-board-tool.md
       - Run an operator capsule: how-to/run-an-operator-capsule.md
+      - Run a board on MCC: how-to/run-a-board-on-mcc.md
   - Reference:
       - CLI: reference/cli.md
       - Keys and slash commands: reference/keys-and-commands.md
