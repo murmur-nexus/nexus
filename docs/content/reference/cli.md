@@ -577,7 +577,7 @@ picks up any edit to it. The package format is in
 | Argument or flag | Effect |
 |---|---|
 | `<source>` | A folder (the package), a file inside one (its folder is the package), or `<name>` / `<name>@<version>`: a package in the `presets/transit/` of a nexus run from its repository. The npm package holds no presets: clone `https://github.com/murmur-nexus/nexus` and give the folder. `<presets>` in the examples is that clone's `presets/transit` folder |
-| `--set <name>=<value>` | Gives a parameter's value. Repeatable |
+| `--set <name>=<value>` | Gives a parameter's value. Repeatable. A [list](preset.md#parameters) takes its items separated by commas or spaces, and `--set <name>=` empties it |
 | `--credential <name>=<VARIABLE>` | Names the variable this board reads a [credential](preset.md#credentials) from, such as `--credential github=GITHUB_TOKEN_FORGE`. Repeatable, once per credential |
 | `--yes` | Asks nothing: every parameter with no other value takes its default |
 | `--no-install` | Skips the artifacts. Run `mur install` in each capsule folder later |
@@ -592,7 +592,7 @@ value or writes a file, also with `--no-install`. When one is too low, missing o
 refuses and exits 1:
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.14.1 needs mur 0.16.0 or later and this one is 0.15.0.
+nexus transit preset install: runtime-rust-sdlc 0.15.0 needs mur 0.16.0 or later and this one is 0.15.0.
 nothing was written
 ```
 
@@ -685,7 +685,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.14.1 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.15.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -713,7 +713,7 @@ left to do
 | Under | Lines |
 |---|---|
 | first line | The package, its version and the target, then `first install`, `upgrade from <version>` or `reinstall` |
-| `parameters` | Each value and where it came from: `--set`, `recorded`, `answer`, `$<NAME>`, `from origin`, `from origin HEAD`, `from git user.email` or `default`, followed by `· this machine` for a [machine value](#values-that-belong-to-one-machine). `forgotten <name>` for a recorded value the new version no longer declares |
+| `parameters` | Each value, `none` for an empty [list](preset.md#parameters), and where it came from: `--set`, `recorded`, `answer`, `$<NAME>`, `from origin`, `from origin HEAD`, `from git user.email` or `default`, followed by `· this machine` for a [machine value](#values-that-belong-to-one-machine). `forgotten <name>` for a recorded value the new version no longer declares |
 | `credentials` | Only when the package declares a credential. Each credential, its variable, where the variable came from (`--credential`, `recorded` or `default`) and `set` or `not set`. `forgotten <name>` for a recorded credential the new version no longer declares |
 | `files` | One line per file (below), `created <dir>` for each folder a `create: true` path parameter made, then `not placed <path> (<n> files): placed only when <condition>` for each [`conditional_files`](preset.md#files-placed-only-for-some-values) entry these values leave out |
 | `git` | The lines added to the repository's `.git/info/exclude` (`excluded  <line>`), or `nothing to exclude: <file> already holds every line`. `tracked   <path>` for each machine file git already tracks. `not a git repository: <dir>; nothing excluded` outside git, or one `warning:` line when git or the exclude file fails; neither changes the exit code |
@@ -1029,7 +1029,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
 
 ```json
 {"schema":1,
- "package":{"name":"runtime-rust-sdlc","version":"0.14.1"},
+ "package":{"name":"runtime-rust-sdlc","version":"0.15.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.15.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -1352,7 +1352,7 @@ cleaned up /tmp/nexus-prove-tWYCkt
 
 | Section | Lists |
 |---|---|
-| `parameters` | A package only: each parameter, its value and where the value came from (`--set`, `default`, or what `default_from` read). With `--json`, `package.parameters` is `[{name, value, source}]`, and an integer parameter's `value` is a JSON number |
+| `parameters` | A package only: each parameter, its value and where the value came from (`--set`, `default`, or what `default_from` read). With `--json`, `package.parameters` is `[{name, value, source}]`, an integer parameter's `value` is a JSON number, and a list's is one string, its items separated by spaces |
 | `handovers` | What the run did in place of a person (`person`), what ran for real on this host (`script`), which capsule a judge runs and on what model (`live`; `model opus (preset)` when the judge's executor sets [`model`](preset.md#choosing-the-model-for-a-stage-or-track)), and what never runs (`never`) |
 | `canaries` | Each canary: `met`, `UNMET` with one `problem:` line per problem, or `not run  needs --live` for a planted or control canary without `--live`. Under it, one `left out: <path> (<reason>)` line per file a committing steer wrote and did not commit ([what a steer's commit takes](preset.md#committing-a-steers-files)); these never make a canary unmet |
 | `stages` | Every stage and track, with how many cards entered it and how many runs it had |
@@ -1591,8 +1591,10 @@ as `RUSTUP_HOME` and `CARGO_HOME`:
 before `started the daemon (pid <n>)`. The same names are in `daemon.env`, which `provision` and
 `status` print. A value is never printed or stored.
 
-The command must start the daemon through the `nexus` found on `PATH`. When it exits with an
-error, runs past 5 minutes, finishes without starting the daemon, or starts one for another folder, no
+The command must start the daemon through the `nexus` found on `PATH`. It may run for 1 hour, so it
+can compile the project once. On a `command` target, the target's own
+[`timeout_secs`](#targets), 900 by default, can end provision earlier: raise it when the
+first start takes longer. When the command exits with an error, runs past 1 hour, finishes without starting the daemon, or starts one for another folder, no
 daemon starts: `handOver` holds a `daemon` item with code `start-command`, naming what went wrong,
 and `cd <folder> && <start_command>` as its `command`.
 

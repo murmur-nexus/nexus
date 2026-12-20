@@ -4,7 +4,7 @@
 # artifacts. Installing again keeps the values already given; --set <name>=<value> changes one.
 format: 1
 name: runtime-rust-sdlc
-version: "0.14.1"
+version: "0.15.0"
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
 preset: preset.yaml
 requires:
@@ -114,6 +114,11 @@ parameters:
     max: 68719476736
     question: "Memory limit of the Verify capsule in bytes (Murmur needs 10737418240)?"
     default: 2147483648
+  - name: extra_programs
+    type: list
+    pattern: '[A-Za-z0-9_][A-Za-z0-9_-]*'
+    question: "Which extra programs do the project's tests run, by name, such as python3 (README.md, \"Extra programs\")?"
+    default: []
   - name: github_repo
     type: text
     pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
@@ -170,5 +175,5 @@ credentials:
     default: GITHUB_TOKEN
     description: "a token with Contents, Pull requests, Actions and Workflows read/write and Commit statuses read on {{ param.github_repo }} (board.sh start checks each one)"
 after_install:
-  - "the project needs AGENTS.md and tests/common/ (README.md, \"What you need\"); commit .nexus/transit/ and push {{ param.trunk }}"
+  - "the project needs AGENTS.md and a committed Cargo.lock (README.md, \"What you need\"); commit .nexus/transit/ and push {{ param.trunk }}"
   - "bash .nexus/transit/scripts/board.sh start   # the daemon, with the toolchain variables the capsules need"

@@ -92,7 +92,7 @@ test("min and max on another type, and another type's keys on an integer, are re
   ]);
   assert.deepEqual(problems(`${CPU}    pattern: "^[0-9]+$"\n    options: [a]\n    exists: file\n`), [
     `${FILE} line 10: parameters[0].exists: is only for a path parameter, and this one is integer`,
-    `${FILE} line 8: parameters[0].pattern: is only for a text parameter, and this one is integer`,
+    `${FILE} line 8: parameters[0].pattern: is only for a text or list parameter, and this one is integer`,
     `${FILE} line 9: parameters[0].options: is only for a select parameter, and this one is integer`,
   ]);
 });
@@ -101,7 +101,7 @@ test("the unknown-key and type messages list min, max and integer; every problem
   const got = problems(`${CPU}    least: 1\n  - name: x\n    type: number\n    question: "X?"\n`);
   assert.deepEqual(got, [
     `${FILE} line 8: parameters[0].least: unknown key; a parameter takes name, type, question, default, default_from, exists, contains, create, pattern, options, min, max`,
-    `${FILE} line 10: parameters[1].type: must be one of text, path, boolean, select, integer, got "number"`,
+    `${FILE} line 10: parameters[1].type: must be one of text, path, boolean, select, integer, list, got "number"`,
   ]);
 });
 

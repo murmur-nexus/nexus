@@ -1,4 +1,4 @@
-// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.14.1: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, and the mur and nexus it needs declared) with no
+// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.15.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, and the extra programs its tests run named) with no
 // installer of its own. Installed with every parameter given, it renders every value where
 // the old installer's sed put it, leaves no placeholder, and loads. c1a4b55f: it names its
 // GitHub credential `github`, and a board picks the variable with --credential.
@@ -80,7 +80,7 @@ test("S7: runtime-rust-sdlc installs with every parameter given, renders every v
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /runtime-rust-sdlc 0\.14\.1 into .* \(first install\)/);
+  assert.match(r.out, /runtime-rust-sdlc 0\.15\.0 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
@@ -172,10 +172,10 @@ test("S7: runtime-rust-sdlc installs with every parameter given, renders every v
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.14.1");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.14.1");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# runtime-rust-sdlc 0\.14\.1\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# runtime-rust-sdlc 0.14.1");
+  assert.equal(pkg.version, "0.15.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.15.0");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# runtime-rust-sdlc 0\.15\.0\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# runtime-rust-sdlc 0.15.0");
   assert.equal(pkg.requires.mur, ">=0.16.0");
   assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version, pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
@@ -212,6 +212,8 @@ test("S7: the package declares every parameter with a question, and carries no i
     ["transport", "install_set1_process", "install_set2_http"],
   );
   assert.match(byName.get("transport")!.question, /installed manifest set/);
+  assert.deepEqual([byName.get("extra_programs")!.type, byName.get("extra_programs")!.default], ["list", ""]);
+  assert.match(pkg.afterInstall[0], /^the project needs AGENTS\.md and a committed Cargo\.lock \(README\.md, "What you need"\); /);
   assert.equal(byName.get("trunk")!.default, "main");
   assert.deepEqual(byName.get("trunk")!.defaultFrom, { kind: "git", what: "origin-head-branch" });
   assert.ok(!pkg.afterInstall.some((l) => /\bgh\b/.test(l)));

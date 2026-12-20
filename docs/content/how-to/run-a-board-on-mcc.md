@@ -24,7 +24,7 @@ to a Rust command line project to a merged pull request.
 
 | Program | Why |
 |---|---|
-| nexus 0.3.0 or later | mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
+| nexus newer than 0.3.0 | mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
 | `mur` | Keeps the credentials mcc sends, in its config |
 | `ssh` | Reaches the box |
 | `cargo` | Builds `mcc` |
@@ -86,9 +86,8 @@ and has:
 
 - a committed `Cargo.lock`
 - an `AGENTS.md`
-- a `tests/common/` helper that runs the program
 
-`<presets>/runtime-rust-sdlc/proving/project/` is a small project that has all three. The preset's
+`<presets>/runtime-rust-sdlc/proving/project/` is a small project that has both. The preset's
 `README.md` says what each stage does.
 
 ## Step 4 — send the board
@@ -115,7 +114,7 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       runtime-rust-sdlc@0.14.1, 6 capsules
+  Preset       runtime-rust-sdlc@0.15.0, 6 capsules
   Needs        mur >=0.16.0 and nexus >=0.3.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.

@@ -212,7 +212,7 @@ test("S3: a card an Observe already covered is skipped by its merge time, and a 
   w.clean();
 });
 
-test("S4: no installed script names gh, and only preflight's check of Transit's own fetch may use a git login", async () => {
+test("S4: no installed script names gh, and only preflight's check and fetch of the trunk may use a git login", async () => {
   const scripts = path.join(boards.true, ".nexus", "transit", "scripts");
   const network: string[] = [];
   for (const f of fs.readdirSync(scripts).sort()) {
@@ -228,6 +228,7 @@ test("S4: no installed script names gh, and only preflight's check of Transit's 
   assert.deepEqual(network.map((l) => l.slice(0, 88)), [
     'lib.sh: if rs_origin_local; then git fetch -q origin "$spec" || return 1',
     'observe.sh: git clone -q --branch "$STACK_TRUNK" "$url" "$clone" || { echo "cannot clone $STACK_TRUNK of $url" >&2; exit 1; }'.slice(0, 88),
+    'preflight.sh: GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags origin "+refs/heads/$trunk:refs/remotes/origin/$trunk" &&'.slice(0, 88),
     'preflight.sh: if why="$(GIT_TERMINAL_PROMPT=0 git ls-remote origin "refs/heads/$trunk" 2>&1 >/dev/null)"; then'.slice(0, 88),
   ]);
   const observeText = fs.readFileSync(path.join(scripts, "observe.sh"), "utf8");

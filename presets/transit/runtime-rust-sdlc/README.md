@@ -1,4 +1,4 @@
-# runtime-rust-sdlc 0.14.1
+# runtime-rust-sdlc 0.15.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -21,13 +21,12 @@ from the change, and looks for the difference the card asked for.
 
 ## What you need
 
-- `mur` from murmur v0.16.0 or later, and nexus 0.2.0 or later
+- `mur` from murmur v0.16.0 or later, and a nexus newer than 0.3.0
 - rustup with `rustfmt` and `clippy`, `git`, `jq` and a C compiler
 - A Claude Code login, or an Anthropic API key
 - A GitHub token for the project's repository
 
-The project is a GitHub repository with a committed `Cargo.lock`, an `AGENTS.md` and a
-`tests/common/` helper that runs the program.
+The project is a GitHub repository with a committed `Cargo.lock` and an `AGENTS.md`.
 
 ## Install and start
 
@@ -37,7 +36,27 @@ bash <project>/.nexus/transit/scripts/board.sh start daemon
 ```
 
 The install asks for each setting and lists what is left to do, the GitHub token's permissions
-included. `board.sh start` names anything missing before it starts.
+included. `board.sh start` names anything missing before it starts. It also starts each program the
+tests need inside the Build, Review and Verify capsules, and compiles the trunk's tests offline. The
+first compile can take as long as a full build; later ones compile only what changed.
+
+## Extra programs
+
+`extra_programs` lets the Build, Review and Verify capsules run more programs, by name. Plan and Ship
+do not get them.
+
+| To | Do |
+|---|---|
+| Allow programs | Install again with `--set extra_programs=python3,cmake` |
+| Allow none | Install again with `--set extra_programs=` |
+| Run `cargo-nextest` | Nothing: Plan, Build, Review and Verify may run it already |
+| Allow a name such as `g++` or `python3.12` | Not possible: a name holds only letters, digits, `_` and `-` |
+| Allow `npm` | Not possible: run the tests that need it in the pull request's CI |
+
+`extra_programs` allows a program by its name and nothing else. `npm` needs more: `node`, read access
+to Node's install folder, `/etc/ssl` and `/usr/bin` (`interpreter_runtime` in the manifests), and a
+package registry in `network.allow`. The board gives none of these, so `board.sh start` refuses `npm`
+and any other program that needs more than its name.
 
 ## More
 

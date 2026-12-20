@@ -18,11 +18,11 @@ const START_CAPTURE_VARIABLE = "NEXUS_TRANSIT_START_CAPTURE";
 /** The prefix of the stand-in's temporary folder in `os.tmpdir()`. */
 const START_TEMP_PREFIX = "nexus-start-";
 /**
- * How long the start command may run before it reaches the daemon, by default. Minutes, not
- * seconds: a start command may first check the host and ask a remote service, one slow call
- * after another, and stopping it there starts no daemon on a board that has all it needs.
+ * How long the start command may run before it reaches the daemon, by default. An hour: a
+ * start command may first check the host, ask a remote service, and compile the project once,
+ * and stopping it there starts no daemon on a board that has all it needs.
  */
-export const START_COMMAND_TIMEOUT_MS = 300_000;
+export const START_COMMAND_TIMEOUT_MS = 3_600_000;
 /** Variables every shell keeps for itself: never counted among the names a start command set. */
 const SHELL_BOOKKEEPING = new Set(["_", "PWD", "OLDPWD", "SHLVL"]);
 

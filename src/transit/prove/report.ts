@@ -1,5 +1,5 @@
 import type { Report, Transition } from "../board/index.js";
-import { valueText } from "../presetPackage/index.js";
+import { displayText } from "../presetPackage/index.js";
 import type { Coverage, ExitRow, Total } from "./coverage.js";
 import type { CanaryOutcome, EvidenceDeliverable, JudgeResult } from "./results.js";
 import { columns } from "../../util.js";
@@ -100,7 +100,7 @@ export function formatProvingReport(r: ProvingReport): string {
   ]);
 
   if (r.package !== null) {
-    const rows = columns(r.package.parameters.map((p) => [p.name, valueText(p.value), p.source]));
+    const rows = columns(r.package.parameters.map((p) => [p.name, displayText(p.value), p.source]));
     sections.push(["parameters", ...(rows.length === 0 ? ["  none"] : rows.map((row) => `  ${row}`))]);
   }
 

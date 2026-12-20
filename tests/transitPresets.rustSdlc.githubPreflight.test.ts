@@ -47,7 +47,7 @@ test("S8: signed commits are pushed unsigned with the same trees, authors, dates
 /** preflight.sh with every program it names on PATH, and an origin git can read unless `origin` says otherwise. */
 function preflight(w: World, change: (s: GithubState) => void = () => {}, env: NodeJS.ProcessEnv = {}): Promise<Ran> {
   w.github.update(change);
-  return bash([path.join(w.board, "scripts", "board.sh"), "preflight"], w.dir, { ...w.env, ...env });
+  return bash([path.join(w.board, "scripts", "board.sh"), "preflight"], w.dir, { ...w.env, RUSTUP_TOOLCHAIN: "stable", ...env });
 }
 
 /** A world whose project git can read from this machine, with one pull request to read statuses from. */
@@ -82,6 +82,8 @@ test("S9: preflight names each permission the token lacks and leaves no branch",
     "ok       token can push a branch (Contents write)",
     "ok       token can push a workflow file (Workflows write)",
     "ok       this host's git can read origin (Transit fetches main for each card)",
+    "ok       the builder, reviewer and verifier capsules run: cargo",
+    "note     main has no Cargo.toml: there are no tests to compile",
     "preflight: all present",
   ]);
   const names = w.github.calls("push").map((c) => String(c.input.remote_branch));
