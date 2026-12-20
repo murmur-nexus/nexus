@@ -21,33 +21,40 @@ import {
   type TaggedCommand,
   type UnblockSituation,
 } from "./preset/index.js";
+import { newestByAddress, unreadyAddresses, unreadyCauses, type UnreadyCause } from "./readiness/unready.js";
 import { isResolvedStalled, resolvedSince, type ResolvedCard } from "./resolved.js";
 import { namedRestart, readRestartFacts, restartCandidates, restartLine, restartRefusal, stallReason, type RestartFacts } from "./restartOffer.js";
 import { utcMinute } from "./run/progress.js";
 import { isEffectRaiseKind } from "./run/effect.js";
+import { selectCandidates } from "./run/select.js";
+import { readSelectInput } from "./run/selectInput.js";
 import { POST_CONDITIONS_FAILED } from "./run/verdict.js";
 import { findWaiting, readStatusPreset, readWaitingFacts, waitingDetail, type StatusPreset, type WaitingFacts } from "./waiting.js";
 import { wayEffect } from "./wayEffects.js";
 
 // The needs list: every point on a Transit board where only a person moves a
-// card forward, each with the exact `nexus transit …` commands that move it on.
+// card forward, each with the exact `nexus transit …` commands that move it on,
+// and every capsule stage the board's recorded verdicts say cannot start, one
+// item per cause, each with mur's fix and the cards it holds.
 // `status`, `status --json`, `needs`, `needs --json` and the board
 // tool's `needs` verb all print this one list; none filters, reorders or
 // rewords it. Everything here but `readNeeds` and `readOperatorProtect` is
-// pure; nothing writes and nothing runs mur. Kept off the intervention
+// pure; nothing writes and nothing runs mur: a stage's verdict is the one a
+// driver recorded, never one worked out in this shell. Kept off the intervention
 // planner, which pulls workspace providers
 // onto `status`'s path: a stalled card's forward move is checked against the
 // board-only admission rules (./forwardMove.ts) instead, and its `restart`
 // lines against the board's own records of where it worked
 // (./restartOffer.ts), with no git, fetch or workspace provider.
 
-type NeedKind = "stalled" | "needs-person" | "effect" | "confirm" | "manual" | "protected";
+type NeedKind = "stalled" | "needs-person" | "effect" | "confirm" | "manual" | "protected" | "unready";
 
 /** The kinds in the order items of one `since` are listed. */
-export const NEED_KINDS: readonly NeedKind[] = ["stalled", "needs-person", "effect", "confirm", "manual", "protected"];
+export const NEED_KINDS: readonly NeedKind[] = ["stalled", "needs-person", "effect", "confirm", "manual", "protected", "unready"];
 
 interface NeedItem {
   kind: NeedKind;
+  /** Null on an `unready` item, which is about stages and not a card. */
   card: Card | null;
   /** The open needs-a-person item's latest raise; null when the item is not one. */
   eventId: string | null;
@@ -59,11 +66,13 @@ interface NeedItem {
    * At least one, each a complete shell line with no placeholder: the
    * preset's unblock commands for the card's stage first, filled in for the
    * card, then the built-in `nexus transit …` lines the preset did not hide.
+   * On an `unready` item, the one that checks again; mur's fix is free text
+   * and is in `unready.fixes`.
    */
   commands: string[];
   /**
    * One per command, in the same order: what it keeps and drops
-   * (`wayEffect`) for a card item.
+   * (`wayEffect`) for a card item, what it does for an `unready` one.
    */
   effects: (string | null)[];
   /**
@@ -73,6 +82,13 @@ interface NeedItem {
    * reason names when it does not qualify. Empty on every other item.
    */
   notOffered: NotOffered[];
+  /** On an `unready` item, and only there: what stops the stages, and the cards each holds. */
+  unready?: UnreadyNeed;
+}
+
+/** A cause, each of its stages with the cards held there by card number. */
+interface UnreadyNeed extends Omit<UnreadyCause, "stages"> {
+  stages: (UnreadyCause["stages"][number] & { cards: readonly Card[] })[];
 }
 
 /** A command the list leaves out, and the reason. */
@@ -87,7 +103,7 @@ export interface NotOffered {
 export const FORWARD_MV_WHAT = "the forward mv";
 
 /** An item before its `effects` and `notOffered` are worked out (`withEffects`, or `stalledOffer` for a stalled one). */
-type BareItem = Omit<NeedItem, "effects" | "notOffered">;
+type BareItem = Omit<NeedItem, "effects" | "notOffered" | "unready">;
 
 export interface NeedsView {
   items: NeedItem[];
@@ -106,6 +122,20 @@ interface NeedJson {
   effects: (string | null)[];
   /** `NeedItem.notOffered`. */
   notOffered: NotOffered[];
+  /** On an `unready` need only; absent on every other. */
+  unready?: UnreadyJson;
+}
+
+/** `NeedItem.unready`, stored values whole. */
+interface UnreadyJson {
+  verdict: "refused" | "unchecked";
+  host: string;
+  code: string | null;
+  block: string | null;
+  subject: string | null;
+  message: string;
+  fixes: string[];
+  stages: { address: string; stage: string; track: string | null; capsule: string; checkedAt: number; cards: CardJson[] }[];
 }
 
 export interface NeedsJson {
@@ -384,6 +414,14 @@ interface CreatedFact {
   at: number;
 }
 
+/** What the board's recorded verdicts hold back. */
+interface UnreadyFacts {
+  /** `unreadyCauses`; empty when the preset did not load. */
+  causes: readonly UnreadyCause[];
+  /** By address, the cards the engine would claim there were the capsule ready. */
+  held: ReadonlyMap<string, readonly Card[]>;
+}
+
 /** Everything the list is worked out from, gathered by `readNeeds`. */
 export interface NeedsFacts {
   now: number;
@@ -395,7 +433,7 @@ export interface NeedsFacts {
   waiting: readonly WaitingFacts[];
   /** First-stage candidates a capsule created. */
   created: readonly CreatedFact[];
-  /** The preset as read; null when nothing needed it. Must be given when `waiting` or `created` is not empty. */
+  /** The preset as read; null when nothing needed it. Must be given when `waiting` or `created` is not empty, or `unready` is given. */
   preset: StatusPreset | null;
   protect: OperatorProtect;
   /** The raise event ids, among `items`, that a confirm_check wrote on an awaiting card (`isCheckRaise`); absent is none. */
@@ -404,6 +442,8 @@ export interface NeedsFacts {
   forward?: ForwardFacts | null;
   /** By card id: what a stalled card's `restart` lines are checked against (`readRestartFacts`); a card absent offers none. */
   restart?: ReadonlyMap<string, RestartFacts>;
+  /** Given when some address's newest recorded verdict is not ready; absent or null is none. */
+  unready?: UnreadyFacts | null;
 }
 
 /** Whether `event` is a confirm_check's raise: an `error` event whose payload holds a `check` object (the tick engine's `raiseCheck`). Pure. */
@@ -512,6 +552,31 @@ function withEffects(preset: Preset | null, item: BareItem | NeedItem): NeedItem
   return { ...item, effects: item.commands.map((command) => wayEffect(preset, card, command)), notOffered: [] };
 }
 
+/** What an `unready` item's one command does, printed under it. */
+const DOCTOR_EFFECT =
+  "checks every capsule again from this shell and changes nothing on the board; the item goes once a driver's next check finds the capsule ready (a running daemon checks at least once a minute)";
+
+/** `text` on one line: each line break a space, then cleaned. */
+function flat(text: string): string {
+  return cleanText(text.replace(/\r\n|\r|\n/g, " "));
+}
+
+/** The item for one cause: its stages each with the cards `held` there. */
+function unreadyItem(cause: UnreadyCause, held: UnreadyFacts["held"]): NeedItem {
+  const what = cause.code === null ? cause.message : `${cause.code} ${cause.message}`;
+  return {
+    kind: "unready",
+    card: null,
+    eventId: null,
+    since: cause.since,
+    why: flat(`${cause.verdict} on ${cause.host}: ${what}`),
+    commands: ["nexus transit doctor"],
+    effects: [DOCTOR_EFFECT],
+    notOffered: [],
+    unready: { ...cause, stages: cause.stages.map((s) => ({ ...s, cards: [...(held.get(s.address) ?? [])].sort((a, b) => a.number - b.number) })) },
+  };
+}
+
 function compareItems(a: NeedItem, b: NeedItem): number {
   if (a.since !== b.since) return a.since - b.since;
   const k = NEED_KINDS.indexOf(a.kind) - NEED_KINDS.indexOf(b.kind);
@@ -538,7 +603,8 @@ export function needsFrom(facts: NeedsFacts): NeedsView {
   }
 
   let notComputed: string | null = null;
-  if (facts.waiting.length > 0 || facts.created.length > 0) {
+  const unready = facts.unready ?? null;
+  if (facts.waiting.length > 0 || facts.created.length > 0 || unready !== null) {
     if (loaded === null) notComputed = "the preset was not read";
     else if (!loaded.ok) notComputed = loaded.why;
   }
@@ -563,6 +629,7 @@ export function needsFrom(facts: NeedsFacts): NeedsView {
       const why = `a capsule created it in "${cleanText(card.stage)}", which runs nothing; it moves on by hand`;
       items.push(manualOrProtected(preset, card, { eventId: null, since: at, why }, facts.protect));
     }
+    for (const cause of unready?.causes ?? []) items.push(unreadyItem(cause, unready!.held));
   }
 
   return { items: items.map((item) => withEffects(preset, item)).sort(compareItems), notComputed };
@@ -581,6 +648,18 @@ function isCapsuleCreatedCandidate(
 ): boolean {
   if (card.status !== "idle" || card.running || card.archivedAt !== null || open.has(card.cardId) || hasEntry) return false;
   return createdBy !== null && CAPSULE_ACTOR.test(createdBy);
+}
+
+/**
+ * The cards waiting at each capsule address: the engine's own candidates
+ * (`selectCandidates`) whose executor runs a capsule, by address.
+ */
+async function heldCards(board: BoardService, preset: Preset): Promise<Map<string, Card[]>> {
+  const held = new Map<string, Card[]>();
+  for (const { card, address, executor } of selectCandidates(await readSelectInput(board, preset)).candidates) {
+    if (executor.type === "roster") held.set(address, [...(held.get(address) ?? []), card]);
+  }
+  return held;
 }
 
 /**
@@ -615,7 +694,11 @@ export async function readNeeds(
   }
   const waiting = await readWaitingFacts(board);
 
+  const verdicts = await board.stageReadiness();
+  const someUnready = [...newestByAddress(verdicts).values()].some((r) => r.verdict !== "ready");
+
   const needsPreset =
+    someUnready ||
     waiting.length > 0 ||
     created.length > 0 ||
     resolved.length > 0 ||
@@ -634,22 +717,43 @@ export async function readNeeds(
     const raise = (await board.listEvents({ cardId: item.cardId })).find((e) => e.eventId === item.eventId);
     if (raise !== undefined && isCheckRaise(raise)) checkRaises.add(item.eventId);
   }
-  return needsFrom({ now: opts.now, items, resolved, waiting, created, preset: read, protect: readOperatorProtect(opts.projectDir), checkRaises, forward, restart });
+  let unready: UnreadyFacts | null = null;
+  if (someUnready) {
+    const causes = read !== null && read.ok ? unreadyCauses(unreadyAddresses(verdicts, read.preset, opts.projectDir)) : [];
+    unready = { causes, held: read !== null && read.ok && causes.length > 0 ? await heldCards(board, read.preset) : new Map() };
+  }
+  return needsFrom({ now: opts.now, items, resolved, waiting, created, preset: read, protect: readOperatorProtect(opts.projectDir), checkRaises, forward, restart, unready });
 }
 
 // ── text and JSON ───────────────────────────────────────────────────────────
 
 function itemHeader(item: NeedItem): string {
   const since = `since ${utcMinute(item.since)}`;
+  if (item.unready !== undefined) {
+    const stages = item.unready.stages.map((s) => cleanText(s.address));
+    return `stage${stages.length === 1 ? "" : "s"} ${stages.join(", ")}  ${item.kind}  ${since}`;
+  }
+  // Every item but an `unready` one is a card's.
   const card = item.card!;
   return `card ${card.number}  ${cleanText(card.stage)}  ${item.kind}  ${since}  ${cleanText(card.title)}`;
+}
+
+/** An `unready` item's own lines: one `Fix:` line per fix, then one line per stage with its capsule and the cards it holds. */
+function unreadyLines(unready: UnreadyNeed): string[] {
+  return [
+    ...unready.fixes.map((fix) => `    Fix: ${flat(fix)}`),
+    ...unready.stages.map((s) => {
+      const holds = s.cards.length === 0 ? "no card" : s.cards.map((c) => `card ${c.number}`).join(", ");
+      return `    ${cleanText(s.address)}  ${cleanText(s.capsule)}  holds ${holds}`;
+    }),
+  ];
 }
 
 /**
  * The list as text: `nothing needs you` alone when it is empty and every wait
  * was worked out; else `needs you` (when there is an item), then per item a
- * header, its `why` indented four spaces and one `    $ <command>` line per
- * command, each followed by its effect (what it keeps and drops) indented six
+ * header, its `why` indented four spaces, an `unready` item's fixes and stages
+ * (`unreadyLines`) and one `    $ <command>` line per command, each followed by its effect (what it keeps and drops) indented six
  * spaces when it has one, then one `    not offered: <what>: <why>` line per
  * command it leaves out; then, when some waits were not worked out, why. Pure.
  */
@@ -659,6 +763,7 @@ export function formatNeeds(view: NeedsView): string {
   if (view.items.length > 0) lines.push(NEEDS_HEADER);
   for (const item of view.items) {
     lines.push(itemHeader(item), `    ${item.why}`);
+    if (item.unready !== undefined) lines.push(...unreadyLines(item.unready));
     item.commands.forEach((c, i) => {
       lines.push(`    $ ${c}`);
       const effect = item.effects[i] ?? null;
@@ -675,6 +780,19 @@ export function notOfferedLines(entries: readonly NotOffered[]): string[] {
   return entries.map((e) => `    not offered: ${cleanText(e.what)}: ${cleanText(e.why)}`);
 }
 
+function unreadyJson(u: UnreadyNeed): UnreadyJson {
+  return {
+    verdict: u.verdict,
+    host: u.host,
+    code: u.code,
+    block: u.block,
+    subject: u.subject,
+    message: u.message,
+    fixes: [...u.fixes],
+    stages: u.stages.map((s) => ({ address: s.address, stage: s.stage, track: s.track, capsule: s.capsule, checkedAt: s.checkedAt, cards: s.cards.map((c) => cardJson(c)) })),
+  };
+}
+
 /** `needs --json`'s document, and `status --json`'s `needsYou`. Stored values whole; `why` is the cleaned line. Pure. */
 export function needsJson(view: NeedsView): NeedsJson {
   return {
@@ -687,6 +805,7 @@ export function needsJson(view: NeedsView): NeedsJson {
       commands: [...item.commands],
       effects: [...item.effects],
       notOffered: item.notOffered.map((e) => ({ what: e.what, why: e.why })),
+      ...(item.unready === undefined ? {} : { unready: unreadyJson(item.unready) }),
     })),
     notComputed: view.notComputed,
   };

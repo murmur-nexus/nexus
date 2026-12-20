@@ -86,7 +86,7 @@ function facts(p: Preset | null, items: NeedsHumanItem[]): NeedsFacts {
 const MEASURES = { measures: { slow: "exit 1", broken: "exit 2" } };
 
 test("NEED_KINDS lists effect right after needs-person", () => {
-  assert.deepEqual(NEED_KINDS, ["stalled", "needs-person", "effect", "confirm", "manual", "protected"]);
+  assert.deepEqual(NEED_KINDS, ["stalled", "needs-person", "effect", "confirm", "manual", "protected", "unready"]);
 });
 
 test("missed and not measurable are effect items: the reason's first line, then resolve", async () => {

@@ -85,15 +85,18 @@ export const TRANSIT_USAGE = `
              card, how long it has run, and the last progress its capsule reported. A driver's
              --max-capsules number is its own and is not visible here.
     needs    Everything that waits on a person, oldest first, each with a kind (stalled,
-             needs-person, confirm, manual, protected), one line saying why it waits, and the exact
+             needs-person, confirm, manual, protected, unready), one line saying why it waits, and the exact
              nexus transit commands that move it on, one per line, each followed by a line saying what it
              keeps and what it drops; nothing needs you when nothing does.
              Stalled cards, open needs-a-person items, cards awaiting a
              confirming event, cards at a stage that moves on by hand, and cards a capsule created in a
              first stage that runs nothing. protected: a move on enters, leaves or passes a stage an
-             operator's grant protects, so only a person makes it. Writes nothing and runs no mur.
+             operator's grant protects, so only a person makes it. unready: stages whose capsule cannot start, one
+             item per cause, with mur's Fix: lines and the cards each stage holds, from what the drivers
+             recorded on the board. Writes nothing and runs no mur.
              --json prints {"needs":[...],"notComputed"}; each need carries those lines as effects, one
-             per command.
+             per command. An unready need has card null and one more key, unready: what stops the stages,
+             the fixes, and each stage with its cards.
     capacity What the host can carry and what Transit holds of it: the host's memory and vCPUs, each
              running capsule run on this machine (what it holds and may still use), each stage's learned
              profile (measured from its runs' cgroups, or its capsule's caps until 3 runs are measured),

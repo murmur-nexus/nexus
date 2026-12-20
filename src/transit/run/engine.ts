@@ -33,7 +33,6 @@ import {
   type Report,
   type ReportOutcome,
   type RunToken,
-  type VisitCounts,
 } from "../board/index.js";
 import {
   defaultRunStopDeps,
@@ -87,7 +86,6 @@ import { currentTrack } from "./addressing.js";
 import { cardWorkspacePaths, goneRequiredPath, requiredKinds } from "./deliverableFiles.js";
 import { demandFor, gatherAdmissionFacts, promotionOf, reservationFor, WorkspaceHolders, type ChosenBy, type Promotion } from "./admit.js";
 import { BriefingError, briefingLogNotes, composeBriefing, type BriefingDependency } from "./briefing.js";
-import { chatHolds } from "./chatHold.js";
 import {
   CHECK_RAISE_EVERY,
   CheckSchedule,
@@ -154,6 +152,7 @@ import { readScriptDeliverables } from "./scriptDeliverables.js";
 import { readRefusalNote } from "./refusal.js";
 import { readTouchesFrom, type TouchesFromRead } from "./touchesFrom.js";
 import { selectCandidates, trackBelongsTo, type Candidate, type RunMode, type RunnableRoster } from "./select.js";
+import { readSelectInput } from "./selectInput.js";
 import type { StageReadinessView } from "../readiness/types.js";
 import { boardRunsCost } from "../trace/boardCost.js";
 import { CAPPED_EVENT, CapFileError, createCapGate, type CapGate } from "./cap.js";
@@ -2553,25 +2552,9 @@ class Engine implements TickEngine {
   // ── Select, claim, provision, compose, dispatch ─────────────────────────
 
   private async dispatch(entries: TickEntry[]): Promise<void> {
-    const cards = await this.board.listCards({ status: "idle" });
-    // Read after the idle cards, never before. A chat writes its hold before it reads the
-    // card's status, so a card listed here idle with no hold yet was idle when that chat
-    // read it too, and resolveCardResume refuses an idle card: no chat opened on it.
-    const chatHeld = chatHolds(this.board);
-    const live = await this.board.liveLeases();
-    const needsHuman = new Set((await this.board.needsHuman()).map((item) => item.cardId));
-    const stages = new Map(this.preset.stages.map((stage) => [stage.name, stage]));
-    const visits = new Map<string, VisitCounts>();
-    const reports = new Map<string, Report[]>();
-    for (const card of cards) {
-      const stage = stages.get(card.stage);
-      if (stage === undefined || stage.work.kind === "none" || card.archivedAt !== null) continue;
-      visits.set(card.cardId, await this.board.visitCounts(card.cardId));
-      if (stage.work.kind === "tracks" && stage.work.mode === "fan_out") {
-        reports.set(card.cardId, await this.board.listReports(card.cardId, { stage: stage.name }));
-      }
-    }
-    const { candidates, skipped } = selectCandidates({ preset: this.preset, cards, live, needsHuman, visits, reports, chatHeld });
+    const input = await readSelectInput(this.board, this.preset);
+    const { live, reports } = input;
+    const { candidates, skipped } = selectCandidates(input);
     for (const s of skipped) entries.push({ kind: "skipped", cardId: s.card.cardId, number: s.card.number, stage: s.stage, reason: s.reason });
     // The board's cap, read once per pass; no cap.json, no gate.
     this.capGate = null;

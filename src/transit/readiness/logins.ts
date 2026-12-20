@@ -17,10 +17,11 @@ export const NEXUS_LOGIN_UNCHECKED = "nexus-login-unchecked";
 /** The `block` of both. */
 export const LOGIN_BLOCK = "login";
 
-export type HarnessState =
-  | { kind: "not-installed"; finding: DoctorFinding }
-  | { kind: "logged-out"; finding: DoctorFinding }
-  | { kind: "not-checked"; finding: DoctorFinding }
+/** `F` is the finding as the caller has it: mur doctor's, or one the board recorded. */
+export type HarnessState<F = DoctorFinding> =
+  | { kind: "not-installed"; finding: F }
+  | { kind: "logged-out"; finding: F }
+  | { kind: "not-checked"; finding: F }
   | { kind: "silent" };
 export type HarnessProblem = Extract<HarnessState, { kind: "not-installed" | "logged-out" }>;
 
@@ -35,7 +36,7 @@ const HARNESS_CODES = [
  * What mur's findings say about the capsule's one harness. Read by code alone: a capsule
  * has one process driver, and `inference.command` can make a finding's subject any binary.
  */
-export function harnessState(findings: readonly DoctorFinding[]): HarnessState {
+export function harnessState<F extends Pick<DoctorFinding, "code">>(findings: readonly F[]): HarnessState<F> {
   for (const [code, kind] of HARNESS_CODES) {
     const finding = findings.find((f) => f.code === code);
     if (finding !== undefined) return { kind, finding };
