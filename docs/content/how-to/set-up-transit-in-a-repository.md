@@ -256,7 +256,7 @@ reusing the project values in the committed `.preset-install.json`. It prints on
 | `boardId` | The board's id, such as `brd_01a27847a64273f5b705a72af1305f23` |
 | `project` | The board's folder, such as `/home/you/.nexus/transit/boards/app`. Every board command on the host takes it as `--project` |
 | `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.14.1 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
-| `parameters` | Every project value `recorded`, from the committed record. The four folders take this host's own values |
+| `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown |
 | `state` | `ready`, or `needs-person` with the items under `handOver` |
 
 Each `handOver` item is this host's own setup, with the `command` that does it:

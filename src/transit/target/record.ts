@@ -1,6 +1,7 @@
 // The record `target provision` keeps for a board it made: `.nexus/transit/board/target.json`,
 // host-local and gitignored with the rest of `board/`. It holds what provision decided and
-// started, and digests of the `--set` values (`sha256(name + "\0" + value)`), never a value.
+// started, and digests of the `--set` values (`sha256(name + "\0" + value)`), never a
+// `--set` value itself.
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -8,7 +9,7 @@ import path from "node:path";
 
 import { boardPaths } from "../board/paths.js";
 import { writeAtomically } from "../cards/atomicWrite.js";
-import type { OperatorState, TargetHostCheck, TargetLastProvision } from "./document.js";
+import type { OperatorState, TargetHostCheck, TargetLastProvision, TargetParameter } from "./document.js";
 import type { UnfinishedInstall } from "./retry.js";
 
 export interface OperatorRecord {
@@ -37,8 +38,8 @@ export interface TargetRecord {
   presetFile: string;
   /** `--set` value digests by parameter name. */
   valueDigests: Record<string, string>;
-  /** Each parameter's name and where its value came from. */
-  parameters: { name: string; source: string }[];
+  /** Each parameter's name, where its value came from, and the value when the cloned repository recorded it. */
+  parameters: TargetParameter[];
   operator: OperatorRecord | null;
   /** The pid of the daemon provision last started; null when it started none. */
   daemonPid: number | null;

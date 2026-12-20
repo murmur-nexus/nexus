@@ -292,16 +292,20 @@ function undeclaredProblems(parameters: readonly PackageParameter[], sets: Reado
   return [...sets.keys()].filter((name) => !declared.has(name)).map((name) => `parameter ${name}: the package declares no parameter ${name}; ${list}`);
 }
 
-/** The problem line of a value `checkValue` refused: `parameter <name>: <value> from <source> <why>`. */
+/**
+ * The problem line of a value `checkValue` refused: `parameter <name>: <value> from <source>
+ * <why>`, then for a recorded value how to give another.
+ */
 function wrongValueProblem(p: PackageParameter, raw: ParameterValue, source: ValueSource, why: string): string {
-  return `parameter ${p.name}: ${shown(raw)} from ${sourceName(source)} ${why}`;
+  const fix = source.kind === "recorded" ? `; give another with --set ${p.name}=<value>` : "";
+  return `parameter ${p.name}: ${shown(raw)} from ${sourceName(source)} ${why}${fix}`;
 }
 
 /** What `packageValues` makes. */
 export interface PackageValues {
   /** Each parameter with a value, in declaration order. */
   values: ResolvedValue[];
-  /** The parameters with neither a `--set` nor a `default`. */
+  /** The parameters with neither a `--set`, a recorded value nor a `default`. */
   unset: Set<string>;
   /** One line per undeclared `--set` name and per wrong value, worded as `resolveValues` words them. */
   problems: string[];
@@ -314,20 +318,27 @@ export interface PackageValues {
 const NO_HOME = "/home/none";
 
 /**
- * Each declared parameter's value from the package and the command line alone: its `--set`
- * text, else its `default`. `default_from` is ignored, nothing is asked, and the disk is
- * never looked at.
+ * Each declared parameter's value from the command line, a project's record and the package
+ * alone: its `--set` text, else its value in `recorded`, else its `default`. A recorded
+ * `path` is ignored, since it belongs to the machine that recorded it, and so is a recorded
+ * name the package does not declare. `default_from` is ignored, nothing is asked, and the
+ * disk is never looked at.
  */
-export function packageValues(parameters: readonly PackageParameter[], sets: ReadonlyMap<string, string>): PackageValues {
+export function packageValues(
+  parameters: readonly PackageParameter[],
+  sets: ReadonlyMap<string, string>,
+  recorded: Readonly<Record<string, ParameterValue>> = {},
+): PackageValues {
   const out: PackageValues = { values: [], unset: new Set(), problems: undeclaredProblems(parameters, sets) };
   for (const p of parameters) {
     const set = sets.get(p.name);
-    const raw = set ?? p.default;
+    const rec = p.type !== "path" && Object.hasOwn(recorded, p.name) ? recorded[p.name] : undefined;
+    const raw = set ?? rec ?? p.default;
     if (raw === null) {
       out.unset.add(p.name);
       continue;
     }
-    const source: ValueSource = { kind: set === undefined ? "default" : "set" };
+    const source: ValueSource = { kind: set !== undefined ? "set" : rec !== undefined ? "recorded" : "default" };
     const r = checkValue(p, raw, { home: NO_HOME, onDisk: false });
     if (r.ok) out.values.push({ name: p.name, value: r.value, source, create: null });
     else out.problems.push(wrongValueProblem(p, raw, source, r.why));
@@ -364,8 +375,7 @@ export async function resolveValues(parameters: readonly PackageParameter[], opt
       values.push({ name: p.name, value: r.value, source, create: r.create });
       return true;
     }
-    const fix = source.kind === "recorded" ? `; give another with --set ${p.name}=<value>` : "";
-    problems.push(`${wrongValueProblem(p, raw, source, r.why)}${fix}`);
+    problems.push(wrongValueProblem(p, raw, source, r.why));
     return false;
   };
   for (const p of parameters) {

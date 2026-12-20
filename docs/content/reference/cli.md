@@ -1005,17 +1005,20 @@ When there is nothing to compare with, `preset verify` refuses, lists no file an
 
 ```
 nexus transit preset needs <source> [--set <name>=<value>]... --json
+nexus transit preset needs <source> (--project <dir> | --repo <git url | absolute path>) [--set <name>=<value>]... --json
 ```
 
 `preset needs` prints what a preset package needs as one JSON document, so another program can
 check or provide it before an install. It lists the capsules, the credentials they read, the
-harness logins they use and the parameters still to be given. It writes nothing, asks nothing and
-starts no process.
+harness logins they use and the parameters still to be given. It writes nothing and asks nothing,
+and starts no process unless `--repo` is given.
 
 | Argument or flag | Effect |
 |---|---|
 | `<source>` | The package, as [`preset install`](#installing-a-preset) takes it: a folder, a file inside one, or `<name>[@<version>]` |
 | `--set <name>=<value>` | Gives a parameter's value. Repeatable, once per parameter |
+| `--project <dir>` | Uses the values the project in this folder [recorded](#what-the-project-recorded) |
+| `--repo <git url \| absolute path>` | Uses the values the git repository has [committed](#what-the-project-recorded). Takes what [`target provision --repo`](#cloning-the-project-repo) takes. Not together with `--project` |
 | `--json` | Required: JSON is the only form this command prints |
 
 ```bash
@@ -1064,7 +1067,7 @@ Each entry of `credentials`:
 | Key | Value |
 |---|---|
 | `name` | The variable, such as `GITHUB_TOKEN` |
-| `declaredAs` | The names under [`credentials`](preset.md#credentials) in `package.yaml` whose `default` is this variable. `--credential` can name another variable for these at install |
+| `declaredAs` | The names under [`credentials`](preset.md#credentials) in `package.yaml` read from this variable: the one the project recorded, with `--project` or `--repo`, else the credential's `default`. `--credential` can name another variable for these at install |
 | `manifests` | The listed manifests with an `artifacts` entry whose `gateway.api_key` is `${NAME}`. Mur reads a variable in no other field, so a `${NAME}` elsewhere is not listed |
 
 Each entry of `harnessLogins`:
@@ -1083,11 +1086,13 @@ harness must be logged in on the host. See
 Each parameter takes the first value found:
 
 1. `--set`
-2. the parameter's `default`
+2. with `--project` or `--repo`, the value the project [recorded](#what-the-project-recorded)
+3. the parameter's `default`
 
-`default_from` and the values of an earlier install are ignored, and the file or folder a path names
-is not looked at, so the same package and flags print the same document on every machine. A
-parameter with neither value is named under `unresolved` when it decides:
+`default_from` is ignored, so give a value the install would take from it with `--set`. The file or
+folder a path names is not looked at. Without `--project` or `--repo` the values of an earlier
+install are ignored too, so the same package and flags print the same document on every machine. A
+parameter with no value is named under `unresolved` when it decides:
 
 - which capsule a stage, a track or a mur roster names
 - whether a [`conditional_files`](preset.md#files-placed-only-for-some-values) entry is placed
@@ -1109,6 +1114,8 @@ A refusal prints one line per problem on stderr, and nothing on stdout. These ar
 - a manifest or `roster.yaml` the package does not hold, or a manifest that is not a YAML mapping
 - a `path` parameter that names a capsule, a driver or a driver's version, because the value
   belongs to one machine
+- with `--project` or `--repo`, a [record](#what-the-project-recorded) that `preset install` refuses,
+  a project folder that is not there, or a repository git cannot read
 
 Exit 0 does not promise that `preset install` accepts the package. Only the install checks that each
 briefing template exists, and that a path is right for this machine.
@@ -1117,7 +1124,48 @@ briefing template exists, and that a path is right for this machine.
 |---|---|
 | 0 | The document is on stdout |
 | 1 | Refused |
-| 2 | A usage error: no `<source>` or more than one, an unknown flag, `--set` without `=` or with an empty name, the same `--set` name twice, or no `--json` |
+| 2 | A usage error: no `<source>` or more than one, an unknown flag, `--set` without `=` or with an empty name, the same `--set` name twice, `--project` together with `--repo`, a `--repo` that is not a git URL or an absolute or `~/` path or that holds a password, or no `--json` |
+
+##### What the project recorded
+
+[`target provision --repo`](#cloning-the-project-repo) installs with the values the
+repository has committed in `.nexus/transit/.preset-install.json`. Name the same repository to
+`preset needs` to see what that board will need:
+
+```bash
+nexus transit preset needs <presets>/runtime-rust-sdlc --repo https://github.com/acme/app.git --json
+```
+
+For a repository that recorded `transport=set2-http`, `credentials` lists `ANTHROPIC_API_KEY` and
+`harnessLogins` is empty.
+
+| Flag | Reads |
+|---|---|
+| `--project <dir>` | The record as it is in the folder, committed or not. Starts no process |
+| `--repo <git url \| absolute path>` | The record committed at the repository's `HEAD`, which is its default branch on a host such as GitHub. A change you have not committed, or not pushed to the URL given, does not count |
+
+With `--repo`, `git` reads the repository into a temporary folder that is removed again. It uses this
+machine's git credentials, never asks for one, and has 45 seconds.
+
+From the record, `preset needs` takes:
+
+- the value of each parameter the package declares, except a `path`, which belongs to one machine.
+  `.preset-install.local.json` is never read
+- the variable of each [credential](preset.md#credentials) the package declares
+
+A project with no record, a record that does not read, or an empty repository gives the
+package's defaults. So does `--repo` on a repository whose `.nexus` or `.nexus/transit` is a
+committed link: name a clone of it with `--project` instead.
+
+| Refused | The line on stderr, after `nexus transit preset needs: ` |
+|---|---|
+| A recorded value the package does not accept | `parameter <name>: <value> from the recorded value <why>; give another with --set <name>=<value>` |
+| A record of another package | `<package> is installed in <folder>, and <name> is another package; to install <name> anyway, remove <record> first` |
+| A record of a newer version of the package | `<name> <recorded version> is installed; <version> is older` |
+| A folder that is not there | `no project folder at <dir>` |
+| A card's workspace | `<dir> is card <id>'s workspace, not a board's project; …`, which names where to run it instead |
+| A repository git cannot read, or not in 45 seconds | `the repository <url> could not be read: <why>` |
+| A committed record that is a link or a folder | `the repository <url>'s .nexus/transit/.preset-install.json is not a regular file` |
 
 ### Proving a preset
 
@@ -1362,7 +1410,7 @@ take no `--project`.
 | `<target>` | A target in [`targets.yaml`](#targets). `local` always exists |
 | `--board <id>` | The board's name, and its folder under `boards_dir`: lowercase letters, digits and `-`, starting with a letter or digit, at most 63 characters |
 | `--preset <name>[@<version>]` | A preset package in the target's library, by its `package.yaml` name. A path is a usage error |
-| `--set <name>=<value>` | A value for one of the package's parameters, as in [`preset install`](#installing-a-preset). Repeatable. `target` never prints or stores a value |
+| `--set <name>=<value>` | A value for one of the package's parameters, as in [`preset install`](#installing-a-preset). Repeatable. `target` never prints or stores a `--set` value |
 | `--operator` | Also start the board's [operator](#operators) |
 | `--max-cards <n>\|none` | How many cards the board may start ([the board cap](#the-board-cap)). `none` removes the limit; left out, the limit stays as it is |
 | `--max-tokens <n>\|none` | How many input and output tokens the board's runs may spend before no new card starts |
@@ -1721,7 +1769,7 @@ Each verb prints one JSON object, with these keys in this order:
 | `host` | The target host's name |
 | `state` | `ready`, `needs-person` (when `handOver` is not empty) or `archived` |
 | `preset` | `{name, version}` |
-| `parameters` | `[{name, source}]`, where each value came from; never the value |
+| `parameters` | `[{name, source}]`, where each value came from: `set`, `recorded`, `default-from` or `default`. When this board's first provision cloned the repository, a `recorded` entry also has `value`, the value committed there: `{"name":"transport","source":"recorded","value":"set2-http"}`. The user name and password of a URL in it are hidden. A `path`, a value from any other source and a value recorded in a folder that was already there have no `value` |
 | `changes` | What this run did, in order; `[]` when nothing |
 | `retried` | `provision`: each install a repeat run [ran again](#running-a-failed-install-again), in preset order, as `{step, subject, what, result, detail}`: `step` is `install`, `subject` the capsule, `what` the install command, `result` `done` or `failed`, and `detail` the [error line](#install-error-line) when it failed, else `null`. `[]` on a first provision and for every other verb |
 | `daemon` | `{running, pid, env, group}`. `env` lists the names of the variables the preset's `start_command` set for the running daemon (`[]` without one), or `null` when provision did not start the daemon that runs. `group` is the daemon's [control group](#whether-the-daemon-outlives-provision), or `null` |

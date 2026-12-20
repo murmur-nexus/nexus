@@ -1,6 +1,11 @@
-// Package versions compare as MAJOR.MINOR.PATCH numbers.
+// A package's name with its version, and how versions compare: as MAJOR.MINOR.PATCH numbers.
 
 import { PACKAGE_VERSION } from "./manifest.js";
+
+/** `<name> <version>`, or the name alone for a package with no version. */
+export function packageTitle(name: string, version: string | null): string {
+  return version === null ? name : `${name} ${version}`;
+}
 
 /** Negative when `a` is older than `b`, zero when equal, positive when newer. Both must match PACKAGE_VERSION. */
 export function compareVersions(a: string, b: string): number {

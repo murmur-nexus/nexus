@@ -42,6 +42,7 @@ import {
   type TargetDocument,
   type TargetHostCheck,
   type TargetLastProvision,
+  type TargetParameter,
   type RetriedStep,
   type TargetReadiness,
   type TargetResult,
@@ -701,6 +702,17 @@ async function unmetRequirements(from: ReturnType<typeof installSourceOf>, proje
   return requirementProblems(pkg, { nexusVersion: from.nexusVersion });
 }
 
+/**
+ * A parameter as the record and the document hold it. A recorded value is shown only when
+ * this provision made the clone (`cloned`): the record of a folder that was already there may
+ * hold a `--set` value nobody committed.
+ */
+function targetParameter(p: PresetInstallOutcome["parameters"][number], cloned: boolean): TargetParameter {
+  const shown = { name: p.name, source: p.source };
+  if (!cloned || p.value === undefined) return shown;
+  return { ...shown, value: typeof p.value === "string" ? redactUrl(p.value) : p.value };
+}
+
 /** `target provision` on a local target. */
 export async function provisionLocal(target: LocalTarget, request: TargetRequest, io: TransitCliIo): Promise<TargetResult> {
   const t = resolveTargetIo(io);
@@ -872,7 +884,7 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
     preset: { name: outcome.package!.name, version: outcome.package!.version },
     presetFile,
     valueDigests: valueDigests(sets),
-    parameters: outcome.parameters.map((p) => ({ name: p.name, source: p.source })),
+    parameters: outcome.parameters.map((p) => targetParameter(p, cloned)),
     operator,
     daemonPid: daemon.startedPid,
     repo: request.repo ?? null,

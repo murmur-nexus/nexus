@@ -28,6 +28,7 @@ import type { DelivererOptions } from "./subscriptions/index.js";
 import type { InterventionDeps } from "./intervene/context.js";
 import { defaultHostProbe, type CgroupReader, type HostProbe, type RunningDemand } from "./resources/index.js";
 import type { PresetInstallIo } from "./presetPackage/command.js";
+import type { PresetNeedsIo } from "./presetPackage/projectRecord.js";
 import type { TargetIo } from "./target/io.js";
 import { TRANSIT_USAGE_HINT } from "./usage.js";
 import { line } from "../util.js";
@@ -86,6 +87,8 @@ export interface TransitCliIo {
   ask?: (prompt: string) => Promise<string | null>;
   /** The seams of `preset install`, for tests: `run` runs one artifact install command (`argv` in `cwd`); default: spawn it as the current user. */
   presetInstall?: PresetInstallIo;
+  /** The seams of `preset needs --repo`, for tests: the git it runs, its environment and its time limit. */
+  presetNeeds?: PresetNeedsIo;
   /** What `prove --live` launches a judge's real capsule with, for tests; default `sdkRunLauncher` with the engine's send timeout. Never used without --live. */
   proveLauncher?: RunLauncher;
   /** What `prove --live` reads a judge's report through, for tests; default `sdkReportReader()`. Never used without --live. */
