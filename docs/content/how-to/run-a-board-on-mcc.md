@@ -71,6 +71,9 @@ mcc never takes a token from `gh`. When you keep the token for this board under 
 as `MY_BOARD_TOKEN`, leave `GITHUB_TOKEN` as it is and pass `--credential GITHUB_TOKEN=MY_BOARD_TOKEN`
 in step 4. mcc reads `MY_BOARD_TOKEN` on your machine, and the box gets it as `GITHUB_TOKEN`.
 
+mcc checks only that the token is set and looks like one. [Step 3](#check-the-github-token) asks
+GitHub whether it works, before you pay for a box.
+
 ## Step 3 — get the preset and check the repository
 
 The presets are not part of the npm package. Get them from the nexus repository:
@@ -90,6 +93,46 @@ and has:
 `<presets>/runtime-rust-sdlc/proving/project/` is a small project that has both. The preset's
 `README.md` says what each stage does.
 
+### Check the GitHub token
+
+A token that has expired or lacks a permission shows up only on the box, after you have paid for it.
+Check it on your own machine first, with the check the preset ships. Clone the repository into a
+new folder, install the preset there and run the check:
+
+```bash
+git clone https://github.com/<owner>/<repo>.git token-check
+nexus transit preset install <presets>/runtime-rust-sdlc --project token-check --yes \
+  --set github_repo=<owner>/<repo>
+bash token-check/.nexus/transit/scripts/board.sh preflight
+```
+
+If you keep the token under another name, add `--credential github=MY_BOARD_TOKEN` to the install.
+
+The check needs `mur`, `jq`, `flock`, `timeout` and an active rustup toolchain on your machine.
+Without them it does not get to the token. It asks GitHub with the token in your mur config and
+never prints it. A token GitHub refuses gives this line:
+
+```console
+MISSING  the GitHub token in mur's credentials is not valid: pr_list: GitHub answered HTTP 401: Bad credentials (upstream_unauthorized)
+```
+
+| Line | What to do |
+|---|---|
+| `MISSING` about the token | Fix the token before you send the board. When it lacks a permission, the line names it |
+| `MISSING` about the project's tests | Fix the project before you send the board. The box compiles the same tests before its daemon starts |
+| `MISSING` about a program, the capsules or this host's git | Nothing, for the box. It reports on your own machine, and the box brings its own programs, capsules and git |
+| `note` | Something the check could not tell, such as Commit statuses on a repository with no pull request |
+
+The token comes first. After it, the check compiles the project's tests, which can take as long as a
+full build.
+
+To see that the token can push, the check creates branches named `rsdlc-preflight-…` in the
+repository and deletes them. The install can report capsules as `refused`, for example when Claude
+Code is not logged in on your machine; the token check works all the same. See
+[Install the preset into the project](shipped-presets.md#step-2-install-the-preset-into-the-project)
+for both commands. When you are done, delete the `token-check` folder and the check's build,
+`~/.cache/rsdlc/*preflight*`.
+
 ## Step 4 — send the board
 
 Send the preset with a board id of your choice, the repository to clone, and the repository the
@@ -100,6 +143,10 @@ mcc board send <presets>/runtime-rust-sdlc --board demo \
   --repo https://github.com/<owner>/<repo> \
   --set github_repo=<owner>/<repo>
 ```
+
+Run it yourself, in a terminal. mcc asks one question before it creates the box. It reads the answer
+from the terminal and has no flag that gives it, so a script or an agent cannot answer it. Without a
+terminal, mcc stops with `MCC-BOARD-NO-TTY` and creates nothing.
 
 | Flag | What it sets |
 |---|---|
@@ -237,6 +284,21 @@ Run a `mv` or a `retry` it names from your own machine:
 
 A `retry` or `mv` that removes work needs `--yes`. `--dry-run` shows first what it would remove.
 
+To move or retry a card on the box instead, run the command in the board's folder there:
+
+```bash
+ssh board-demo
+cd ~/.nexus/transit/boards/demo
+nexus transit retry 1 --project .
+```
+
+| Command | What it does |
+|---|---|
+| `nexus transit mv <card> <stage> --project .` | Moves the card to that stage |
+| `nexus transit retry <card> --project .` | Continues a stopped card where its run ended, or runs the stage again when there is no conversation to continue. Add `--dry-run` to see what it would drop first |
+
+[Acting on a card](../reference/cli.md#acting-on-a-card) lists the other commands.
+
 ## Step 7 — bring the board home
 
 When the cards are done, bring the board home:
@@ -258,19 +320,22 @@ Box bx-2f40a925 is released and nexus target mcc-bx-2f40a925 is removed.
 
 | Folder or file | What it holds |
 |---|---|
-| `board/` | The board folder. Its deliverables are under `board/.nexus/transit/` |
-| `traces/` | Each run's [trace](../concepts/runs-and-reports.md) |
-| `conversations/` | mur's conversation records, and under `harness/` each run's Claude Code session |
-| `workspaces/<card id>/` | Each card's workspace, without `.git` and `target/` |
+| `board/` | The board folder. The board's own records are under `board/.nexus/transit/`, and the plan, build, review and check documents of each card that reached Guard under `board/.nexus/transit-run/evidence/<card number>/` |
+| `traces/` | mur's records folder: each session's [trace](../concepts/runs-and-reports.md), with the `logs/`, `out/` and `tmp/` the session left |
+| `conversations/` | Under `harness/`, each run's Claude Code session. mur's own conversation records are beside it when there are any |
+| `workspaces/<card id>/` | The workspace of each card that still has one, without `.git` and `target/`. A finished card has none |
 | `MANIFEST`, `SKIPPED` | What was copied, and what was not and why |
+
+The board removes a card's workspace once its change is merged, as
+[`release_workspace`](../reference/preset.md#giving-a-finished-cards-workspace-back) sets. When every
+card is finished, the copy has no `workspaces/` folder, and `SKIPPED` does not mention it.
 
 A copy that fails keeps the box, and mcc prints the command to try again. A box that stopped at the
 end of its lifetime still holds the board: `mcc board home` asks first, then starts it again for at
 least 2 hours to copy it.
 
-To end a board
-without its results, run `mcc box release board-demo`; that leaves the target `mcc-<box id>` in
-`~/.nexus/transit/targets.yaml`, so remove it there by hand.
+To end a board without its results, run `mcc box release board-demo`; that leaves the target
+`mcc-<box id>` in `~/.nexus/transit/targets.yaml`, so remove it there by hand.
 
 ---
 
@@ -281,11 +346,12 @@ without its results, run `mcc box release board-demo`; that leaves the target `m
 | Install | `cargo install --locked --git https://github.com/murmur-nexus/mcc.git mcc`, then `mcc login` with your account token |
 | Credentials | `CLAUDE_CODE_OAUTH_TOKEN` and `GITHUB_TOKEN` in your mur config. mcc sends them by name after your yes and never prints a value |
 | Another token name | `--credential GITHUB_TOKEN=<LOCAL>` sends `LOCAL` as `GITHUB_TOKEN` |
-| Send | `mcc board send <presets>/runtime-rust-sdlc --board <id> --repo <url> --set github_repo=<owner>/<repo>` prints a plan and asks one yes |
+| Check the token | `board.sh preflight` in a clone with the preset installed asks GitHub whether the token works, before you pay for a box |
+| Send | `mcc board send <presets>/runtime-rust-sdlc --board <id> --repo <url> --set github_repo=<owner>/<repo>` prints a plan and asks one yes, on a terminal |
 | Box | Sized by the preset's capsules. small, medium or large. `runtime-rust-sdlc` takes a large box |
 | Lifetime | At most 24 hours, then the box stops itself. It also stops 30 minutes after it loses contact with MCC |
 | Idle box | Released with its disk at the end of a paid hour, unless you ran `mcc box hold board-<id>` or `mcc box keep board-<id>` |
 | Add a card | `ssh board-<id>`, then `nexus transit add … --project .` in `~/.nexus/transit/boards/<id>` |
-| Approve or retry a card | `nexus transit target mv mcc-<box id> <card> Plan --board <id>` and `nexus transit target retry mcc-<box id> <card> --board <id>`, from your machine |
+| Approve or retry a card | `nexus transit target mv mcc-<box id> <card> Plan --board <id>` and `nexus transit target retry mcc-<box id> <card> --board <id>`, from your machine. On the box, `nexus transit mv <card> Plan --project .` and `nexus transit retry <card> --project .` in `~/.nexus/transit/boards/<id>` |
 | Follow | `mcc board status <id> --cards`, and `nexus transit needs` on the box |
-| Bring home | `mcc board home <id>` copies the board into `./mcc-home/<id>/`, checks it and releases the box |
+| Bring home | `mcc board home <id>` copies the board into `./mcc-home/<id>/`, checks it and releases the box. Finished cards have no workspace in the copy |
