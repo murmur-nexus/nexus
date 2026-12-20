@@ -106,7 +106,7 @@ mcc board send <presets>/runtime-rust-sdlc --board demo \
 |---|---|
 | `--board <id>` | The board's name: lowercase letters, digits and `-`. The box's SSH alias is `board-<id>` |
 | `--repo <url>` | The repository the box clones. On a `https://github.com/` URL, git on the box reads it with `GITHUB_TOKEN`, so a private repository works too |
-| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). Every parameter you leave out takes its default. Add `--set allow_merge=false` to merge the pull requests yourself |
+| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). A parameter you leave out takes the value committed in the repository's `.nexus/transit/.preset-install.json`, or its default when the repository holds none. Add `--set allow_merge=false` to merge the pull requests yourself |
 | `--credential <NAME>=<LOCAL>` | Sends the credential `LOCAL` from your machine as `NAME` on the box |
 
 mcc asks your nexus what the preset needs, with

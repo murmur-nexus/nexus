@@ -113,9 +113,23 @@ export interface InstallRecord {
 
 /** The record in `transitDir`; null when it is absent, unreadable or malformed. */
 export function readInstallRecord(transitDir: string): InstallRecord | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(transitDir, INSTALL_RECORD), "utf8");
+  } catch {
+    return null;
+  }
+  return parseInstallRecord(text);
+}
+
+/**
+ * The record `text` holds; null when it is malformed. A value that is not text, a boolean or
+ * a finite number is dropped, and so is a credential variable that is not a valid name.
+ */
+export function parseInstallRecord(text: string): InstallRecord | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(path.join(transitDir, INSTALL_RECORD), "utf8"));
+    parsed = JSON.parse(text);
   } catch {
     return null;
   }

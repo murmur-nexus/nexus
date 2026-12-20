@@ -2,7 +2,8 @@
 // `nexus transit preset verify` (verifyCommand.ts), `nexus transit preset needs`
 // (needsCommand.ts) and the pieces they are made of. Code outside src/transit/presetPackage/
 // imports from here.
-// Nothing here opens a board; only the install runs mur (the version a package needs, the artifact pins and readiness).
+// Nothing here opens a board; only the install runs mur (the version a package needs, the artifact pins and readiness),
+// and `preset needs --repo` runs git.
 
 export {
   installedCredentials,
@@ -54,6 +55,14 @@ export {
   type NamedReference,
   type NotPlaced,
 } from "./conditional.js";
+export {
+  recordOfFolder,
+  recordOfRepo,
+  recordRefusal,
+  REPO_RECORD_TIMEOUT_MS,
+  type PresetNeedsIo,
+  type ProjectRecord,
+} from "./projectRecord.js";
 export { parseAssignments, readPackageSource, type PackageSource } from "./readSource.js";
 export { defaultPresetLibrary, resolveLibrarySource, resolveSource, type ResolvedSource } from "./source.js";
 export {
@@ -107,6 +116,7 @@ export {
   installSource,
   isBoardOwnPath,
   listPackageFiles,
+  parseInstallRecord,
   placePackageFiles,
   readInstallRecord,
   readMatchingMachineRecord,

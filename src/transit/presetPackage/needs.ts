@@ -1,10 +1,11 @@
 // What a preset package needs before an install of it can run: the capsules its preset and
 // scripts run, the credentials those read, the harness logins their drivers use and the mur
-// and nexus versions it asks for. Worked out in memory from the package's own files, its
-// `--set` values and its defaults: nothing is written, started or asked, no machine's
+// and nexus versions it asks for. Worked out in memory from the package's own files, the
+// `--set` values, the values and credential variables a project recorded (projectRecord.ts
+// reads them) and the package's defaults: nothing is written, started or asked, no machine's
 // values, folders or environment are read, and a parameter with no value that decides part
 // of the answer is named in `unresolved`, never guessed. Anything wrong with the package
-// itself is refused in the words `preset install` uses.
+// or a value is refused in the words `preset install` uses.
 
 import path from "node:path";
 
@@ -14,9 +15,10 @@ import { declaredDriver, manifestLogin } from "../../harnessLogins.js";
 import { rosterTextMembers } from "../host/install.js";
 import { formatIssue, manifestArtifactPins, presetFileReferences, presetRosterUses, type PresetIssue } from "../preset/index.js";
 import { covers, entryState, leftOutReferenceProblems, type NotPlaced } from "./conditional.js";
-import type { PackageFile } from "./files.js";
+import { resolveCredentials } from "./credentials.js";
+import type { InstallRecord, PackageFile } from "./files.js";
 import { CREDENTIAL_VARIABLE, type PackageParameter, type PackageRequires, type PresetPackage } from "./manifest.js";
-import { defaultCredentials, isInside, machineParameters, outsideProblem, packageFileProblems, referenceWhere, renderPackageFiles, typedValues } from "./render.js";
+import { isInside, machineParameters, outsideProblem, packageFileProblems, referenceWhere, renderPackageFiles, typedValues } from "./render.js";
 import { parameterPlaceholders, textOf, type SubstitutionValue } from "./substitute.js";
 import { packageValues } from "./values.js";
 import { errorMessage } from "../../util.js";
@@ -53,7 +55,7 @@ export interface NeededCapsule {
 export interface NeededCredential {
   /** The variable. */
   name: string;
-  /** The names under `package.yaml` `credentials:` whose default variable it is. */
+  /** The names under `package.yaml` `credentials:` read from it: the project's recorded variable, else the default. */
   declaredAs: string[];
   /** The listed manifests that read it, in capsule order. */
   manifests: string[];
@@ -189,25 +191,32 @@ function byName(a: { name: string }, b: { name: string }): number {
 }
 
 /**
- * What `pkg` needs with the `--set` values `sets`, else each parameter's `default`. Reads
+ * What `pkg` needs with the `--set` values `sets`, else the values `record` holds, else each
+ * parameter's `default`, and each credential's recorded variable, else its default. Reads
  * the package's files and nothing else. Refused, with every problem of the first step that
  * finds one, when the package, a value or the preset is wrong as `preset install` judges
  * it, or a capsule manifest the preset or `script_capsules` names cannot be read.
  */
-export function presetNeeds(pkg: PresetPackage, sets: ReadonlyMap<string, string>): PresetNeeds {
+export function presetNeeds(
+  pkg: PresetPackage,
+  sets: ReadonlyMap<string, string>,
+  record: Pick<InstallRecord, "values" | "credentials"> | null = null,
+): PresetNeeds {
   const refused = (problems: readonly string[]): PresetNeeds => ({ ok: false, problems: [...problems] });
 
-  // 1. The files and the values.
+  // 1. The files, the values and the credentials' variables.
   const listed = packageFileProblems(pkg);
   if (listed.problems.length > 0) return refused(listed.problems);
-  const { values, unset, problems: valueProblems } = packageValues(pkg.parameters, sets);
+  const { values, unset, problems: valueProblems } = packageValues(pkg.parameters, sets, record?.values);
   if (valueProblems.length > 0) return refused(valueProblems);
+  const declared = resolveCredentials(pkg.credentials, { flags: new Map(), recorded: record?.credentials ?? {} });
+  if (declared.problems.length > 0) return refused(declared.problems);
   const byParameter = new Map(values.map((v) => [v.name, v.value]));
 
   // 2. Every file rendered, the placeholders of parameters with no value left as written.
   // Where those stand is judged first, in a render that fills them with a stand-in.
   const typed = typedValues(pkg, values);
-  const credentials = defaultCredentials(pkg);
+  const credentials = new Map(declared.credentials.map((c) => [c.name, c.variable]));
   const filled = new Map(typed);
   for (const p of pkg.parameters) if (unset.has(p.name)) filled.set(p.name, standIn(p));
   const judged = renderPackageFiles(listed.files, filled, credentials);
@@ -319,7 +328,7 @@ export function presetNeeds(pkg: PresetPackage, sets: ReadonlyMap<string, string
     needed.set(name, entry);
     return entry;
   };
-  for (const c of pkg.credentials) credential(c.default).declaredAs.push(c.name);
+  for (const c of declared.credentials) credential(c.variable).declaredAs.push(c.name);
   const logins: NeededLogin[] = [];
   for (const capsule of capsules) {
     if (capsule.manifest === null) continue;

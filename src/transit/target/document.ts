@@ -1,6 +1,7 @@
 // The one JSON document every `nexus transit target` verb prints on stdout (schema 1),
 // and its parts. Its keys come in a fixed order, and nothing in it holds a `--set`
-// value or a value of the caller's environment.
+// value or a value of the caller's environment. A value the cloned repository recorded is
+// shown (`TargetParameter.value`).
 
 import type { ErrorDocument } from "../json.js";
 import type { StatusJson } from "../statusView.js";
@@ -141,6 +142,18 @@ export interface RetriedStep {
   detail: string | null;
 }
 
+/**
+ * One parameter's name and where its value came from (`set`, `recorded`, `default-from`,
+ * `default`). `value` is there only when provision took the value from the install record of
+ * the repository it cloned, and never for a `path`: the value is committed there for anyone
+ * who can read the repository. A URL's user name and password in it are hidden.
+ */
+export interface TargetParameter {
+  name: string;
+  source: string;
+  value?: string | boolean | number;
+}
+
 export interface TargetLastProvision {
   at: number;
   readiness: TargetReadiness | null;
@@ -160,7 +173,7 @@ export interface TargetDocument {
   host: string;
   state: "ready" | "needs-person" | "archived";
   preset: { name: string; version: string | null } | null;
-  parameters: { name: string; source: string }[];
+  parameters: TargetParameter[];
   changes: string[];
   /** What a repeat provision ran again because it did not finish the last time, in preset order; `[]` for every other verb. */
   retried: RetriedStep[];
