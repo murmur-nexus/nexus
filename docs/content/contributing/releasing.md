@@ -39,7 +39,7 @@ A version counts as released once either holds it:
 
 | Released in | Why |
 |---|---|
-| A release tag `v<version>` of nexus | Every release tag is compared, always |
+| A release tag `v<version>` of nexus | Anyone who checks out the tag gets that version's files |
 | The branch a change is merged into | People install from a clone of `main`, so a version is given out once it is merged |
 
 `npm run check:presets` compares each package in the working tree, files not committed yet included,

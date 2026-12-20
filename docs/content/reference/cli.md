@@ -780,14 +780,14 @@ A file the last install placed that this install does not place is dropped from 
 
 A machine file is compared with the sha256 in `.preset-install.local.json`, every other file with
 the one in `.preset-install.json`. A file git ignores, such as a `CHANGELOG.md` your `.gitignore`
-names, is also compared with the sha256 in `.preset-install.local.json`: git does not carry the
-file, so after another clone upgrades the package and you pull, `.preset-install.json` holds the new
-sha256 while the file is still the one this machine's last install wrote, and the install refreshes
-it. A file git tracks is never one of these, even when an ignore pattern matches it.
+names, is compared with both. After another clone upgrades the package and you pull,
+`.preset-install.json` holds the new sha256 but git leaves the file as it was, and the install
+still refreshes it. A file git tracks is never treated as ignored, even when an ignore pattern
+matches it.
 
-An ignored file kept by an install from an older nexus is kept on every install after it, because
-`.preset-install.local.json` holds no sha256 for it. Delete it, or move `<file>.new` over it, and
-install again: the install then writes it and records its sha256.
+An ignored file that `.preset-install.local.json` holds no sha256 for, such as one placed by an
+earlier version of nexus, is kept on every install. Delete it, or move `<file>.new` over it, and
+install again. That install records its sha256, and later installs refresh it.
 
 ```text
   removed   capsules/set1-process/builder/murmur.yaml (placed only when install_set1_process is true; deleted: it was as the last install wrote it)
