@@ -55,6 +55,9 @@ capabilities:
     cgroup_memory_bytes: "{{ param.ship_memory_bytes }}"
     cgroup_cpu_percent: "{{ param.ship_cpu_percent }}"
 
+lifecycle:
+  conversation: threaded
+
 inference:
   transport: process
   model: claude-sonnet-5-5

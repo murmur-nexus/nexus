@@ -1,4 +1,4 @@
-// ec4ba9a4: runtime-rust-sdlc 0.18.0 installs both manifest sets by default; `transport`
+// ec4ba9a4: runtime-rust-sdlc 0.19.0 installs both manifest sets by default; `transport`
 // picks the one that runs. Switching it on a committed board adds and removes no file,
 // and readiness (install and `nexus transit doctor`) pins and doctors only the active
 // set. `install_set1_process` / `install_set2_http` leave a set out; leaving one
@@ -286,7 +286,7 @@ test("S5: transport naming a set left out is refused, the setting named, and not
     a.err,
     "nexus transit preset install: the preset names capsules/set2-http/planner/murmur.yaml (stage \"Plan\", roster) and 4 more files under capsules/set2-http/, which package.yaml places only when install_set2_http is true; to place them give --set install_set2_http=true, or change the value that makes the preset name them\nnothing was written\n",
   );
-  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: runtime-rust-sdlc 0.18.0 into ${transit(empty.dir)} (first install)`]);
+  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: runtime-rust-sdlc 0.19.0 into ${transit(empty.dir)} (first install)`]);
   assert.equal(fs.existsSync(path.join(empty.dir, ".nexus")), false);
   assert.deepEqual(a.calls, []);
 

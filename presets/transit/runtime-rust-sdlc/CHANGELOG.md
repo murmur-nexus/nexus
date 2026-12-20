@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0
+
+- **A retry soon after a stall continues the conversation.** The planner, builder, reviewer, verifier and shipper manifests of both sets now set `lifecycle.conversation: threaded`, so `mur` keeps what a stopped run said and did, and `nexus transit retry <n>` goes on from there. Before, `mur` kept nothing and every retry ran the stage from the start. `nexus transit resume <n>` now works on these stages too.
+- **A card that comes back to a stage also continues that stage's conversation.** Build sees its earlier rounds when Review sends a card back. That visit uses more input tokens, because the earlier turns are sent again.
+- **Review and Verify do not count earlier evidence.** Review starts over when the commit is another one than it reviewed, and Verify copies its folder again and runs every check on the new copy.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` on every machine, because the planner, builder, reviewer and verifier manifests are files of each machine, and commit the changed files. A card that stalled before the upgrade is rerun once, because its run kept no conversation.
+
 ## 0.18.0
 
 - **Verify leaves no build output behind.** Its cargo target folders are removed when its run ends: passed, rejected, failed, blocked or stopped at its deadline. They were in the session's `tmp/` folder under `mur`'s records and in the card's work folder, and nothing ever removed them. `verification.md`, the trace and the logs stay, and a retry works as before. Verify sets the new stage key `remove_build_output` for this.

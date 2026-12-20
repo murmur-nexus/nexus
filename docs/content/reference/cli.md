@@ -595,7 +595,7 @@ value or writes a file, also with `--no-install`. When one is too low, missing o
 refuses and exits 1:
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.18.0 needs mur 0.16.0 or later and this one is 0.15.0.
+nexus transit preset install: runtime-rust-sdlc 0.19.0 needs mur 0.16.0 or later and this one is 0.15.0.
 nothing was written
 ```
 
@@ -688,7 +688,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.18.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.19.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -1032,7 +1032,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
 
 ```json
 {"schema":1,
- "package":{"name":"runtime-rust-sdlc","version":"0.18.0"},
+ "package":{"name":"runtime-rust-sdlc","version":"0.19.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.15.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -3175,7 +3175,7 @@ the preset file the fields were checked against, or `null` when there is no pres
 |---|---|
 | `mv <card> <stage>[.<track>] [--dry-run]` | Moves the card. With `--dry-run` it prints the plan and changes nothing. A backward move reverses each stage it passes that produced output, and resets a git workspace to before those stages ran. See [below](#what-mv-rerun-and-delete-do-to-the-cards-workspace) |
 | `restart <card> <stage>[.<track>]` | Sends the card back to an earlier stage and starts it over there from the current tip of the workspace's `start_point`, discarding the commits that tip lacks, in one step. See [Sending a card back to start over from the current start point](#sending-a-card-back-to-start-over-from-the-current-start-point) |
-| `retry <card> [--from-main \| --dry-run]` | Continues the stopped run's session; reruns the stage when the session is gone. With `--from-main` it never continues: it reruns the stage as `rerun --from-main` does. With `--dry-run` it prints what it would drop and changes nothing. See [Previewing a retry](#previewing-a-retry) |
+| `retry <card> [--from-main \| --dry-run]` | Continues the stopped run's session; reruns the stage when there is no conversation to continue, and says why. See [When a retry continues the conversation](#when-a-retry-continues-the-conversation). With `--from-main` it never continues: it reruns the stage as `rerun --from-main` does. With `--dry-run` it prints what it would drop and changes nothing. See [Previewing a retry](#previewing-a-retry) |
 | `rerun <card> [--from-main]` | Removes one visit of the stage's work, and only that stage's; the next pass runs it from the start. See [below](#what-mv-rerun-and-delete-do-to-the-cards-workspace). With `--from-main`, the stage starts over from the current tip of the workspace's `start_point`. See [Starting a stage over from the current start point](#starting-a-stage-over-from-the-current-start-point) |
 | `stop <card>` | Ends the card's run. The card is left stalled |
 | `park <card>` | Nothing runs the card until `retry`. The next pass shelves its `git-clone` workspace, freeing its `budget` place, and `retry` brings it back as it was. See [Parking a card gives its clone back](preset.md#parking-a-card-gives-its-clone-back) |
@@ -3198,6 +3198,34 @@ A stage with no `reverse` script, such as a roster stage, is never locked: movin
 of it without a terminal needs only `--yes`.
 
 
+#### When a retry continues the conversation
+
+`retry` continues the stopped run when all of these hold. Otherwise it reruns the stage, and the
+`warning:` and `conversation:` lines say why.
+
+| Needed | Why `retry` reruns the stage without it |
+|---|---|
+| The stage runs one capsule | `mur` cannot continue a team, and a script keeps no session |
+| The stopped run started a session, under the card's own conversation | There is no session, or its conversation is one that cards at the stage shared |
+| The capsule's manifest sets `lifecycle.conversation: threaded` | `its capsule keeps no conversation (<manifest> does not set lifecycle.conversation: threaded), so session <ses> cannot be continued`. `mur` is not asked |
+| `mur` saved the conversation | `mur has no conversation <ctx>, which session <ses> ran under: the run was killed or failed before mur saved one, its capsule did not set lifecycle.conversation: threaded when it ran, or the conversation was removed since` |
+
+When nexus cannot read the setting, as for an installed capsule, `mur`'s answer decides. When `mur`
+cannot be asked, `retry` refuses and changes nothing.
+
+The card has one conversation at each stage, or at each track. A `rerun`, and a card that comes back to the
+stage, run under that same conversation, so a threaded capsule also sees its earlier turns there.
+
+A stage with tracks that all run continues only when every track's run can. The first track that cannot
+is the one the line names.
+
+With `inference.transport: process` the harness, such as Claude Code, holds the conversation, and
+`mur` keeps the harness's session id. When the harness has lost the conversation, the run fails with
+`E-RUN-036`, and every later retry and rerun fails the same way. To start over:
+
+1. Delete the `harness-session.json` the error names.
+2. Run `nexus transit retry <n>`. It reruns the stage.
+
 #### Previewing a retry
 
 `nexus transit retry <card> --dry-run` plans the retry exactly as `retry` does and prints the plan,
@@ -3205,7 +3233,7 @@ then three lines, and changes nothing: no board write, no workspace reset, no qu
 
 ```text
 $ nexus transit retry 1 --dry-run
-warning: retry cannot continue card 1: mur no longer has conversation ctx_…, which session ses_… ran under. It reruns "Work" from the start instead.
+warning: retry cannot continue card 1: its capsule keeps no conversation (/path/to/capsule/murmur.yaml does not set lifecycle.conversation: threaded), so session ses_… cannot be continued. It reruns "Work" from the start instead.
 card 1 "Rate limits" — nexus transit retry will:
   remove deliverable "notes.md" (specification, from Work): notes.md
   reset workspace /path/to/clone to 35e0ae4c8b62… — where the card entered Work from Design: discard 1 changed path(s) and 1 commit(s) made since:
@@ -3214,7 +3242,7 @@ card 1 "Rate limits" — nexus transit retry will:
   set the card idle in Work
 It keeps: the title, the epic, 0 field(s), 0 dependencies, and the card's history.
 drops: 1 commit in the clone, 1 changed path, 1 deliverable
-conversation: not continued: mur no longer has conversation ctx_…, which session ses_… ran under
+conversation: not continued: its capsule keeps no conversation (/path/to/capsule/murmur.yaml does not set lifecycle.conversation: threaded), so session ses_… cannot be continued
 dry run: nothing was changed
 ```
 
@@ -3233,7 +3261,7 @@ stage, a `conversation: not continued: <why>` line.
 ```text
 card 1 is idle in Work with this stage's work removed; the next tick runs it from the start
 dropped: 1 commit in the clone, 1 changed path, 1 deliverable
-conversation: not continued: mur no longer has conversation ctx_…, which session ses_… ran under
+conversation: not continued: its capsule keeps no conversation (/path/to/capsule/murmur.yaml does not set lifecycle.conversation: threaded), so session ses_… cannot be continued
 ```
 
 `--dry-run` is refused (exit 2) with `--from-main`, because planning `--from-main` fetches into the

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { openBoard, type BoardService } from "../src/transit/board/index.js";
 import { assertAgrees, cli, machineWith, produce, setStageKeys, stopCapsuleReporting } from "./support/intervene.js";
 import { plantLease } from "./support/transitBoard.js";
-import { dmn, makeRunProject, seedCards } from "./support/transitRun.js";
+import { dmn, makeRunProject, seedCards, THREADED_AGENT_MANIFEST } from "./support/transitRun.js";
 
 async function stall(board: BoardService, cardId: string): Promise<void> {
   await board.write((tx) => {
@@ -18,7 +18,7 @@ async function stall(board: BoardService, cardId: string): Promise<void> {
 }
 
 test("S18: no command leaves the board in a state status contradicts", async () => {
-  const p = makeRunProject({ stages: [{ name: "Design" }, { name: "Work" }, { name: "Review", advanceOn: "manual" }] });
+  const p = makeRunProject({ stages: [{ name: "Design" }, { name: "Work" }, { name: "Review", advanceOn: "manual" }], manifest: THREADED_AGENT_MANIFEST });
   setStageKeys(p.presetFile, { Design: { reverse_unattended: true }, Work: { reverse_unattended: true }, Review: { reverse_unattended: true } });
   const board = await openBoard({ projectDir: p.dir });
   try {

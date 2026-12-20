@@ -17,6 +17,8 @@ The folder `bundles/<card id>/` under the path in your briefing, where `<card id
 
 Copy it into your workspace first: `cp -r <that folder>/. .` Work only in your copy.
 
+This conversation may already hold an earlier visit to this card. Copy the folder again and run every check on the new copy: the change may be another one now, and a PASS from an earlier visit is not evidence.
+
 ## What you do
 
 For every criterion in the contract, in order:
