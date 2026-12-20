@@ -1946,8 +1946,9 @@ Under the reason come mur's fixes, one `Fix:` line each, then one line per stage
 capsule and the cards it holds.
 
 - **One item per cause:** errors from one host with the same code and subject are one item, which names every stage they stop. With no subject, the message has to match too. One missing key that stops five capsules is one item; two missing keys are two. An `unchecked` capsule's cause is the reason it was not checked, and it has no `Fix:` line.
-- **Held cards:** the cards a driver would claim there if the capsule were ready. A stage with no card waiting is listed as `holds no card`.
-- **Where it comes from:** the newest verdict a `tick`, `run` or `daemon` recorded for the stage, whichever host it ran on. `needs` runs no `mur`, so a board no driver has checked lists no `unready` item. A verdict for a capsule the stage no longer runs is left out.
+- **Held cards:** the idle cards whose next run is at that stage or track. A card that also waits on something else, such as a dependency, is named too. A stage with no card waiting is listed as `holds no card`.
+- **Where it comes from:** the newest verdict a `tick`, `run` or `daemon` recorded for the stage, whichever host it ran on. `needs` runs no `mur`, so a board no driver has checked lists no `unready` item, and a driver that [cannot start](#what-stops-every-stage) adds none. A verdict for a capsule the stage no longer runs is left out.
+- **When the text is out of date:** the item keeps the message and fixes first recorded while the capsule's error codes and subjects stay the same, and the first reason of an `unchecked` one. A `murmur.yaml` with a second mistake after you fix the first can still show the first. `nexus transit doctor` prints the current text.
 - **When it goes:** once a driver's check finds the capsule ready. A running daemon checks at least once a minute, without a restart. With no daemon running, the next `tick` or `run` does it.
 
 ##### `restart` on a stalled card
