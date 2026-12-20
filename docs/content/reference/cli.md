@@ -2175,10 +2175,10 @@ suggested limits
     memory  1 GiB, based on 12 runs (now 2 GiB), lower than now: --set design_memory_bytes=1073741824
     cpu  1.5 cores, based on 12 runs (now 2.0 cores), lower than now: --set design_cpu_percent=150
   Work  no measured run yet, so nothing to suggest
-  Review  measured in 1 run: peak 2.1 GB, 1.5 cores
+  Review  measured in 1 run: peak 2.1 GB, 1.0 cores
     memory  3 GiB, based on 1 run (now 2 GiB, reached by a run): --set review_memory_bytes=3221225472
-    cpu  2.5 cores, based on 1 run (now 1.0 cores, reached by a run): --set review_cpu_percent=250
-  apply  nexus transit preset install /home/you/presets/demo --project /home/you/src/app --set review_memory_bytes=3221225472 --set review_cpu_percent=250
+    cpu  1.5 cores, based on 1 run (now 1.0 cores, reached by a run): --set review_cpu_percent=150
+  apply  nexus transit preset install /home/you/presets/demo --project /home/you/src/app --set review_memory_bytes=3221225472 --set review_cpu_percent=150
 
 waiting on capacity
   #2 "Fix signup" (Work): capacity: memory: this run may need 3.2 GB; 1.1 GB is free after a 1 GiB reserve and what running capsules may still use; released when memory frees, or once no capsule runs on this machine
@@ -2213,17 +2213,19 @@ says what a peak is.
 |---|---|
 | `based on <n> runs` | The measured runs the suggestion comes from. One small card says little about a large one, so lower a limit only after several |
 | `now <limit>` | The limit in the capsule's manifest: `the same` when it equals the suggestion, `4 GiB, mur's default` or `no limit` when the manifest declares none |
-| `reached by a run` | A run's peak was at least 95% of the present limit, so it may have needed more than was measured |
+| `reached by a run` | A run's peak was at least 95% of the present limit, so it may have needed more than was measured. The peak also counts `mur` itself, which the limit does not cover, so it can be above the limit |
 | `lower than now` | The suggestion is below the present limit. A run that needs more memory than its limit is killed, and one that needs more CPU gets slower |
 | `the most <parameter> allows`, `the least <parameter> allows` | The preset parameter's `max` or `min` set the value |
 | `all this host has` | The host's vCPUs set the value |
 | `set by <address>` | Another address uses the same setting, and its runs peaked higher |
+| `cores from <k> of <n> runs` | Only `<k>` of the measured runs have a cores peak. The CPU suggestion comes from those |
 | `cores on average (no peak recorded)` | The runs have no cores peak: they ended before a second reading, or an older nexus recorded them. No CPU limit is suggested from an average |
 
 `--set <parameter>=<value>` names the [preset parameter](#installing-a-preset) behind the limit. The
 `apply` line is the whole `preset install` command, with each `--set` that raises a limit. Add the
-others by hand. When the package it names is newer than the installed one, the line says that it also
-upgrades the preset.
+others by hand. When no suggestion raises a limit, the line ends in `, with the --set values you want`:
+replace those words with your own `--set`. When the package it names is newer than the installed one,
+the line says that it also upgrades the preset.
 
 When no `--set` applies a limit, the line names the manifest and the key to edit, and the reason:
 
