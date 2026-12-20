@@ -132,10 +132,12 @@ if (argv[0] === "doctor") {
   const D = S.doctor;
   if (D.prints !== null) return D.prints;
   const allow = require(YAML_PATH).parse(fs.readFileSync("murmur.yaml", "utf8")).capabilities.shell.allow.map(String);
+  // What it starts for these; every other program is asked for its --version.
+  const PROBES = { python3: ["python3", "-c", "pass"], node: ["node", "-e", "0"], cargo: ["cargo", "build", "--offline", "--quiet", "--manifest-path", "hello/Cargo.toml", "--target-dir", "hello/target"] };
   const probed = argv[3].split(",").map((program) => {
     const listed = allow.includes(program);
     const why = !listed ? { cause: "not-in-shell-allow", reason: program + " is not in capabilities.shell.allow" } : D.refuses[program];
-    return Object.assign({ program, status: why ? "refused" : "runs", in_shell_allow: listed, cause: null, reason: null, grant: null, detail: null }, why);
+    return Object.assign({ program, status: why ? "refused" : "runs", in_shell_allow: listed, probe: PROBES[program] || [program, "--version"], cause: null, reason: null, grant: null, detail: null }, why);
   });
   const refused = D.manifestRefused !== null;
   const findings = [{ severity: "warning", code: "W-SEC-024", message: "a warning", fix: null }].concat(refused ? [{ severity: "error", code: "E-CAP-023", message: D.manifestRefused, fix: null }] : []);

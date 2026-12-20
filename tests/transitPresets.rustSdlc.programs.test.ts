@@ -5,6 +5,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -84,6 +85,11 @@ function assertStopped(w: World, r: Ran, reasons: string[]): void {
   w.clean();
 }
 
+/** A stand-in for `program` on this machine, which records its arguments and exits with `code`. */
+function onHost(w: World, program: string, code: number): void {
+  write(path.join(w.github.bin, program), `#!/bin/sh\necho "$*" >> "${w.dir}/${program}.log"\nexit ${code}\n`, 0o755);
+}
+
 /** Changes a setting of the installed board.conf. */
 function setting(w: World, name: string, value: string): void {
   const conf = path.join(w.board, "scripts", "board.conf");
@@ -144,9 +150,32 @@ test("a program that needs more than its name is refused, and said to leave extr
   w.github.update((s) => void (s.doctor.refuses = { npm: { cause: "interpreter-runtime-needed", reason: "npm, or a program it runs, cannot read /usr/bin/env, which no grant reaches; it exited 126" } }));
   const more = 'extra_programs only allows a program by name, and this one needs more (README.md, "Extra programs"): take it out of extra_programs';
   assertStopped(w, await board(w, "start"), [`npm does not run in the ${CAPSULES}: npm, or a program it runs, cannot read /usr/bin/env, which no grant reaches; it exited 126; ${more}`]);
-  // A program that starts and fails: the first line it printed. cargo is no extra program, so nothing is said of them.
+  // A program that starts and fails in the capsule only: the first line it printed. cargo's probe cannot be repeated on this
+  // machine, and cargo is no extra program, so nothing is said of them.
+  onHost(w, "npm", 0);
   w.github.update((s) => void (s.doctor.refuses = { npm: { cause: "failed", reason: "exited 13", detail: "no configuration\nmore" }, cargo: { cause: "failed", reason: "exited 1", detail: "no toolchain" } }));
   assertStopped(w, await board(w, "preflight"), [`cargo does not run in the ${CAPSULES}: exited 1 (no toolchain)`, `npm does not run in the ${CAPSULES}: exited 13 (no configuration); ${more}`]);
+});
+
+test("a program whose probe fails on this machine too is a note, and the board starts", async () => {
+  const w = programsWorld("no-version");
+  const cmake = { cause: "failed", reason: "exited 1", detail: "unknown argument --version" };
+  w.github.update((s) => void (s.doctor.refuses = { cmake }));
+  onHost(w, "cmake", 1);
+  const unchecked = 'note     cmake starts in the capsules, but "cmake --version" fails on this machine too, so it could not be checked';
+  const r = await board(w, "start");
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(r.err, "");
+  assert.deepEqual(checked(r), [unchecked, `ok       the ${CAPSULES} run: cargo, python3`, COMPILING, "ok       the tests of main compile", "preflight: all present"]);
+  assert.deepEqual(lines(w, "cmake.log"), ["--version"], "asked once, not once a capsule");
+  assert.equal(daemons(w).length, 1);
+
+  // It hides no other reason.
+  w.github.update((s) => void (s.doctor.refuses = { cmake, python3: { cause: "not-installed", reason: "python3 is not on the capsule's PATH" } }));
+  const other = await board(w, "preflight");
+  assert.equal(other.code, 1);
+  assert.equal(checked(other)[0], unchecked);
+  assert.equal(other.err, `${NOTHING_STARTED}python3 does not run in the ${CAPSULES}: python3 is not on the capsule's PATH; install it on this machine\n`);
 });
 
 test("manifests older than the settings: the capsules that lack the program, and to install again", async () => {
@@ -200,8 +229,16 @@ test("no Cargo.lock, dependencies that cannot be vendored, and a compile past it
   assert.equal(alive(Number(lines(w, "cargo.pid")[0])), false, "cargo ends with its limit");
 });
 
-test("a Cargo.lock that changes after the first start is vendored again in the clone that was kept", async () => {
+test("a Cargo.lock that changes after the first start is vendored again, never in the folder the running cards compile from", async () => {
   const w = programsWorld("lock-changes", { ...CRATE, "Cargo.lock": REGISTRY_LOCK });
+  // What Route vendored for the cards in flight, in the project's vendor folder of machine.conf.
+  const shared = path.join(w.dir, "vendor");
+  const conf = path.join(w.board, "scripts", "machine.conf");
+  fs.writeFileSync(conf, fs.readFileSync(conf, "utf8").replace(/^RSDLC_VENDOR_DIR=.*$/m, `RSDLC_VENDOR_DIR="${shared}"`));
+  const id = createHash("sha1").update(w.project).digest("hex").slice(0, 10);
+  write(path.join(shared, id, "itoa-1.0.0", "marker"), "a card's\n");
+  write(path.join(shared, id, ".lockhash"), "a card's lock\n");
+  const before = tree(shared);
   assert.equal((await board(w, "preflight")).code, 0);
   const config = path.join(w.dir, "cache", clones(w)[0], ".cargo", "config.toml");
   assert.match(fs.readFileSync(config, "utf8"), /offline = true/);
@@ -211,6 +248,10 @@ test("a Cargo.lock that changes after the first start is vendored again in the c
   const calls = lines(w, "cargo.log").map((l) => l.replace(/^(vendor --locked) [^|]+/, "$1").split("|").slice(0, 2).join("|"));
   const once = ["vendor --locked|offline=", "test --workspace --no-run --all-targets -q|offline=true"];
   assert.deepEqual(calls, [...once, ...once]);
+  const own = path.join(w.dir, "cache", "vendor-preflight", id);
+  assert.deepEqual(lines(w, "cargo.log").filter((l) => l.startsWith("vendor")).map((l) => l.split("|")[0]), Array(2).fill(`vendor --locked ${own}`));
+  assert.ok(fs.readFileSync(config, "utf8").includes(`directory = "${own}"`));
+  assert.deepEqual(tree(shared), before);
 });
 
 test("a trunk with no Cargo.toml is a note, and the board starts", async () => {
@@ -292,6 +333,12 @@ test("preflight and start need a toolchain, and name themselves when there is no
   }
 });
 });
+
+/** Every file under `dir` with its text. */
+function tree(dir: string): Record<string, string> {
+  const files = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile());
+  return Object.fromEntries(files.sort().map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]));
+}
 
 function alive(pid: number): boolean {
   try {

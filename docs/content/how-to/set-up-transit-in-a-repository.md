@@ -215,8 +215,8 @@ git commit -m "transit: board process"
 git push
 ```
 
-The package's README lists what the project itself must provide, such as `AGENTS.md` and
-a committed `Cargo.lock`; see [Put a shipped preset on a board](shipped-presets.md).
+The package's README lists what the project itself must provide: an `AGENTS.md` and a committed
+`Cargo.lock`. See [Put a shipped preset on a board](shipped-presets.md).
 
 ## Step 2 — provision the board on the Linux host { #provision-the-board-on-the-linux-host }
 
@@ -249,7 +249,9 @@ nexus transit target provision local --board app --preset runtime-rust-sdlc --re
 
 [`target provision`](../reference/cli.md#running-a-board-on-a-named-target) clones the project into
 the board's folder, `~/.nexus/transit/boards/app/`, and installs the preset there without asking,
-reusing the project values in the committed `.preset-install.json`. It prints one JSON document:
+reusing the project values in the committed `.preset-install.json`. Before it starts the daemon it
+compiles the project's tests once, so the first run can take as long as a full build. It prints one
+JSON document:
 
 | Key | Value |
 |---|---|
@@ -268,7 +270,7 @@ Each `handOver` item is this host's own setup, with the `command` that does it:
 | `readiness` | `E-RUN-064` and `nexus-login` | Two items for one problem: log the `claude` CLI in as this user with `claude auth login`, or export `CLAUDE_CODE_OAUTH_TOKEN` in the shell that runs `provision` |
 | `readiness` | `E-CAP-005` | The host stops `mur` from making the capsules' sandbox. On Ubuntu, load mur's `mur-sealed` AppArmor profile as root with the commands in the item's `why` |
 | `readiness` | `E-RUN-008`, `E-CAP-014`, or another code | An artifact missing, `GITHUB_TOKEN` not set, or another `mur doctor` finding: run the `command` given |
-| `daemon` | `start-command` | `board.sh start` stopped before the daemon, for example `board.sh start: no active rust toolchain; set RUSTUP_TOOLCHAIN`. It needs a rustup toolchain and a GitHub token with every permission the board uses. The item's `why` says what stopped it: when its checks fail, everything that is missing is listed after `Missing:`. `.nexus/transit/board/daemon.log` holds the result of each check |
+| `daemon` | `start-command` | `board.sh start` stopped before the daemon, for example `board.sh start: no active rust toolchain; set RUSTUP_TOOLCHAIN`. It needs a rustup toolchain, a GitHub token with every permission the board uses, the project's [extra programs](shipped-presets.md#extra-programs) and a trunk whose tests compile. The item's `why` says what stopped it: when its checks fail, everything that is missing is listed after `Missing:`. `.nexus/transit/board/daemon.log` holds the result of each check |
 
 Then run the same `provision` again. A second run lists the installs it ran again under `retried`
 and starts the daemon once `board.sh start` gets through, printing `"daemon": {"running": true, …}`.

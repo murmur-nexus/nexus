@@ -58,6 +58,10 @@ to Node's install folder, `/etc/ssl` and `/usr/bin` (`interpreter_runtime` in th
 package registry in `network.allow`. The board gives none of these, so `board.sh start` refuses `npm`
 and any other program that needs more than its name.
 
+`board.sh start` checks most programs with `<program> --version`. When that fails on this machine too,
+as it does for `openssl` and `tmux`, the program cannot be checked: the start prints a `note` and goes
+on.
+
 ## More
 
 - Every setting, with its default: `package.yaml`

@@ -126,20 +126,32 @@ trunk_clone() { # trunk_clone <dir>
     git -C "$1" clean -fdxq -- .cargo &&
     git -C "$1" checkout -q -f --detach "refs/remotes/origin/$trunk"
 }
+# Whether a program fails outside the capsules too. Not run in the project: its checkout stays as it is.
+fails_here() { ! (cd "${TMPDIR:-/tmp}" && timeout -k 5 30 "$@") </dev/null >/dev/null 2>&1; }   # fails_here <program> <argument>...
 # Whether each program starts inside the capsules that use it: shell.allow, the sandbox and this host together.
 check_programs() { # check_programs <program>...
-  local role names said rows="" line
+  local role names said rows="" line probe
   names="$(IFS=,; echo "$*")"
   for role in builder reviewer verifier; do
     # The exit code is not read: it also covers findings that are not about programs.
     said="$(cd "$here/capsules/${RSDLC_TRANSPORT:-set1-process}/$role" 2>/dev/null && timeout 300 mur doctor --json --programs "$names" 2>/dev/null)"
     rows+="$(jq -c --arg role "$role" '
       if (.programs.probed | type) == "array" then .programs.probed[] | select(.status != "runs")
-        | {program, $role, cause, why: (.reason + (if .cause == "failed" then " (" + (.detail | split("\n")[0]) + ")" else "" end))}
+        | {program, $role, cause, probe, why: (.reason + (if .cause == "failed" then " (" + (.detail | split("\n")[0]) + ")" else "" end))}
       else {program: null, $role, cause: null, why: ([.findings[]? | select(.severity == "error") | .message][0] // "it named no program")} end' <<< "${said:-null}" 2>/dev/null ||
       jq -nc --arg role "$role" '{program: null, $role, cause: null, why: "it gave no result"}')"$'\n'
   done
-  if [ -z "${rows//$'\n'/}" ]; then ok "the builder, reviewer and verifier capsules run: ${names//,/, }"; return; fi
+  # mur asks most programs for their --version, and some know no such argument. A probe that fails on this machine too does
+  # not show that the capsule is the reason. The probes of cargo and cc compile files that only mur has, so they cannot be
+  # repeated here; cargo-nextest knows --version.
+  while IFS= read -r line; do
+    mapfile -t probe < <(jq -r '.probe[]' <<< "$line")
+    fails_here "${probe[@]}" || continue
+    note "${probe[0]} starts in the capsules, but \"${probe[*]}\" fails on this machine too, so it could not be checked"
+    rows="$(jq -c --arg p "${probe[0]}" 'select(.program != $p or .cause != "failed")' <<< "$rows")"
+    names="$(jq -rn --arg n "$names" --arg p "${probe[0]}" '$n | split(",") - [$p] | join(",")')"
+  done < <(jq -cs 'map(select(.cause == "failed" and .probe[0] == .program and (.program | IN("cargo", "cargo-nextest", "cc") | not))) | unique_by(.program)[]' <<< "$rows")
+  if [ -z "${rows//$'\n'/}" ]; then [ -z "$names" ] || ok "the builder, reviewer and verifier capsules run: ${names//,/, }"; return; fi
   while IFS= read -r line; do need "$line"; done < <(jq -rs --arg extra " ${RSDLC_EXTRA_PROGRAMS:-} " '
     def capsules: map(.role) | if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] + " capsules" else .[0] + " capsule" end;
     group_by([.program, .why])[] | .[0] as $f

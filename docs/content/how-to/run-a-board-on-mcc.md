@@ -115,7 +115,7 @@ Nothing exists yet:
 ```console
 Plan for board demo:
   Preset       runtime-rust-sdlc@0.15.0, 6 capsules
-  Needs        mur >=0.16.0 and nexus >=0.3.0 on the box
+  Needs        mur >=0.16.0 and nexus >=0.2.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.
   Credentials  GITHUB_TOKEN, CLAUDE_CODE_OAUTH_TOKEN
@@ -144,6 +144,9 @@ Sent 2 credentials to board-demo (box bx-2f40a925): GITHUB_TOKEN CLAUDE_CODE_OAU
 Note: a board already running on board-demo keeps its old CLAUDE_CODE_OAUTH_TOKEN until its daemon restarts.
 Board demo runs on box board-demo (bx-2f40a925), nexus target mcc-bx-2f40a925. It stops itself at 2026-12-20T10:46:49Z. Follow it with: nexus transit target status mcc-bx-2f40a925 --board demo
 ```
+
+The box compiles the project's tests once before the daemon starts, so this can take as long as a full
+build.
 
 The board now runs on the box, with its daemon started. mcc also set up two things on your machine:
 

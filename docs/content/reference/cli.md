@@ -1037,7 +1037,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
   {"name":"GITHUB_TOKEN","declaredAs":["github"],"manifests":["capsules/set1-process/shipper/murmur.yaml","capsules/github/murmur.yaml"]}],
  "harnessLogins":[
   {"driver":"murmur/driver-claude-code","harness":"claude-code","tokenVariable":"CLAUDE_CODE_OAUTH_TOKEN","tokenNotAllowedIn":[]}],
- "requires":{"mur":">=0.16.0","nexus":">=0.3.0"},
+ "requires":{"mur":">=0.16.0","nexus":">=0.2.0"},
  "unresolved":[]}
 ```
 
@@ -1591,12 +1591,19 @@ as `RUSTUP_HOME` and `CARGO_HOME`:
 before `started the daemon (pid <n>)`. The same names are in `daemon.env`, which `provision` and
 `status` print. A value is never printed or stored.
 
-The command must start the daemon through the `nexus` found on `PATH`. It may run for 1 hour, so it
-can compile the project once. On a `command` target, the target's own
-[`timeout_secs`](#targets), 900 by default, can end provision earlier: raise it when the
-first start takes longer. When the command exits with an error, runs past 1 hour, finishes without starting the daemon, or starts one for another folder, no
-daemon starts: `handOver` holds a `daemon` item with code `start-command`, naming what went wrong,
-and `cd <folder> && <start_command>` as its `command`.
+The command must start the daemon through the `nexus` found on `PATH`, within 1 hour. On a `command`
+target, the target's own [`timeout_secs`](#targets), 900 by default, can end provision earlier: raise
+it when the first start compiles a large project.
+
+No daemon starts when the command:
+
+- exits with an error
+- runs past 1 hour
+- finishes without starting the daemon
+- starts a daemon for another folder
+
+`handOver` then holds a `daemon` item with code `start-command`, naming what went wrong, and
+`cd <folder> && <start_command>` as its `command`.
 
 The command runs only when provision starts a daemon. While the daemon it started runs, provision
 does not run it again.

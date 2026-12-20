@@ -88,6 +88,8 @@ exist and hold `toolchains/`.
 `transport` must name an installed set; leaving out the set it names is refused before anything is
 written.
 
+### Extra programs
+
 When the project's tests run other programs, such as Python scripts, name them. The Build, Review and
 Verify capsules may then run them. `cargo-nextest` needs no entry:
 
@@ -95,10 +97,16 @@ Verify capsules may then run them. `cargo-nextest` needs no entry:
 nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set extra_programs=python3,cmake
 ```
 
-`--set extra_programs=` empties the list. A program that needs more than its name allowed, such as
-`npm`, cannot run on this board; the preset's `README.md` says why, under "Extra programs".
+`--set extra_programs=` empties the list. These cannot be extra programs:
 
-Its `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the board's GitHub
+| Program | Why |
+|---|---|
+| `npm`, `node` | They need more than their name allowed; the preset's `README.md` says what, under "Extra programs" |
+| `g++`, `python3.12` | A name holds only letters, digits, `_` and `-` |
+
+### The token and the checks
+
+The install's `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the board's GitHub
 token, is set. Its `left to do` list names the command that starts its daemon and, when the token is
 not set, the `mur config set` command that stores it, with the permissions the token needs. Install
 it again with `--set <name>=<value>` to change one value; the others are kept, and so is any file you
@@ -119,6 +127,9 @@ It checks:
   `extra_programs` start inside the Build, Review and Verify capsules
 - that the trunk's tests compile offline, from the vendored dependencies. The first compile can take
   as long as a full build; later ones compile only what changed
+
+Most programs are checked with `<program> --version`. When that fails on this machine too, as it does
+for `openssl`, the program cannot be checked: the check prints a `note` and goes on.
 
 It prints a `MISSING` line for each thing the board lacks, and a last line that names them all:
 
