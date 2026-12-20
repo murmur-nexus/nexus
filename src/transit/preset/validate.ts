@@ -181,6 +181,7 @@ const STAGE_KEYS = [
   "release_workspace",
   "commit_deliverables",
   "rebase_on_start",
+  "remove_build_output",
   "touches_from",
   "unblock",
   "skip_if",
@@ -1323,6 +1324,7 @@ class Validator {
         keepBranch: null,
         commitDeliverables: false,
         rebaseOnStart: false,
+        removeBuildOutput: false,
         touchesFrom: null,
         skipIf: null,
         measureEffect: false,
@@ -1437,6 +1439,7 @@ class Validator {
     }
     this.commitDeliverables(draft, raw, nothingRuns);
     this.rebaseOnStart(draft, raw, nothingRuns);
+    this.removeBuildOutput(draft, raw, nothingRuns);
     this.touchesFrom(draft, raw, nothingRuns, hasTracks || hasExecutor);
     this.skipIf(draft, raw, nothingRuns, advanceOn);
     this.stageMeasureEffect(draft, raw, nothingRuns);
@@ -1663,6 +1666,23 @@ class Validator {
       return;
     }
     for (const t of draft.tracks) check(t.track.effectiveWorkspaceProvider, t.track.name);
+  }
+
+  /** `remove_build_output`: a boolean, default false; true only on a stage that runs something and is not `fan_out`. */
+  private removeBuildOutput(draft: StageDraft, raw: Obj, nothingRuns: boolean): void {
+    const { stage, scope } = draft;
+    const rel = ["remove_build_output"];
+    stage.removeBuildOutput = this.bool(scope, rel, raw.remove_build_output);
+    if (!stage.removeBuildOutput) return;
+    if (nothingRuns || stage.work.kind === "none") {
+      this.add(scope, rel, "remove_build_output is only for a stage that runs something");
+    } else if (stage.work.kind === "tracks" && stage.work.mode === "fan_out") {
+      this.add(
+        scope,
+        rel,
+        "remove_build_output removes build output from the card's one workspace when a run ends, and a fan_out stage's other tracks may still be using it",
+      );
+    }
   }
 
   /** An `external_confirmation` stage's `confirm_check`: null when absent or null. */

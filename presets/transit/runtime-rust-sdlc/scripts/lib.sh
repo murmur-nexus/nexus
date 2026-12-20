@@ -23,6 +23,29 @@ rs_data() { local p; p="$(rs_project)"; [ -n "$p" ] && printf '%s/.nexus/transit
 # From a confirm_check, where only $workspace is known.
 rs_project_from_workspace() { printf '%s' "${RSDLC_PROJECT:-${workspace%-clones/*}}"; }
 
+# The folder the regression comparison of this clone works in: both trees and both sides' target folders. After stack_env.
+rs_regress_dir() { printf '%s/regress-%s' "${RSDLC_CACHE:?}" "${RSDLC_TARGET_KEY:?}"; }
+# Removes that folder and what an earlier removal left of one. It is renamed first, so the next run never meets half of it.
+# With `detach` the removal outlives this script: `set -m` gives it its own process group, which the SIGKILL after a stop
+# does not reach, and it holds none of this script's output, whose end Nexus waits for.
+rs_regress_drop() { # rs_regress_drop [detach]
+  local dir how="${1:-}" remove='rm -rf -- "$@" || { chmod -R u+rwx "$@"; rm -rf -- "$@"; }'   # a test can leave a folder it may not write
+  dir="$(rs_regress_dir)" || return 1
+  [ ! -d "$dir" ] || mv -- "$dir" "$dir.gone.$$" 2>/dev/null
+  set -- "$dir".gone.*
+  [ -e "$1" ] || return 0
+  if [ "$how" = detach ]; then ( set -m; bash -c "$remove" rm "$@" </dev/null >/dev/null 2>&1 & )
+  else bash -c "$remove" rm "$@" </dev/null >/dev/null 2>&1; fi
+}
+# Has this script remove the folder however it ends, unless the script that started it does. Starts without an old one.
+rs_regress_own() {
+  [ -z "${RS_REGRESS_OWNED:-}" ] || return 0
+  export RS_REGRESS_OWNED=1
+  trap 'rs_regress_drop' EXIT
+  trap 'trap - EXIT; rs_regress_drop detach; exit 1' INT TERM HUP
+  rs_regress_drop
+}
+
 rs_note() { # rs_note <text>
   local p; p="$(rs_project)"; [ -z "$p" ] && return 0
   nexus transit log add "$1" --card "${card_id:-}" --project "$p" >/dev/null 2>&1 || true

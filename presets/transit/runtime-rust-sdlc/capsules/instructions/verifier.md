@@ -66,7 +66,7 @@ Then ask once: does what you saw give the person what the card asked for? A crit
 - Do not compare the two source trees, and do not read source to decide whether something works. Reading a file is right only when the criterion is about that file's content (a documentation page, say), and then you read it to check the criterion, not to see what changed.
 - Never accept a claim. If you cannot make it happen, you have not seen it.
 - A check that cannot fail is not a check: if it would print the same thing whatever the program did, write a better one.
-- Compile only what you need: the programs are already built. `cargo test` for a test criterion builds inside `main/` or `result/`; give each its own target folder.
+- Compile only what you need: the programs are already built. `cargo test` for a test criterion builds inside `main/` or `result/`; give each its own target folder. Target folders are removed when your run ends, so put what shows something in `verification.md`, or in a file outside a target folder.
 - Throwaway scripts are fine. You commit nothing and change nothing in the repository.
 
 ## What you write

@@ -6,6 +6,7 @@ cd "${workspace:?}" || exit 1
 . "$(dirname "$0")/lib.sh"
 export RSDLC_HOST=1
 stack_env
+rs_regress_own
 P="$(rs_project)"; D="$(rs_data)"
 mkdir -p "$D/evidence/$number" .transit
 fail() { rs_note "Guard refused: $(printf '%s' "$*" | tr '\n' ' ' | cut -c1-900)"; printf 'Guard refused: %s\n' "$*" >&2; exit 99; }
@@ -52,7 +53,7 @@ export_tree() { # export_tree <rev> <dir>
   return 0
 }
 export_tree "$base" "$bundle/main" && export_tree HEAD "$bundle/result" || broke "could not copy the source trees"
-work="${RSDLC_CACHE:?}/regress-${RSDLC_TARGET_KEY:?}"
+work="$(rs_regress_dir)" || broke "the regression comparison has no folder"
 for side in main result; do
   mkdir -p "$bundle/bin/$side"
   log="$(mktemp)"; msgs="$(mktemp)"
