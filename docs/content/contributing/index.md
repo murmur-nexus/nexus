@@ -20,8 +20,9 @@ worth more here than one that only polishes the screen.
 
 ## Build and test
 
-`murmur-sdk-ts` is built from a local checkout, not installed from npm. Every command below links
-and builds it first; set `MURMUR_NEXUS_SDK_PATH` when the checkout is not at the default path.
+`murmur-sdk-ts` is built from a local checkout, not installed from npm. Every command below but
+`npm run check:presets` links and builds it first; set `MURMUR_NEXUS_SDK_PATH` when the checkout is
+not at the default path.
 
 | Command | What it does |
 |---|---|
@@ -30,6 +31,7 @@ and builds it first; set `MURMUR_NEXUS_SDK_PATH` when the checkout is not at the
 | `npm run typecheck` | Type-checks the code |
 | `npm test` | Type-checks, then runs every test file in its own process |
 | `npm run check:docs` | Follows every link and anchor in README.md, `docs/content/`, `docs/transit/`, `docs/adr/` and `docs/archive/`, and checks every `nexus transit <command>` the live docs name against the commands nexus has. Offline. Prints one `<file>:<line>:` line per problem and ends `broken: 0` when there is none; exits 1 otherwise. `npm test` runs the same check |
+| `npm run check:presets` | Fails a preset package under `presets/` that changed without a new version; see [Preset package versions](releasing.md#preset-package-versions). Needs no SDK checkout |
 | `npm run pack-release` | Builds the release package and checks it installs and starts; see [Releasing](releasing.md) |
 | `npm run build` | Builds `dist/index.js`, which the linked `nexus` command runs |
 

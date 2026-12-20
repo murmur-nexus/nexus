@@ -277,8 +277,12 @@ function setExecutable(file: string): void {
   fs.chmodSync(file, mode | ((mode & 0o444) >> 2));
 }
 
-/** Places one file; `recorded` is the hash the previous records hold for it. Its new recorded hash, if any, goes in `next`. */
-function placeOne(transitDir: string, f: PackageFile, recorded: string | undefined, hadRecord: boolean, next: Record<string, string>): PlaceOutcome {
+/**
+ * Places one file; `recorded` is the hash the previous records hold for it, and `local` the
+ * hash this machine's record holds for a tracked file git ignores (else undefined). Bytes
+ * matching either hash are refreshed. Its new recorded hash, if any, goes in `next`.
+ */
+function placeOne(transitDir: string, f: PackageFile, recorded: string | undefined, local: string | undefined, hadRecord: boolean, next: Record<string, string>): PlaceOutcome {
   const target = path.join(transitDir, ...f.rel.split("/"));
   const dir = path.dirname(target);
   const name = path.basename(target);
@@ -299,7 +303,7 @@ function placeOne(transitDir: string, f: PackageFile, recorded: string | undefin
     next[f.rel] = sha256(f.bytes);
     return { rel: f.rel, action: "unchanged" };
   }
-  if (onDisk !== null && recorded !== undefined && recorded === sha256(onDisk)) {
+  if (onDisk !== null && [recorded, local].includes(sha256(onDisk))) {
     writeAtomically(dir, name, f.bytes);
     if (f.executable) setExecutable(target);
     next[f.rel] = sha256(f.bytes);
@@ -335,12 +339,16 @@ export interface MachineRecordFields {
   * the machine record and, last, the tracked record. Per file: absent → wrote; the same
   * bytes → unchanged; bytes whose hash the previous records hold (a machine file's in the
   * machine record, else in the tracked one; a tracked file's in the tracked one) →
-  * refreshed; anything else → kept, the fresh bytes written to `<file>.new`. A path either
+  * refreshed; anything else → kept, the fresh bytes written to `<file>.new`. A tracked file
+  * git ignores (`ignored`, from `ignoredByGit`) is also refreshed when its bytes match the
+  * hash the machine record holds for it, and that record gets its new hash (its earlier one
+  * when kept or blocked): git does not carry such a file, so the tracked record's hash may
+  * come from another machine's install while the file is still this machine's. A path either
   * previous record holds (or the tracked one lists as a machine file) that neither list
   * places is dropped from the records: when `leftOut` names it (the package holds it,
   * `conditional_files` leaves it out) and it is a regular file, reached through folders
-  * alone, whose sha256 is the one recorded for it (the machine record's, else the tracked
-  * one's), it is deleted (`removed`); absent, it is `removed` with `fromDisk: false`;
+  * alone, whose sha256 is one recorded for it (the machine record's or the tracked one's),
+  * it is deleted (`removed`); absent, it is `removed` with `fromDisk: false`;
   * anything else is `left` with why, still on disk. A path `leftOut` does not name is
   * `left`, still on disk. A kept file keeps its earlier recorded hash, or none. Deletes no
   * folder, no `.new` copy and no unrecorded file.
@@ -352,6 +360,7 @@ export function placePackageFiles(
   machine: MachineRecordFields,
   previous: { tracked: InstallRecord | null; machine: MachineInstallRecord | null },
   leftOut: readonly LeftOutFile[] = [],
+  ignored: ReadonlySet<string> = new Set(),
 ): PlaceOutcome[] {
   fs.mkdirSync(transitDir, { recursive: true });
   const before = previous.tracked?.files ?? {};
@@ -360,8 +369,15 @@ export function placePackageFiles(
   const nextTracked: Record<string, string> = {};
   const nextMachine: Record<string, string> = {};
   const outcomes: PlaceOutcome[] = [];
-  for (const f of layout.tracked) outcomes.push(placeOne(transitDir, f, before[f.rel], hadRecord, nextTracked));
-  for (const f of layout.machine) outcomes.push(placeOne(transitDir, f, beforeMachine[f.rel] ?? before[f.rel], hadRecord, nextMachine));
+  for (const f of layout.tracked) {
+    const local = ignored.has(f.rel) ? beforeMachine[f.rel] : undefined;
+    const o = placeOne(transitDir, f, before[f.rel], local, hadRecord, nextTracked);
+    outcomes.push(o);
+    if (!ignored.has(f.rel)) continue;
+    const hash = o.action === "kept" || o.action === "blocked" ? local : nextTracked[f.rel];
+    if (hash !== undefined) nextMachine[f.rel] = hash;
+  }
+  for (const f of layout.machine) outcomes.push(placeOne(transitDir, f, beforeMachine[f.rel] ?? before[f.rel], undefined, hadRecord, nextMachine));
   const placed = new Set([...layout.tracked, ...layout.machine].map((f) => f.rel));
   const earlier = [...new Set([...Object.keys(before), ...Object.keys(beforeMachine), ...(previous.tracked?.machineFiles ?? [])])].sort();
   const conditional = new Map(leftOut.map((l) => [l.rel, l.when]));
@@ -369,7 +385,7 @@ export function placePackageFiles(
     if (placed.has(rel)) continue;
     const when = conditional.get(rel);
     if (when === undefined) outcomes.push({ rel, action: "left" });
-    else outcomes.push(removeLeftOut(transitDir, rel, beforeMachine[rel] ?? before[rel], when));
+    else outcomes.push(removeLeftOut(transitDir, rel, [beforeMachine[rel], before[rel]].filter((h) => h !== undefined), when));
   }
   const local: MachineInstallRecord = {
     presetInstallLocal: 1,
@@ -397,16 +413,16 @@ export function placePackageFiles(
 /** Why a machine file the tracked record lists, with no hash on this machine, stays on disk. */
 const NOT_RECORDED_HERE = "no install on this machine wrote it";
 
-/** A recorded file `conditional_files` now leaves out: deleted when it is exactly as recorded, else left. */
-function removeLeftOut(transitDir: string, rel: string, hash: string | undefined, when: string): PlaceOutcome {
+/** A recorded file `conditional_files` now leaves out: deleted when it matches one of its recorded `hashes`, else left. */
+function removeLeftOut(transitDir: string, rel: string, hashes: readonly string[], when: string): PlaceOutcome {
   const target = path.join(transitDir, ...rel.split("/"));
   const blocker = blockingFolder(transitDir, path.dirname(target));
   if (blocker !== null) return { rel, action: "left", when, why: `${path.relative(transitDir, blocker)} is a symlink or not a folder` };
   const onDisk = readRegularFile(target);
   if (onDisk === "absent") return { rel, action: "removed", when, fromDisk: false };
   if (onDisk === null) return { rel, action: "left", when, why: "it is not a regular file" };
-  if (hash === undefined) return { rel, action: "left", when, why: NOT_RECORDED_HERE };
-  if (sha256(onDisk) !== hash) return { rel, action: "left", when, why: "changed since the last install" };
+  if (hashes.length === 0) return { rel, action: "left", when, why: NOT_RECORDED_HERE };
+  if (!hashes.includes(sha256(onDisk))) return { rel, action: "left", when, why: "changed since the last install" };
   fs.unlinkSync(target);
   return { rel, action: "removed", when, fromDisk: true };
 }

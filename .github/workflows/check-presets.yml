@@ -1,0 +1,31 @@
+name: Check presets
+
+# A preset package under presets/ cannot change without a new version: npm run check:presets.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every release tag, and the commit compared with
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        # The check needs yaml and git. --ignore-scripts skips the murmur-sdk-ts build.
+        run: npm ci --ignore-scripts
+      - name: Check the preset packages
+        env:
+          # A pull request is checked out merged into its base, the merge commit's first parent.
+          # github.event.before is for pushes only: on a pull request it names the branch's own earlier commit.
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: npm run check:presets -- --base "$BASE"
