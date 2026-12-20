@@ -365,10 +365,16 @@ export interface RunProfile {
    * recorded before content schema v14.
    */
   wholeScope: boolean | null;
+  /**
+   * The most CPU the measured run used between two samples, in thousandths of a core. Null for
+   * an unmeasured run, for one with no two samples to compare, and for a run recorded before
+   * content schema v15.
+   */
+  peakCoresMilli: number | null;
 }
 
-/** `wholeScope` absent means null. */
-export type NewRunProfile = Omit<RunProfile, "profileId" | "wholeScope"> & { wholeScope?: boolean | null };
+/** `wholeScope` and `peakCoresMilli` absent mean null. */
+export type NewRunProfile = Omit<RunProfile, "profileId" | "wholeScope" | "peakCoresMilli"> & { wholeScope?: boolean | null; peakCoresMilli?: number | null };
 
 export interface ExpiredLease {
   cardId: string;

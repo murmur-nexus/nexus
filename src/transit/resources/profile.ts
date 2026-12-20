@@ -22,6 +22,8 @@ export interface ProfileRun {
   cpuUsec: number | null;
   rampMs: number | null;
   unmeasured: string | null;
+  /** The run's largest use between two samples, in thousandths of a core. `expectedDemand` does not read it. */
+  peakCoresMilli?: number | null;
 }
 
 /** What one run is expected to need. */

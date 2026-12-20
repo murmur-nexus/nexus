@@ -93,7 +93,16 @@ the stage has no spacing.
 
 While a capsule run is going, the driver reads its memory and CPU from the cgroups that hold the
 `mur` process it launched and everything that process started. When the run ends, its peak memory,
-CPU time and ramp time are written to the board, where the profile reads them.
+CPU time, cores peak and ramp time are written to the board, where the profile reads them.
+
+The driver takes a reading every 5 seconds. That gives two figures for cores:
+
+| Figure | What it is | Used for |
+|---|---|---|
+| Cores on average | The run's CPU time divided by how long it ran | What the scheduler expects of the next run |
+| Cores peak | The largest use between two readings | The CPU limit that [`nexus transit capacity`](../reference/cli.md#suggested-limits) suggests |
+
+A run that ends before its second reading has no cores peak.
 
 When `mur` places the run in a scope of its own, a cgroup named `murmur-<pid>-<n>.scope` after the
 `mur` process, the driver counts that whole scope as the run. The scope also holds Murmur's own

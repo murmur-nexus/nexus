@@ -92,8 +92,8 @@ test("capacity prints the host, what running capsules hold, each stage's profile
     const run = await cli(busy.project.dir, ["capacity"], { host: busy.host, machineFile: busy.machineFile });
     assert.equal(run.code, 0, run.err);
     const sections = run.out.split("\n\n");
-    assert.deepEqual(sections.map((s) => s.split("\n")[0]), ["host", "running", "profiles", CAPACITY_WAITING_HEADER]);
-    const [host, running, profiles, waiting] = sections;
+    assert.deepEqual(sections.map((s) => s.split("\n")[0]), ["host", "running", "profiles", "suggested limits", CAPACITY_WAITING_HEADER]);
+    const [host, running, profiles, , waiting] = sections;
     assert.match(host!, /^ {2}memory {2}5\.4 GB available of 17\.2 GB; reserve 1 GiB \(capacity\.memory_reserve\)$/m);
     assert.match(host!, /^ {2}cpu {2}4 vCPUs × 1\.25 = 5\.0 cores \(capacity\.cpu_factor\)$/m);
     assert.match(host!, /^ {2}measurement {2}(runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included|unavailable: .+; expected peaks are each capsule's caps)$/m);

@@ -2,6 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11-05 (amended 2026-11-06: the idle-host rule, `expected_memory`, memory off Linux)
+**Amended:** 2026-12-20 (card 5a1073bf): a run's cores peak is recorded beside its CPU time, and is not used for admission (decision 5c).
 **Amends:** ADR 0016 (concurrency is counted in capsules). Card ad46b943.
 
 ## Context
@@ -80,6 +81,15 @@ the machine, and has to learn what each stage's runs take.
    0411b7b0 settled that for skills). So an installed capsule expects 4 GiB and 1 core, and a roster
    4 GiB and 1 core per declared member; `nexus transit capacity` gives the reason in the profile's
    note. The idle-host rule and `expected_memory` keep this from stranding a team.
+
+5c. **The cores peak is recorded for limits, not for admission** (2026-12-20). Beside the CPU time, a
+   profile row holds the run's largest use between two samples (`peak_cores_milli`, content schema
+   v15, in thousandths of a core). `nexus transit capacity` suggests a memory and a CPU limit from
+   the largest peaks, from one measured run on, and writes nothing. Admission keeps the average:
+   cores are a soft budget that runs share over their life, while a CPU limit is felt at the
+   busiest moment, so a limit taken from the average would slow it. A reading needs two measured
+   samples of the same cgroups at least a second apart, because a cgroup's counter says nothing
+   about another's. A run without one has no cores peak, and no CPU limit is suggested from it.
 
 6. **The claim-time check is under the machine lock.** The expected demand is written on the lease
    (lease migration 5). The machine budget, under the machine file's write lock it already takes for

@@ -2,7 +2,8 @@
 // recorded and listed newest first per (address, capsule); measured values and
 // an unmeasured reason exclude each other; a card's deletion keeps its rows.
 // Content migration 14, run profile scope: whether a measured run was counted
-// as its whole Murmur scope.
+// as its whole Murmur scope. Content migration 15, run peak cores: the most CPU a
+// measured run used between two samples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -49,7 +50,7 @@ test("a fresh board has run_profiles; profiles list newest first per address and
     const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
     const recorded = await board.recordRunProfile(profile(cardId));
     assert.match(recorded.profileId, /^prf_[0-9a-f]{32}$/);
-    assert.deepEqual({ ...recorded, profileId: "x" }, { ...profile(cardId), profileId: "x", wholeScope: null });
+    assert.deepEqual({ ...recorded, profileId: "x" }, { ...profile(cardId), profileId: "x", wholeScope: null, peakCoresMilli: null });
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 120_000, runId: "ses_2", fence: 2 }));
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 90_000, runId: "ses_3", fence: 3, memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled" }));
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 200_000, address: "Review", runId: "ses_4" }));
@@ -181,12 +182,76 @@ test("a board at content schema v13 gains whole_scope on open; a row written bef
   try {
     const [content] = await board.describeSchema();
     assert.equal(content.userVersion, CONTENT_MIGRATIONS.length);
-    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name).at(-1), "whole_scope");
+    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name).at(-2), "whole_scope", "peak_cores_milli (15) follows it");
     const { commits } = await board.history();
     assert.match(commits[CONTENT_MIGRATIONS.length - 14]!.message, /content schema v14 \(run profile scope\)/);
     const [old] = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
     assert.equal(old!.runId, "ses_old");
     assert.equal(old!.wholeScope, null);
+  } finally {
+    await board.close();
+  }
+});
+
+test("migration 15 is run peak cores", () => {
+  const m = CONTENT_MIGRATIONS[14]!;
+  assert.deepEqual([m.version, m.name], [15, "run peak cores"]);
+  assert.match(m.sql, /ALTER TABLE run_profiles ADD COLUMN peak_cores_milli INTEGER/);
+});
+
+test("peakCoresMilli round-trips a count, 0 and absent (null)", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles"), clock: fakeClock(T0) });
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    assert.equal((await board.recordRunProfile(profile(cardId, { runId: "ses_1", peakCoresMilli: 1500 }))).peakCoresMilli, 1500);
+    assert.equal((await board.recordRunProfile(profile(cardId, { runId: "ses_2", endedAt: T0 + 61_000, peakCoresMilli: 0 }))).peakCoresMilli, 0);
+    assert.equal((await board.recordRunProfile(profile(cardId, { runId: "ses_3", endedAt: T0 + 62_000 }))).peakCoresMilli, null);
+    const listed = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual(listed.map((p) => [p.runId, p.peakCoresMilli]), [["ses_3", null], ["ses_2", 0], ["ses_1", 1500]]);
+  } finally {
+    await board.close();
+  }
+});
+
+test("an unmeasured profile has no peakCoresMilli, in the service and in the table's CHECK; it is a non-negative number or null", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles") });
+  const paths = board.paths;
+  const unmeasured = { memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled" } as const;
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { ...unmeasured, peakCoresMilli: 0 })), TypeError);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { peakCoresMilli: -1 })), TypeError);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { peakCoresMilli: "1" as unknown as number })), TypeError);
+    await assert.rejects(board.write((tx) => tx.recordRunProfile(profile(cardId, { ...unmeasured, peakCoresMilli: 5 }))), /CHECK constraint failed/);
+    await board.recordRunProfile(profile(cardId, { runId: "ses_u", ...unmeasured, peakCoresMilli: null }));
+  } finally {
+    await board.close();
+  }
+  assert.throws(() => rawExec(paths.contentFile, "UPDATE run_profiles SET peak_cores_milli = 1 WHERE run_id = 'ses_u'"), /CHECK constraint failed/);
+});
+
+test("a board at content schema v14 gains peak_cores_milli on open; a row written before reads peakCoresMilli null", async () => {
+  const project = makeProject("run-profiles");
+  const paths = boardPaths(project);
+  fs.mkdirSync(paths.dir, { recursive: true });
+  const db = openDoltliteFile(paths.contentFile, CONTENT_MIGRATIONS.slice(0, 14), { busyTimeoutMs: 1000, initialize: (raw) => initializeContentFile(raw, 1000) });
+  try {
+    db.exec(
+      `INSERT INTO run_profiles (profile_id, card_id, stage, address, capsule_key, run_id, fence, started_at, ended_at, memory_peak_bytes, cpu_usec, ramp_ms, unmeasured, whole_scope)
+         VALUES ('prf_old', 'crd_gone', 'Work', 'Work', 'manifest:abc', 'ses_old', 1, ${T0}, ${T0 + 60_000}, 1200000000, 30000000, 12000, NULL, 1);`,
+    );
+  } finally {
+    db.close();
+  }
+  const board = await openBoard({ projectDir: project });
+  try {
+    const [content] = await board.describeSchema();
+    assert.equal(content.userVersion, CONTENT_MIGRATIONS.length);
+    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name).at(-1), "peak_cores_milli");
+    const { commits } = await board.history();
+    assert.match(commits[CONTENT_MIGRATIONS.length - 15]!.message, /content schema v15 \(run peak cores\)/);
+    const [old] = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual([old!.runId, old!.wholeScope, old!.peakCoresMilli], ["ses_old", true, null]);
   } finally {
     await board.close();
   }

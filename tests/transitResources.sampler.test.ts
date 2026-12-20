@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { RAMP_FRACTION, RunSampler, SAMPLE_EVERY_MS, type CgroupReader, type CgroupSample, type RunUsage } from "../src/transit/resources/index.js";
+import { PEAK_CORES_MIN_INTERVAL_MS, RAMP_FRACTION, RunSampler, SAMPLE_EVERY_MS, type CgroupReader, type CgroupSample, type RunUsage } from "../src/transit/resources/index.js";
 
 function measured(current: number, peak: number, cpuUsec: number, wholeScopes: string[] = []): CgroupSample {
   return { measured: true, memoryCurrentBytes: current, memoryPeakBytes: peak, cpuUsec, units: wholeScopes.length > 0 ? wholeScopes : ["/u"], wholeScopes };
@@ -67,6 +67,7 @@ test("peak is the largest memory.peak seen, CPU the largest (latest) usage_usec,
     rampMs: 11000,
     unmeasured: null,
     wholeScope: false,
+    peakCores: 0.0014,
     samples: 4,
   });
   assert.equal(s.finish("run"), null, "finish forgets the run");
@@ -109,6 +110,7 @@ test("a gone sample keeps the last one, and an unmeasured one keeps its reason",
     rampMs: null,
     unmeasured: "cgroup /x also holds pid 9 (sleep 60), which is not part of this run",
     wholeScope: null,
+    peakCores: null,
     samples: 2,
   });
 });
@@ -203,4 +205,55 @@ test("wholeScope is true when any measured sample counted the run's own Murmur s
   const nothing = sampler(scripted([{ gone: true }]).reader, clock);
   nothing.start("run", [1], 0);
   assert.equal(nothing.finish("run")!.wholeScope, null);
+});
+
+/** A measured sample of `units` at `cpuUsec`; null is a gone one, a string an unmeasured one with that reason. */
+type Step = [atMs: number, sample: { cpu: number; units?: string[] } | string | null];
+
+function peakCoresOf(steps: Step[]): number | null {
+  const clock = { now: 0 };
+  const s = sampler(
+    scripted(
+      steps.map(([, sample]): CgroupSample => {
+        if (sample === null) return { gone: true };
+        if (typeof sample === "string") return { measured: false, reason: sample };
+        return { measured: true, memoryCurrentBytes: 1e8, memoryPeakBytes: 1e8, cpuUsec: sample.cpu, units: sample.units ?? ["/u"], wholeScopes: [] };
+      }),
+    ).reader,
+    clock,
+  );
+  steps.forEach(([at], i) => {
+    clock.now = at;
+    if (i === 0) s.start("run", [1], 0);
+    else tick(s);
+  });
+  return s.finish("run")!.peakCores;
+}
+
+test("peakCores is the largest use between two samples, not the average of the run", () => {
+  assert.equal(PEAK_CORES_MIN_INTERVAL_MS, 1000);
+  // 0.2, then 3, then 0.1 cores.
+  assert.equal(peakCoresOf([[0, { cpu: 0 }], [5000, { cpu: 1_000_000 }], [10_000, { cpu: 16_000_000 }], [15_000, { cpu: 16_500_000 }]]), 3);
+  assert.equal(peakCoresOf([[0, { cpu: 700 }], [5000, { cpu: 700 }]]), 0, "an idle run has a reading, of 0");
+  assert.equal(peakCoresOf([[0, { cpu: 0 }], [5000, null], [10_000, { cpu: 10_000_000 }]]), 1, "a gone sample changes nothing");
+});
+
+test("peakCores: a sample closer than a second keeps the baseline, so the next one counts from before it", () => {
+  assert.equal(peakCoresOf([[0, { cpu: 0 }], [999, { cpu: 5_000_000 }]]), null);
+  assert.equal(peakCoresOf([[0, { cpu: 0 }], [999, { cpu: 5_000_000 }], [2000, { cpu: 6_000_000 }]]), 3);
+  assert.equal(peakCoresOf([[0, { cpu: 0 }], [1000, { cpu: 2_000_000 }]]), 2, "a second apart is enough");
+});
+
+test("peakCores: no reading from one sample, across other cgroups, across an unmeasured sample, or from a counter that went down", () => {
+  assert.equal(peakCoresOf([[0, { cpu: 5_000_000 }]]), null);
+  assert.equal(peakCoresOf([[0, null]]), null);
+
+  const moved: Step[] = [[0, { cpu: 0, units: ["/a"] }], [5000, { cpu: 50_000_000, units: ["/a", "/b"] }]];
+  assert.equal(peakCoresOf(moved), null);
+  assert.equal(peakCoresOf([...moved, [10_000, { cpu: 55_000_000, units: ["/a", "/b"] }]]), 1, "the new cgroups are the baseline");
+  assert.equal(peakCoresOf([[0, { cpu: 0, units: ["/a"] }], [500, { cpu: 9, units: ["/b"] }], [1500, { cpu: 1_000_009, units: ["/b"] }]]), 1, "replaced at once, however close");
+
+  assert.equal(peakCoresOf([[0, { cpu: 0 }], [5000, "not yet"], [10_000, { cpu: 50_000_000 }]]), null);
+  assert.equal(peakCoresOf([[0, { cpu: 9_000_000 }], [5000, { cpu: 1_000_000 }]]), null);
+  assert.equal(peakCoresOf([[0, { cpu: 9_000_000 }], [5000, { cpu: 1_000_000 }], [10_000, { cpu: 6_000_000 }]]), 1, "counted on from the lower reading");
 });

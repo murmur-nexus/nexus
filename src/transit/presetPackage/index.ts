@@ -158,6 +158,7 @@ export {
   type PackageLayout,
 } from "./render.js";
 export { compareVersions } from "./version.js";
+export { limitSource, type LimitParameter, type LimitSource } from "./limitParameters.js";
 export { checkAgainstPackage, checkInstalledFiles, renderForBoard, type BoardRender, type InstalledFilesCheck, type PackageCheck } from "./verify.js";
 export { formatVerifyText, machineInstallHint, runPresetVerifyCommand, VERIFY_EXIT, type PresetVerifyDocument } from "./verifyCommand.js";
 export {
