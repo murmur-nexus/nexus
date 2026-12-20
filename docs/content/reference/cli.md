@@ -1017,8 +1017,8 @@ and starts no process unless `--repo` is given.
 |---|---|
 | `<source>` | The package, as [`preset install`](#installing-a-preset) takes it: a folder, a file inside one, or `<name>[@<version>]` |
 | `--set <name>=<value>` | Gives a parameter's value. Repeatable, once per parameter |
-| `--project <dir>` | Counts the values the project in this folder [recorded](#what-the-project-recorded) |
-| `--repo <git url \| absolute path>` | Counts the values the git repository has committed. Takes what [`target provision --repo`](#cloning-the-project-repo) takes. Not together with `--project` |
+| `--project <dir>` | Uses the values the project in this folder [recorded](#what-the-project-recorded) |
+| `--repo <git url \| absolute path>` | Uses the values the git repository has [committed](#what-the-project-recorded). Takes what [`target provision --repo`](#cloning-the-project-repo) takes. Not together with `--project` |
 | `--json` | Required: JSON is the only form this command prints |
 
 ```bash
@@ -1089,10 +1089,10 @@ Each parameter takes the first value found:
 2. with `--project` or `--repo`, the value the project [recorded](#what-the-project-recorded)
 3. the parameter's `default`
 
-`default_from` is ignored, and the file or folder a path names is not looked at. Without
-`--project` or `--repo` the values of an earlier install are ignored too, so the same package and
-flags print the same document on every machine. A parameter with no value is named under
-`unresolved` when it decides:
+`default_from` is ignored, so give a value the install would take from it with `--set`. The file or
+folder a path names is not looked at. Without `--project` or `--repo` the values of an earlier
+install are ignored too, so the same package and flags print the same document on every machine. A
+parameter with no value is named under `unresolved` when it decides:
 
 - which capsule a stage, a track or a mur roster names
 - whether a [`conditional_files`](preset.md#files-placed-only-for-some-values) entry is placed
@@ -1153,7 +1153,9 @@ From the record, `preset needs` takes:
   `.preset-install.local.json` is never read
 - the variable of each [credential](preset.md#credentials) the package declares
 
-A project with no record, or an empty repository, gives the package's defaults.
+A project with no record, a record that does not read, or an empty repository gives the
+package's defaults. So does `--repo` on a repository whose `.nexus` or `.nexus/transit` is a
+committed link: name a clone of it with `--project` instead.
 
 | Refused | The line on stderr, after `nexus transit preset needs: ` |
 |---|---|

@@ -126,6 +126,13 @@ Plan for board demo:
 Create the large box, send GITHUB_TOKEN, CLAUDE_CODE_OAUTH_TOKEN to it and add its nexus target? Their values are never shown. [y/N]
 ```
 
+mcc picks the credentials from your `--set` values and the preset's defaults. It does not read what
+the repository recorded, though the board on the box does. When the repository recorded
+`transport=set2-http`, pass `--set transport=set2-http` too, so that the plan lists
+`ANTHROPIC_API_KEY`. Without it the box does not get the key, and the capsules are refused. To see
+which credentials the board will need, run
+[`preset needs` with `--repo`](../reference/cli.md#what-the-project-recorded).
+
 A credential that is set nowhere stops the command here, before any box exists. Answer `y`. mcc
 creates the box, sends the credentials and puts the board on it:
 
