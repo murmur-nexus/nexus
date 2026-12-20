@@ -15,9 +15,10 @@ broke() { rs_note "Guard could not finish: $(printf '%s' "$*" | tr '\n' ' ' | cu
 reviewed="$(git rev-parse HEAD)"   # before any rebase: the commit Review read and a person ran at Host
 rs_fetch_trunk 2>.transit/fetch.err || broke "cannot fetch $STACK_TRUNK: $(rs_why .transit/fetch.err)"
 if [ -n "$(git rev-list HEAD..origin/$STACK_TRUNK 2>/dev/null | head -n 1)" ]; then
-  if ! git rebase -q origin/$STACK_TRUNK >/dev/null 2>&1; then
+  if ! rs_rebase; then
     # A text conflict goes back to Build with the markers in the files.
     conflicted="$(rs_rebase_keep_markers)" || broke "the branch does not rebase onto $STACK_TRUNK and Build cannot resolve it: $conflicted. Re-plan it on the new trunk: nexus transit restart $number Plan"
+    rs_changelog_keep
     fail "merge conflict with $STACK_TRUNK, which moved under this card, in: $conflicted. The branch is now on the new $STACK_TRUNK with the conflict markers committed. Edit those files so both changes are kept, remove every marker, run the gate and commit."
   fi
 fi

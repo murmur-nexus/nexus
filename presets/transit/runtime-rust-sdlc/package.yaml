@@ -4,7 +4,7 @@
 # artifacts. Installing again keeps the values already given; --set <name>=<value> changes one.
 format: 1
 name: runtime-rust-sdlc
-version: "0.19.0"
+version: "0.20.0"
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
 preset: preset.yaml
 requires:
@@ -134,6 +134,11 @@ parameters:
     question: "Which branch do cards start from and merge into?"
     default: main
     default_from: git:origin-head-branch
+  - name: changelog_files
+    type: text
+    pattern: '^[A-Za-z0-9._/-]+( [A-Za-z0-9._/-]+)*$'
+    question: "Which changelog files may several cards add to at once, separated by spaces (a name is that file in any folder, a path is that one file, none is no file)?"
+    default: CHANGELOG.md
   - name: coverage
     type: boolean
     question: "Measure end to end coverage and refuse a card that lowers it (one instrumented build per card)? A floor invites tests written to reach it."

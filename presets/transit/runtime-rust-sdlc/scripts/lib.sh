@@ -154,6 +154,118 @@ rs_fetch_ref() { # rs_fetch_ref <work folder> <ref the call writes> [jq options]
   git fetch -q --no-tags --update-shallow "$1/repo" "+$2:$2"
 }
 
+# The changelog files (RSDLC_CHANGELOG_FILES) are left out of the touch lock, so two cards can add to one at once. A name
+# with a / is that path from the repository root; one without is that file name in any folder, as in .gitattributes.
+rs_is_changelog() { # rs_is_changelog <path>
+  local c
+  for c in ${RSDLC_CHANGELOG_FILES:-}; do
+    case "$c" in */*) [ "$1" != "${c#/}" ] || return 0 ;; *) [ "${1##*/}" != "$c" ] || return 0 ;; esac
+  done
+  return 1
+}
+# Gives the files that match a pattern git's built-in union driver in this clone, which keeps both sides, and takes it from
+# every other file an earlier call named. With RSDLC_CHANGELOG_FILES it also holds for Nexus's own rebase, before Build.
+rs_changelog_attributes() { # rs_changelog_attributes [pattern...]
+  local file c
+  file="$(git rev-parse --git-path info/attributes)"; mkdir -p "$(dirname "$file")"
+  { [ ! -f "$file" ] || sed -e '/^# changelogs: begin$/,/^# changelogs: end$/d' -e '$a\' "$file"
+    echo "# changelogs: begin"
+    for c in "$@"; do printf '%s merge=union\n' "$c"; done
+    echo "# changelogs: end"; } > "$file.new" && mv "$file.new" "$file"
+}
+# Prints <path> with what trunk and the card each added since <base>, trunk's first. Returns 1 when one side changed or
+# removed a line where the other side added, a conflict somebody has to read, and when the file is not text.
+rs_changelog_merge() { # rs_changelog_merge <base> <path>
+  local d=.transit/changelog
+  git cat-file -e "origin/$STACK_TRUNK:$2" 2>/dev/null && git cat-file -e "HEAD:$2" 2>/dev/null || return 1
+  git cat-file blob "$1:$2" 2>/dev/null | sed -e '$a\' > "$d/base"
+  git cat-file blob "origin/$STACK_TRUNK:$2" | sed -e '$a\' > "$d/trunk"
+  git cat-file blob "HEAD:$2" | sed -e '$a\' > "$d/card"
+  git merge-file -p --diff3 --marker-size=40 "$d/trunk" "$d/base" "$d/card" > "$d/merged" 2>/dev/null
+  [ $? -lt 128 ] || return 1   # below that it is the number of conflicts
+  rs_changelog_join < "$d/merged"
+}
+# Rebases the card onto trunk and keeps both sides' changelog entries. Returns 1, with the rebase stopped, on any other
+# conflict. Only a file whose two changes can be joined gets the union driver; the rest conflict as git has them.
+rs_rebase() { # rs_rebase [git rebase option...]
+  local base f n=0 joined=()
+  mkdir -p .transit/changelog; rm -f -- .transit/changelog/*.path
+  base="$(git merge-base HEAD "origin/$STACK_TRUNK")"
+  while IFS= read -r f; do
+    rs_is_changelog "$f" || continue
+    n=$((n + 1))
+    rs_changelog_merge "$base" "$f" > ".transit/changelog/$n" || continue
+    printf '%s\n' "$f" > ".transit/changelog/$n.path"; joined+=("\"/$f\"")
+  done < <(comm -12 <(git -c core.quotePath=false log --format= --no-renames --name-only "$base..HEAD" 2>/dev/null | sort -u) \
+                    <(git -c core.quotePath=false diff --no-renames --name-only "$base" "origin/$STACK_TRUNK" 2>/dev/null | sort -u))
+  rs_changelog_attributes "${joined[@]}"
+  git rebase -q "$@" "origin/$STACK_TRUNK" >/dev/null 2>&1 || return 1
+  rs_changelog_keep
+}
+# After the rebase. Git replays commit by commit, so an entry the card reworded in a later commit would stand there twice:
+# the file gets the text rs_rebase worked out from the whole change. Uncommitted work stays as it is, and uncommitted.
+rs_changelog_keep() {
+  local p f files=()
+  rs_changelog_attributes ${RSDLC_CHANGELOG_FILES:-}
+  [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$STACK_TRUNK")" ] || return 0
+  for p in .transit/changelog/*.path; do
+    [ -f "$p" ] || continue
+    f="$(cat "$p")"
+    [ ! -L "$f" ] && git diff --quiet HEAD -- "$f" && ! cmp -s "${p%.path}" "$f" || continue
+    cp -- "${p%.path}" "$f" && files+=("$f")
+  done
+  [ "${#files[@]}" -eq 0 ] || git commit -q --amend --no-edit --allow-empty --only -- "${files[@]}"
+}
+# Reads that merge and prints the file. Where both sides added lines, the lines they share at the top are printed once. The
+# rest of each side is cut into runs: the entries before its first heading, then a heading with all that is under it. The
+# deepest run goes first and trunk's before the card's, so every entry stays under the heading it was written under.
+# Returns 1 on a hunk whose base is not empty.
+rs_changelog_join() {
+  awk '
+    # depth: 2 for "## ", 99 for a line that is no heading, such as a # line in a code block
+    function add(a, i, s) {
+      if (s ~ /^[ \t]*(```|~~~)/) fence = !fence
+      a[i] = s ""   # a string: 1.1 and 1.10 are two lines
+      a[i, "depth"] = !fence && match(s, /^#+[ \t]/) ? RLENGTH - 1 : 99
+    }
+    # Prints a run without the blank lines at its end, and one blank line before it where it needs one to stand apart.
+    function part(a, from, to,   i, end) {
+      for (end = to; end >= from && a[end] == "";) end--
+      if (end >= from) {
+        if (last != "" && a[from] != "" && (a[from, "depth"] < 99 ? cut || seam : cut && a[from] !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]/)) print ""
+        for (i = from; i <= end; i++) print a[i]
+        last = a[end]; seam = 1; cut = 0
+      }
+      if (end < to) cut = 1
+    }
+    function run(a, from, to,   i) {
+      for (i = from + 1; i <= to && a[i, "depth"] >= a[from, "depth"];) i++
+      part(a, from, i - 1); return i
+    }
+    function hunk(   p, i, j, blank) {
+      for (p = 0; p < t && p < n && T[p + 1] == C[p + 1];) { last = T[++p]; print last }
+      blank = (t > p && T[t] == "") || (n > p && C[n] == "")
+      seam = cut = 0; i = j = p + 1
+      while (i <= t || j <= n) {
+        if (j > n || (i <= t && T[i, "depth"] >= C[j, "depth"])) i = run(T, i, t); else j = run(C, j, n)
+      }
+      if (blank && last != "") { print ""; last = "" }
+    }
+    function bar(c,   s) { s = c; while (length(s) < 40) s = s c; return s }
+    BEGIN { o = bar("<"); b = bar("|"); e = bar("="); c = bar(">"); last = "" }
+    { k = substr($0, 1, 40) }
+    side == 0 && k == o { side = 1; t = n = fence = 0; next }
+    side == 1 && k == b { side = 2; next }
+    side == 2 && k == e && length($0) < 42 { side = 3; fence = 0; next }
+    side == 2 { bad = 1; exit 1 }
+    side == 3 && k == c { hunk(); side = 0; next }
+    side == 1 { add(T, ++t, $0); next }
+    side == 3 { add(C, ++n, $0); next }
+    { print; last = $0 }
+    END { exit bad }
+  '
+}
+
 # Plan's commit subjects start `plan(` or `plan:`.
 # Finishes a conflicted rebase with the markers committed; returns 1 when Build cannot be asked to resolve it.
 rs_rebase_keep_markers() {

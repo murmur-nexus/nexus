@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.0
+
+- **Cards that add a changelog entry run Build at the same time.** Route takes changelog files out of a card's declared files, so they hold no card back. Before, Route added `CHANGELOG.md` to every card, and a project with a changelog had one card at a time from Build to the merge. Every other file two cards share still makes the second one wait.
+- **A rebase keeps both entries.** When trunk and the card both only added lines to a changelog, the file holds trunk's entries and then the card's, each under the heading it was written under. This holds in Route, in Guard, in Ship's check and in the rebase Nexus runs before Build. The second card to merge is rebased and proved again first, as for any file trunk changed under it.
+- **Other conflicts go where they went.** A conflict in another file, or in a changelog line that one side edited or removed, stops Route, Guard and Ship's check as before. Only the rebase before Build cannot tell the two apart in a changelog: it keeps both sides' lines, and Build is told to check its entry.
+- **New setting: `changelog_files`,** the files that count as changelogs, separated by spaces. The default is `CHANGELOG.md`. A name is that file in any folder, and a path such as `docs/NEWS.md` is that one file. `--set changelog_files=none` names no file: changelogs then lock and conflict as every other file does.
+- **Plan leaves the files of `changelog_files` off its list,** and Build checks that its card's entry stands once, in its final wording, under the right heading.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files: `scripts/board.conf`, `scripts/lib.sh`, `scripts/route.sh`, `scripts/guard.sh`, `scripts/ship.sh`, `capsules/instructions/planner.md`, `capsules/instructions/builder.md`, the version comment in `preset.yaml`, `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. A card already past Route keeps the files it declared, the changelog included, until `nexus transit touches <card> <paths without the changelog>` replaces them.
+
 ## 0.19.0
 
 - **A retry soon after a stall continues the conversation.** The planner, builder, reviewer, verifier and shipper manifests of both sets now set `lifecycle.conversation: threaded`, so `mur` keeps what a stopped run said and did, and `nexus transit retry <n>` goes on from there. Before, `mur` kept nothing and every retry ran the stage from the start. `nexus transit resume <n>` now works on these stages too.

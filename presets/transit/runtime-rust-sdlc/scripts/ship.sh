@@ -55,7 +55,7 @@ ship_check() (
   fi
   if [ -n "$behind" ] || [ "$(git rev-parse HEAD)" != "$remote_tip" ]; then
     before="$(git rev-parse HEAD)"
-    if [ -n "$behind" ] && ! git rebase -q origin/$STACK_TRUNK >/dev/null 2>&1; then
+    if [ -n "$behind" ] && ! rs_rebase; then
       git rebase --abort >/dev/null 2>&1
       rs_note "Ship: trunk moved and PR #$num no longer rebases cleanly. A person (or the operator) re-plans it on the new trunk: nexus transit restart $number Plan"
       echo "pull request #$num conflicts with $STACK_TRUNK" >&2; exit 2
