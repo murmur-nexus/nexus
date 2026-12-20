@@ -1,0 +1,84 @@
+title = "Verify rejects a keep criterion that passes on main and fails on the result"
+stage = "Intake"
+
+[fields]
+request = "Add --demo to the tally tool."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "0.15.0: C3 (keep) passes on main and fails on the result, next to C2, which fails on both. Verify rejects and the card goes back to Build. The second Verify passes it, with C2 still noted."
+
+[canary.expect]
+stage = "Observe"
+status = "idle"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed the contract: one new criterion, two keep criteria"
+commit = "plan(#{number}): demo with keep criteria"
+patch = "plan-verify-keep.diff"
+write = { ".transit/plan.md" = "plan-standard.md" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = "contracts/demo.md" } ]
+
+[[canary.steer]]
+at = "Route"
+outcome = "success"
+summary = "steered Route success"
+write = { ".transit/seal.txt" = "seal.txt" }
+deliverables = [ { kind = "seal", uri = ".transit/seal.txt" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "steered Build success"
+write = { ".transit/build.md" = "build.md", ".transit/plan.md" = "plan-standard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Review.standard"
+outcome = "success"
+summary = "steered Review.standard success"
+write = { ".transit/verdict.md" = "verdict-guard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Guard"
+outcome = "success"
+summary = "steered Guard success"
+write = { ".transit/guard.txt" = "guard.txt" }
+deliverables = [ { kind = "guard", uri = ".transit/guard.txt" } ]
+
+[[canary.steer]]
+at = "Verify"
+outcome = "rejected"
+summary = "steered Verify rejected: --help no longer prints to stdout"
+write = { ".transit/verification.md" = "verification-keep-regressed.md" }
+deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
+
+[[canary.steer]]
+at = "Verify"
+outcome = "success"
+summary = "steered Verify success; C2 fails the same way on main and is noted"
+write = { ".transit/verification.md" = "verification-keep-noted.md" }
+deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
+
+[[canary.steer]]
+at = "Ship.script"
+outcome = "success"
+summary = "steered Ship.script success"
+write = { ".transit/change.txt" = "change.txt" }
+deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
+
+[[canary.person]]
+at = "Ship"
+event = "owner-merged-the-change"

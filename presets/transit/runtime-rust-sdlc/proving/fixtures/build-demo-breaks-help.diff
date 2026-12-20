@@ -1,0 +1,28 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -31,7 +31,11 @@ fn main() -> ExitCode {
+                 return ExitCode::SUCCESS;
+             }
+             "--help" => {
+-                println!("{}", usage());
++                eprintln!("{}", usage());
++                return ExitCode::SUCCESS;
++            }
++            "--demo" => {
++                println!("demo");
+                 return ExitCode::SUCCESS;
+             }
+             "--json" => json = true,
+diff --git a/docs/build-demo.md b/docs/build-demo.md
+new file mode 100644
+index 0000000..24e2f96
+--- /dev/null
++++ b/docs/build-demo.md
+@@ -0,0 +1,7 @@
++# Build record
++
++## Summary
++Added the --demo flag.
++
++## Commands
++cargo test
