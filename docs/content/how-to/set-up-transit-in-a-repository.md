@@ -150,7 +150,7 @@ parameters
   …
 files
   …
-  not placed proving/ (139 files): placed only when proving is true
+  not placed proving/ (147 files): placed only when proving is true
 git
   excluded  /.nexus/transit/.preset-install.local.json
   excluded  /.nexus/transit/capsules/set1-process/builder/murmur.yaml
@@ -283,7 +283,7 @@ git -C ~/.nexus/transit/boards/app status --porcelain --untracked-files=all
 nexus transit preset verify --project ~/.nexus/transit/boards/app
 ```
 
-`git status` prints nothing, and verify ends with `matches: 52 files as installed` and exits 0. Do
+`git status` prints nothing, and verify ends with `matches: 53 files as installed` and exits 0. Do
 not edit or commit in this folder: change the process in your own clone, as in Step 1.
 
 Provision installs the runtime-rust-sdlc version that the host's nexus ships. Run the same nexus

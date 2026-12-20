@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0
+
+- **Plan is told what Verify can run.** `planner.md` has a new section, "What Verify can run": the built programs of trunk and of the result, both source trees without git history, `cargo` offline with the vendored dependencies, the list of programs, and the `extra_programs` this board names, which Plan itself does not get. It names what is missing: `git`, `diff`, `node`, `npm`, `gh`, `curl`, `mur`, a registry and a network. Plan runs every `keep` criterion on trunk, in a plain copy, before it writes it. Verify itself gets no new program, grant or file.
+- **A `keep` criterion that fails the same way on trunk and on the result no longer blocks the card.** Verify gives it the outcome `NOTE` and says why in a `**Noted:**` line under the criteria table, and both open the pull request. One that passes on trunk and fails on the result is still rejected, a `new` criterion must still differ between the two, and at least one criterion must be PASS.
+- **A criterion nobody can observe goes back to Plan,** not to a person. Verify reports `blocked` only when a person must provide something, such as a missing host record.
+- **With `full_suite=ci`, Plan writes no criterion that runs the whole test suite.** CI owns the suite, and the card waits for CI before it merges.
+- **Four proving cards are new:** `verify-keep-noted` and `verify-keep-regressed` (steered), `control-verify-keep-noted` and `planted-verify-keep-regressed` (a real Verify capsule, with `--live`).
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files. Only `capsules/instructions/planner.md`, `capsules/instructions/verifier.md`, `preset.yaml` (the Plan and Verify `stage_intent` and the version comment), README.md, DESIGN.md, this file and VERSION change on the board.
+
 ## 0.15.0
 
 - **A project can name the extra programs its tests run.** `--set extra_programs=python3,cmake` allows them in the Build, Review and Verify capsules of both manifest sets; `--set extra_programs=` clears the list. A name holds only letters, digits, `_` and `-`. README.md, "Extra programs", says which programs cannot be allowed this way, such as `npm`.

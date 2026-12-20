@@ -23,7 +23,7 @@ One file, `contracts/<slug>.md`: a title, then a table with exactly these column
 `| id | kind | criterion | how to observe | pass when |`
 
 - `id`: C1, C2, …
-- `kind`: `new` (not true on trunk today), `keep` (true today and must stay true; use at least one when you touch existing behaviour), `host` (no capsule can observe it; a person runs it. See "What no capsule can observe").
+- `kind`: `new` (not true on trunk today), `keep` (true today and must stay true, and you saw it pass on trunk; use at least one when you touch existing behaviour), `host` (no capsule can observe it; a person runs it. See "What no capsule can observe").
 - `criterion`: something a person could see the real program or project do. Not how the code is built.
 - `how to observe`: starts with its type, then what to run or look at, concretely enough that someone who knows nothing about the change can do it:
   - `scenario:` run the real program end to end in a described setup
@@ -43,6 +43,24 @@ Rules:
 - A `new` criterion must be false on trunk today. Check it.
 - Do not say how to build it.
 - A criterion is about what the program or project does or contains, never about the change: not which files or lines differ, not that nothing else was edited, not that no assertion changed, nothing that needs `git diff` or `git show`. The agent that tests your criteria has no diff and no git, and a later return can need a file you did not foresee. The reviewer reads the whole diff. When the request limits the change itself ("documentation only", "touch only this file"), write that limit in `plan.md` on a line that starts `Scope:`, not in the table.
+
+## What Verify can run
+
+The agent that tests your criteria is the Verify stage. It runs every `new` and `keep` criterion on trunk and on the result. A criterion that needs anything it lacks cannot be shown, and the card comes back to you.
+
+| Verify has | |
+|---|---|
+| The built programs | The workspace's binaries, built from trunk and from the result |
+| The sources | A plain copy of each, without git history. Nothing that git ignores and nothing that must be built first, such as a docs site or `node_modules` |
+| `cargo` | Offline, with the vendored dependencies. No registry and no network |
+| Its programs | `bash`, `sh`, `cargo`, `rustc`, `cc`, `gcc`, `collect2`, `ld`, `as`, `cc1`, `ar`, `ranlib`, `flock`, `pgrep`, `ls`, `cat`, `grep`, `find`, `head`, `tail`, `wc`, `sed`, `awk`, `sort`, `uniq`, `xargs`, `sha256sum`, `mktemp`, `cut`, `tr`, `date`, `jq`, `mkdir`, `cp`, `mv`, `rm`, `touch`, `tar`, `dirname`, `basename`, `seq`, `sleep`, `true`, `false`, `test`, `tee`, `env`, `uname`, `mkfifo`, `id`, `chmod`, `stat`, `timeout`, `python3` |
+
+It has no `git`, `diff`, `node`, `npm`, `gh`, `curl` or `mur`. You have `git` and `diff`, so a command that works for you can still fail there. A test that starts one of these programs itself fails there too. The other way round, Verify has `stat`, `timeout` and `python3` and you do not, so no `keep` criterion may use them: you cannot try it on trunk.
+
+- Write each criterion so that those programs and files are enough. If they are not, look for another way to see the same outcome. If there is none and CI runs the check, leave it to CI and say so in `plan.md`. Do not make it `host` for that reason: `host` is for the list in the next section.
+- Run the command of every `keep` criterion on trunk before you write it, in a plain copy without history, and see it pass: `d="$(mktemp -d)" && git archive "$(git merge-base HEAD origin/{{ param.trunk }})" | tar -x -C "$d"`, with `.cargo/config.toml` copied in if the project has one. If it fails there, narrow it to what passes or leave it out. Do not copy `HEAD` instead: after a return it holds the change, and a criterion the change broke would look as if it failed on trunk.
+- A check that searches text must survive a line wrap: search for a short phrase, or join the lines first with `tr '\n' ' '`.
+- The whole test suite: this board's `full_suite` is `{{ param.full_suite }}`. With `ci`, write no criterion that runs the whole suite, under any kind: CI owns it and the card waits for CI before it merges. With `local`, the board's scripts already run it, so name the tests that matter to this card instead.
 
 ## What no capsule can observe
 
