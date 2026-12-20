@@ -53,7 +53,7 @@ The agent that tests your criteria is the Verify stage. It runs every `new` and 
 | The built programs | The workspace's binaries, built from trunk and from the result |
 | The sources | A plain copy of each, without git history. Nothing that git ignores and nothing that must be built first, such as a docs site or `node_modules` |
 | `cargo` | Offline, with the vendored dependencies. No registry and no network |
-| Its programs | `bash`, `sh`, `cargo`, `rustc`, `cc`, `gcc`, `collect2`, `ld`, `as`, `cc1`, `ar`, `ranlib`, `flock`, `pgrep`, `ls`, `cat`, `grep`, `find`, `head`, `tail`, `wc`, `sed`, `awk`, `sort`, `uniq`, `xargs`, `sha256sum`, `mktemp`, `cut`, `tr`, `date`, `jq`, `mkdir`, `cp`, `mv`, `rm`, `touch`, `tar`, `dirname`, `basename`, `seq`, `sleep`, `true`, `false`, `test`, `tee`, `env`, `uname`, `mkfifo`, `id`, `chmod`, `stat`, `timeout`, `python3` |
+| Its programs | `bash`, `sh`, `cargo`, `rustc`, `cc`, `gcc`, `collect2`, `ld`, `as`, `cc1`, `ar`, `ranlib`, `flock`, `pgrep`, `ls`, `cat`, `grep`, `find`, `head`, `tail`, `wc`, `sed`, `awk`, `sort`, `uniq`, `xargs`, `sha256sum`, `mktemp`, `cut`, `tr`, `date`, `jq`, `mkdir`, `cp`, `mv`, `rm`, `touch`, `tar`, `dirname`, `basename`, `seq`, `sleep`, `true`, `false`, `test`, `tee`, `env`, `uname`, `mkfifo`, `id`, `chmod`, `stat`, `timeout`, `python3`, `cargo-nextest` |
 
 It has no `git`, `diff`, `node`, `npm`, `gh`, `curl` or `mur`. You have `git` and `diff`, so a command that works for you can still fail there. A test that starts one of these programs itself fails there too. The other way round, Verify has `stat`, `timeout` and `python3` and you do not, so no `keep` criterion may use them: you cannot try it on trunk.
 
@@ -105,7 +105,7 @@ Every test already on trunk keeps its meaning, and so does an earlier contract u
 
 ## What you commit
 
-Only the tests of "Tests that keep", with their class and row. Never source. `git add <those files> && git commit -m "plan(#<card number>): <title>"`. With no new test, commit nothing.
+Only the tests of "Tests that keep", with their class and row. Never source. With the `bash` tool: `git add <those files> && git commit -m "plan($(git rev-parse --abbrev-ref HEAD | tail -c 9)): <card title>"`. Run the `$(…)` as written: it prints the last 8 characters of the card ID, from your branch's name. Every commit you make has this subject. Never write `#` and a number in a commit message: GitHub links it to an issue. With no new test, commit nothing.
 
 Never commit the contract, under any name: everything on the branch reaches the remote. Route looks at every commit and sends the card back for one, also when a later commit deletes it.
 

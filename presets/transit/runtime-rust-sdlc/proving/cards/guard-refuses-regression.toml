@@ -32,7 +32,7 @@ event = "contract-sealed-or-split-done"
 at = "Build"
 outcome = "success"
 summary = "committed a change that breaks --json in the situation"
-commit = "feat(#{number}): tidy json"
+commit = "feat({card_id}): tidy json"
 patch = "build-demo-regresses-in-situation.diff"
 write = { ".transit/gate.md" = "gate-pass.md" }
 deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
