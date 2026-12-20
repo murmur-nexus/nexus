@@ -168,8 +168,8 @@ test("S9: a start command that fails, names another board, or runs too long star
   assert.ok(gone, "the start command's process group was killed");
 });
 
-test("a start command gets 5 minutes unless the caller says otherwise", () => {
-  assert.equal(resolveTargetIo({}).startCommandTimeoutMs, 300_000);
+test("a start command gets 1 hour unless the caller says otherwise", () => {
+  assert.equal(resolveTargetIo({}).startCommandTimeoutMs, 3_600_000);
 });
 
 test("S10: no value the start command set is printed or stored, only its name", async () => {

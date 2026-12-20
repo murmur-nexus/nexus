@@ -70,6 +70,7 @@ export {
   cannotMake,
   checkValue,
   defaultFromValue,
+  displayText,
   expandPath,
   githubRepoOf,
   packageValues,

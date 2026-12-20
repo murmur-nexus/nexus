@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.0
+
+- **A project can name the extra programs its tests run.** `--set extra_programs=python3,cmake` allows them in the Build, Review and Verify capsules of both manifest sets; `--set extra_programs=` clears the list. A name holds only letters, digits, `_` and `-`. README.md, "Extra programs", says which programs cannot be allowed this way, such as `npm`.
+- **`cargo-nextest` is allowed in Plan, Build, Review and Verify,** without being named.
+- **`board.sh start` and `board.sh preflight` check two more things before any card runs.** Each program is started inside the Build, Review and Verify capsules with `mur doctor --programs`, and the trunk's tests are compiled once, offline, from the vendored dependencies, in a clone under `~/.cache/rsdlc`. They are vendored in `~/.cache/rsdlc/vendor-preflight`, apart from `vendor_dir`, which the running cards compile from. When a program cannot run or the tests do not compile, nothing is started and the last line names every reason. A program whose probe, such as `openssl --version`, fails on this machine too is a `note`, not a reason to stop. The compile may take as long as `route_timeout_secs`.
+- **`board.sh preflight` needs an active Rust toolchain,** as `board.sh start` does: it now runs with the same settings.
+- **`cargo-nextest` missing on this machine is a `MISSING` line for a project with test classes.** For any other project it is no longer mentioned.
+- **The project needs no `tests/common/` folder.** No stage uses it, so README.md and the install no longer ask for it.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` on every machine, because the planner, builder, reviewer and verifier manifests are files of each machine, and commit the changed files. Nexus 0.3.0 and older refuse the package, because they do not know the parameter type `list`. The first start compiles the tests and can take as long as a full build.
+
 ## 0.14.1
 
 - **`board.sh start` and `board.sh preflight` end with everything that is missing, in one line.** When something is missing, the last line is now `preflight: nothing was started. Missing: <first>; <second>`, on stderr. It replaces `preflight: something is missing (listed above); nothing was started` on stdout. The `ok`, `note` and `MISSING` lines before it, `preflight: all present` and the exit codes are the same.

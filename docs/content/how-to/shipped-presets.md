@@ -27,7 +27,7 @@ The presets pin different drivers, and each driver needs its own `mur`:
 | Preset | Driver its capsules pin | `mur` it needs |
 |---|---|---|
 | `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.9.0 or later; an older `mur` refuses it with `E-WIT-LEVEL-001`. A `mur` whose `mur version --json` lists `murmur:driver` 0.7.0 refuses it too |
-| `runtime-rust-sdlc` | `murmur/driver-claude-code` 0.15.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.16.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing. It needs nexus 0.3.0 or later too |
+| `runtime-rust-sdlc` | `murmur/driver-claude-code` 0.15.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.16.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing. It needs a nexus newer than 0.3.0 too |
 
 Research's capsules run Claude Code on your login. Install, once per machine,
 the exact versions its capsule manifests pin:
@@ -60,7 +60,8 @@ nexus transit preset install <presets>/research --project <project>
 runtime-rust-sdlc declares parameters: which manifest set runs the capsules (`transport`), which
 sets are installed (`install_set1_process` and `install_set2_http`, both by default), each
 capsule's CPU and memory, the rustup, cargo, vendor and verify folders, the GitHub repository,
-whether the board merges, the trunk branch, coverage, and where the whole suite runs. At a
+whether the board merges, the trunk branch, coverage, where the whole suite runs, and the extra
+programs the project's tests run (`extra_programs`). At a
 terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
 every default. The repository defaults to the project's github.com `origin`, and the trunk to its
 head branch:
@@ -87,7 +88,27 @@ exist and hold `toolchains/`.
 `transport` must name an installed set; leaving out the set it names is refused before anything is
 written.
 
-Its `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the board's GitHub
+### Extra programs
+
+When the project's tests run other programs, such as Python scripts, name them. The Build, Review and
+Verify capsules may then run them. `cargo-nextest` needs no entry:
+
+```bash
+nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set extra_programs=python3,cmake
+```
+
+When a program is a script, name its interpreter too, such as `python3` for a Python script.
+
+`--set extra_programs=` empties the list. These cannot be extra programs:
+
+| Program | Why |
+|---|---|
+| `npm`, `node` | They need more than their name allowed; the preset's `README.md` says what, under "Extra programs" |
+| `g++`, `python3.12` | A name holds only letters, digits, `_` and `-` |
+
+### The token and the checks
+
+The install's `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the board's GitHub
 token, is set. Its `left to do` list names the command that starts its daemon and, when the token is
 not set, the `mur config set` command that stores it, with the permissions the token needs. Install
 it again with `--set <name>=<value>` to change one value; the others are kept, and so is any file you
@@ -95,14 +116,24 @@ edited.
 
 Everything the board does on GitHub uses that one token, so the host needs no `gh` login. A private
 repository also needs a git credential on the host that can read it, because Transit fetches the
-trunk for each card with the host's git. Check the token and the fetch before you start the board:
+trunk for each card with the host's git. Check the board before you start it:
 
 ```bash
 bash .nexus/transit/scripts/board.sh preflight
 ```
 
-It prints a `MISSING` line for each thing the board lacks, such as a program or a permission of the
-token, and a last line that names them all:
+It checks:
+
+- the programs on this machine, the token's permissions and the fetch
+- that `cargo`, `cargo-nextest` for a project with test classes, and each program in
+  `extra_programs` start inside the Build, Review and Verify capsules
+- that the trunk's tests compile offline, from the vendored dependencies. The first compile can take
+  as long as a full build; later ones compile only what changed
+
+Most programs are checked with `<program> --version`. When that fails on this machine too, as it does
+for `openssl`, the program cannot be checked: the check prints a `note` and goes on.
+
+It prints a `MISSING` line for each thing the board lacks, and a last line that names them all:
 
 ```
 preflight: nothing was started. Missing: <first>; <second>

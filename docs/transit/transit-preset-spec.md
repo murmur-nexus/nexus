@@ -2669,7 +2669,7 @@ Only `nexus transit target provision` reads it, each time it starts the board's 
 
 The names of the variables the command set or changed, the shell's own `_`, `PWD`, `OLDPWD` and
 `SHLVL` left out, are reported as `daemon.env` and kept in `target.json` as `daemonEnv`. No value is
-printed or stored. A command that exits, is killed, runs past 5 minutes, finishes without reaching the
+printed or stored. A command that exits, is killed, runs past 1 hour, finishes without reaching the
 daemon, or names another board starts no daemon and becomes a `daemon` hand-over item with code
 `start-command`. `tick`, `run` and `daemon` never read the field.
 

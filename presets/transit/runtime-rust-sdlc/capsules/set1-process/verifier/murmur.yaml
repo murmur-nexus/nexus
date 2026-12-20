@@ -32,7 +32,7 @@ capabilities:
   env:
     allow: [HOME, PATH, CLAUDE_CODE_OAUTH_TOKEN, RUSTUP_TOOLCHAIN, RUSTUP_HOME]
   shell:
-    allow: [bash, sh, cargo, rustc, cc, gcc, collect2, ld, ld.bfd, ld.lld, as, cc1, ar, ranlib, flock, pgrep, ls, cat, grep, find, head, tail, wc, sed, awk, sort, uniq, xargs, sha256sum, mktemp, cut, tr, date, jq, mkdir, cp, mv, rm, touch, tar, dirname, basename, seq, sleep, true, false, test, tee, env, uname, mkfifo, id, chmod, stat, timeout, python3]
+    allow: [bash, sh, cargo, rustc, cc, gcc, collect2, ld, ld.bfd, ld.lld, as, cc1, ar, ranlib, flock, pgrep, ls, cat, grep, find, head, tail, wc, sed, awk, sort, uniq, xargs, sha256sum, mktemp, cut, tr, date, jq, mkdir, cp, mv, rm, touch, tar, dirname, basename, seq, sleep, true, false, test, tee, env, uname, mkfifo, id, chmod, stat, timeout, python3, cargo-nextest, "{{ param.extra_programs }}"]
     baseline_env: [PATH, RUSTUP_TOOLCHAIN, RUSTUP_HOME]
     interpreter_runtime:
       - binary: bash

@@ -10,7 +10,10 @@ import path from "node:path";
 
 import type { DefaultFrom, PackageParameter } from "./manifest.js";
 
-/** A value after install: the expanded absolute path for a path, a boolean for a boolean, a safe integer for an integer, else the text. */
+/**
+ * A value after install: the expanded absolute path for a path, a boolean for a boolean, a
+ * safe integer for an integer, a list's items joined by one space ("" for none), else the text.
+ */
 export type ParameterValue = string | boolean | number;
 
 export type ValueSource =
@@ -160,7 +163,8 @@ export function parseWholeNumber(raw: string): number | null {
  * boolean. A path is expanded against `home` and its `exists:`/`contains:` checked;
  * with `create: true` an absent directory passes when it can be made (`cannotMake`), and
  * comes back in `create`. With `onDisk: false` a path is only expanded: the disk is never
- * looked at, and `create` is null.
+ * looked at, and `create` is null. A list's items are separated by spaces or commas, the
+ * first of repeated ones is kept, and an empty list is right.
  */
 export function checkValue(param: PackageParameter, raw: ParameterValue, opts: { home: string; answering?: boolean; onDisk?: boolean }): CheckResult {
   switch (param.type) {
@@ -191,6 +195,13 @@ export function checkValue(param: PackageParameter, raw: ParameterValue, opts: {
       if (param.pattern !== null && !new RegExp(`^(?:${param.pattern})$`).test(v)) return { ok: false, why: `does not match the pattern ${param.pattern}` };
       return { ok: true, value: v, create: null };
     }
+    case "list": {
+      const items = [...new Set(String(raw).split(/[\s,]+/).filter((i) => i !== ""))];
+      const whole = param.pattern === null ? null : new RegExp(`^(?:${param.pattern})$`);
+      const wrong = whole === null ? undefined : items.find((i) => !whole.test(i));
+      if (wrong !== undefined) return { ok: false, why: `holds ${JSON.stringify(wrong)}, which does not match the pattern ${param.pattern}` };
+      return { ok: true, value: items.join(" "), create: null };
+    }
     case "path": {
       const v = String(raw);
       if (v === "") return { ok: false, why: "is empty" };
@@ -218,6 +229,11 @@ export function checkValue(param: PackageParameter, raw: ParameterValue, opts: {
 /** The text a value is shown and spliced as. */
 export function valueText(v: ParameterValue): string {
   return typeof v === "boolean" ? (v ? "true" : "false") : typeof v === "number" ? String(v) : v;
+}
+
+/** The text a value is listed as for a person: `none` for an empty list, else `valueText`. */
+export function displayText(v: ParameterValue): string {
+  return v === "" ? "none" : valueText(v);
 }
 
 function shown(v: ParameterValue): string {
@@ -358,8 +374,9 @@ function wholeNumberHint(p: PackageParameter): string {
 }
 
 function promptFor(p: PackageParameter, fallback: ParameterValue | null): string {
-  const choices = p.type === "boolean" ? " (yes/no)" : p.type === "select" ? ` (${p.options!.join("/")})` : p.type === "integer" ? wholeNumberHint(p) : "";
-  const def = fallback === null ? "" : ` [${p.type === "boolean" ? (fallback === true ? "yes" : "no") : valueText(fallback)}]`;
+  const choices =
+    p.type === "boolean" ? " (yes/no)" : p.type === "select" ? ` (${p.options!.join("/")})` : p.type === "integer" ? wholeNumberHint(p) : p.type === "list" ? " (separated by spaces)" : "";
+  const def = fallback === null ? "" : ` [${p.type === "boolean" ? (fallback === true ? "yes" : "no") : p.type === "list" ? displayText(fallback) : valueText(fallback)}]`;
   return `${p.question}${choices}${def} `;
 }
 

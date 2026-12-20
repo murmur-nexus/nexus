@@ -1,5 +1,5 @@
 // The boards, repositories and stand-ins of the runtime-rust-sdlc tests that run its scripts with no `gh` and no git login for
-// GitHub (transitPresets.rustSdlc.github, .githubChecks and .githubPreflight). The package is installed once for each value of
+// GitHub (transitPresets.rustSdlc.github, .githubChecks, .githubPreflight and .programs). The package is installed once for each value of
 // allow_merge; every test works on its own copy of that board, with a `mur` that answers for GitHub (murToolGithub.ts), a `gh`
 // that records calls and fails, and an origin git may not reach. Importing this file registers the hooks that install and remove.
 import { before, after } from "node:test";
@@ -60,13 +60,13 @@ export function commit(cwd: string, file: string, text: string, message = `chang
 /** Installed boards by allow_merge, as `nexus transit preset install` writes them. */
 export const boards: Record<"true" | "false", string> = { true: path.join(TMP, "auto"), false: path.join(TMP, "owner") };
 
-before(async () => {
+async function installBoards(projects: [project: string, sets: Record<string, string>][]): Promise<void> {
   const rustup = path.join(TMP, "rustup");
   const cargo = path.join(TMP, "cargo");
   fs.mkdirSync(path.join(rustup, "toolchains"), { recursive: true });
-  fs.mkdirSync(cargo);
+  fs.mkdirSync(cargo, { recursive: true });
   const stub = installMurStub({ murVersion: "99.0.0" });   // answers the install's readiness check; every test's own mur is murToolGithub's
-  for (const [allow, project] of Object.entries(boards)) {
+  for (const [project, more] of projects) {
     fs.mkdirSync(project);
     execFileSync("git", ["init", "-q", "-b", "main", project]);
     const stdout = new PassThrough();
@@ -74,7 +74,7 @@ before(async () => {
     let said = "";
     stdout.on("data", (c) => (said += c));
     stderr.on("data", (c) => (said += c));
-    const sets = { github_repo: "example/tally", allow_merge: allow, trunk: "main", full_suite: "ci", rustup_home: rustup, cargo_home: cargo, vendor_dir: path.join(TMP, "cache", "vendor"), verify_dir: path.join(TMP, "cache", "verify") };
+    const sets = { github_repo: "example/tally", allow_merge: "true", trunk: "main", full_suite: "ci", rustup_home: rustup, cargo_home: cargo, vendor_dir: path.join(TMP, "cache", "vendor"), verify_dir: path.join(TMP, "cache", "verify"), ...more };
     const code = await runTransitCli(["preset", "install", PACKAGE, "--project", project, "--yes", "--no-install", ...Object.entries(sets).flatMap(([k, v]) => ["--set", `${k}=${v}`])], {
       cwd: TMP,
       stdout,
@@ -86,7 +86,18 @@ before(async () => {
     assert.equal(code, 0, said);
   }
   stub.restore();
-});
+}
+/** The installs of this file, one after another: hooks run side by side, and each install's stand-in `mur` changes PATH. */
+let installs: Promise<void> = Promise.resolve();
+const queueInstalls = (projects: [string, Record<string, string>][]): Promise<void> => (installs = installs.then(() => installBoards(projects)));
+before(() => queueInstalls(Object.entries(boards).map(([allow, project]) => [project, { allow_merge: allow }])));
+
+const programBoards = new Map<string, string>();
+/** Before the tests run, installs one more board with each of these `extra_programs`, for `world(name, { extraPrograms })`. */
+export function installWithExtraPrograms(...values: string[]): void {
+  for (const v of values) programBoards.set(v, path.join(TMP, `programs-${programBoards.size}`));
+  before(() => queueInstalls(values.map((v) => [programBoards.get(v)!, { extra_programs: v }])));
+}
 
 export interface Ran {
   code: number | null;
@@ -146,13 +157,15 @@ function repositories(): string {
 }
 
 /** A GitHub holding main, a project on it with the board installed, and the card's clone one commit ahead. */
-export function world(name: string, opts: { merge?: "auto" | "owner"; suite?: "ci" | "local" } = {}): World {
+export function world(name: string, opts: { merge?: "auto" | "owner"; suite?: "ci" | "local"; extraPrograms?: string } = {}): World {
   const dir = path.join(TMP, name);
   fs.cpSync(repositories(), dir, { recursive: true });
   const github = installMurToolGithub(dir, path.join(dir, "seed"));
   const project = path.join(dir, "proj");
   const board = path.join(project, ".nexus", "transit");
-  fs.cpSync(path.join(boards[opts.merge === "owner" ? "false" : "true"], ".nexus", "transit"), board, { recursive: true });
+  const installed = opts.extraPrograms === undefined ? boards[opts.merge === "owner" ? "false" : "true"] : programBoards.get(opts.extraPrograms);
+  assert.ok(installed, `no board was installed with extra_programs=${opts.extraPrograms}`);
+  fs.cpSync(path.join(installed, ".nexus", "transit"), board, { recursive: true });
   if (opts.suite === "local") {
     const conf = path.join(board, "scripts", "board.conf");
     fs.writeFileSync(conf, fs.readFileSync(conf, "utf8").replace('RSDLC_FULL_SUITE="ci"', 'RSDLC_FULL_SUITE="local"'));

@@ -2022,9 +2022,9 @@ naming the field and its line, and nothing is written.
 | `name` | all | Required: starts with a lowercase letter, then lowercase letters, digits and `_` |
 | `type` | all | Required (see the next table) |
 | `question` | all | Required: what is asked at a terminal |
-| `default` | all | `true`/`false` for a boolean, one of `options` for a select, a whole number, unquoted, inside `min`…`max` for an integer, text otherwise (quote a number) |
+| `default` | all | `true`/`false` for a boolean, one of `options` for a select, a whole number, unquoted, inside `min`…`max` for an integer, a YAML list of text items without spaces or commas for a list (`[]` for none), text otherwise (quote a number) |
 | `default_from` | all | Tried before `default`: `env:<NAME>`, `git:origin-github-repo` (`owner/name` of a github.com `origin`), `git:origin-head-branch` (the branch `origin/HEAD` names) or `git:user-email` |
-| `pattern` | text | A regular expression the whole value must match |
+| `pattern` | text, list | A regular expression the whole value must match; in a list, each whole item |
 | `options` | select | Required: the values allowed |
 | `exists` | path | `directory` or `file`: the path must exist as one |
 | `contains` | path with `exists: directory` | Names that must exist inside the directory |
@@ -2039,6 +2039,7 @@ naming the field and its line, and nothing is written.
 | `boolean` | `true` or `false`; at a terminal also `yes`, `no`, `y`, `n` | `true` or `false` |
 | `select` | One of `options` | As given |
 | `integer` | A whole number such as `600` or `-3`, inside `min`…`max`; not `+600`, `0600`, `6.5` or `6e2` | The number; a YAML value that is only its placeholder becomes a YAML integer |
+| `list` | Items separated by spaces or commas, or nothing for an empty list. Of repeated items the first is kept | The items, in a YAML list written as `[ … ]` (see [Placeholders](#placeholders)); anywhere else, text with one space between the items |
 
 [Where each value comes from](cli.md#where-each-value-comes-from) lists the order `--set`, the
 recorded value, an answer, `default_from` and `default` are tried in.
@@ -2077,6 +2078,7 @@ package, naming the file and line.
 | Where the placeholder stands | What happens |
 |---|---|
 | A value in a `.yaml` or `.yml` file, plain or quoted | The value is rewritten as a correctly quoted YAML scalar, so any character is safe and the rest of the file is unchanged. A value that is exactly one boolean or integer placeholder becomes a YAML boolean or a plain YAML integer, so a manifest field that takes a number, such as `cgroup_cpu_percent`, gets one. Text around the placeholder, as in `"{{ '{{ param.cpu_percent }}' }}%"`, keeps the value a string |
+| An item of a YAML list written as `[ … ]`, when the item is exactly one `list` placeholder | The parameter's items take its place. An item the list already holds is left out, and an empty parameter leaves nothing behind. One such placeholder is allowed in each list; a second one, or one in a list written with dashes, refuses the package, naming the file and the line |
 | A YAML comment or block scalar, or any other text file (scripts, Markdown, `.conf`) | The value is inserted as text. A value holding a quote (`'` or `"`), a backslash, `$`, a backtick or a line break is refused there, naming the parameter, the file and the line. It is never escaped |
 | A YAML mapping key, anchor or tag | Refuses the package |
 
@@ -2090,6 +2092,7 @@ starts with `{`, which YAML reads as a mapping, so quote it:
 dirs: ["{{ '{{ param.rustup_home }}' }}"]
 allow_merge: "{{ '{{ param.allow_merge }}' }}"   # installed as allow_merge: true
 cgroup_cpu_percent: "{{ '{{ param.cpu_percent }}' }}"   # installed as cgroup_cpu_percent: 600
+allow: [bash, "{{ '{{ param.programs }}' }}"]   # installed as allow: [bash, python3, cmake]
 ```
 
 ### Files placed only for some values
@@ -2123,6 +2126,7 @@ A `when` value must suit its parameter:
 | `integer` | A whole number, unquoted, inside its `min`…`max` |
 | `text` | Non-empty text matching its `pattern`, when it has one |
 | `path` | Refused: a path differs from machine to machine |
+| `list` | Refused |
 
 The package is refused, and nothing is written, when an entry names a parameter the package does
 not declare, gives a value its type refuses, covers no file of the package, covers the preset file,

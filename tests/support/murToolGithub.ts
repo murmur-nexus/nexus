@@ -1,5 +1,6 @@
 // A `mur` for PATH that runs the board's GitHub capsule without GitHub: `mur install --frozen`, and `mur run --workdir <dir>
-// --task <file>` for a list of murmur/tool-github calls. It answers as capsule-tool-calls 0.1.0 and tool-github 0.18.0 do:
+// --task <file>` for a list of murmur/tool-github calls. It also knows `mur doctor --json --programs <names>`: a program in the
+// shell.allow of the murmur.yaml it runs beside runs, every other is refused, unless GithubState.doctor says so. It answers as capsule-tool-calls 0.1.0 and tool-github 0.18.0 do:
 // the grants come from the murmur.yaml of the folder it runs in, GitHub's state is one JSON file, GitHub's commits are a
 // bare repository, and `push` and `fetch` move real commits between that and `repo_path`.
 import { execFileSync, spawn } from "node:child_process";
@@ -68,6 +69,15 @@ export interface GithubState {
   delay: number;
   /** `mur install --frozen` fails with this on stderr. */
   installFails: string | null;
+  /** Where `mur doctor --programs` departs from what the manifest's shell.allow says. */
+  doctor: {
+    /** Programs refused though shell.allow lists them. */
+    refuses: Record<string, { cause: string; reason: string; detail?: string }>;
+    /** The manifest is refused with this message, and no program is started. */
+    manifestRefused: string | null;
+    /** It prints this instead of its JSON document; "" for nothing. */
+    prints: string | null;
+  };
 }
 
 export interface Call {
@@ -117,6 +127,22 @@ function git(cwd, args, opts) {
 const tip = (b) => git(remote, ["rev-parse", "-q", "--verify", "refs/heads/" + b + "^{commit}"], { try: true });
 const die = (text) => { throw new Exit(1, warned + text + "\n"); };
 
+if (argv[0] === "doctor") {
+  if (argv[1] !== "--json" || argv[2] !== "--programs" || argv.length !== 4) die("error[E-CLI-001]: the stand-in does not know: mur " + argv.join(" "));
+  const D = S.doctor;
+  if (D.prints !== null) return D.prints;
+  const allow = require(YAML_PATH).parse(fs.readFileSync("murmur.yaml", "utf8")).capabilities.shell.allow.map(String);
+  // What it starts for these; every other program is asked for its --version.
+  const PROBES = { python3: ["python3", "-c", "pass"], node: ["node", "-e", "0"], cargo: ["cargo", "build", "--offline", "--quiet", "--manifest-path", "hello/Cargo.toml", "--target-dir", "hello/target"] };
+  const probed = argv[3].split(",").map((program) => {
+    const listed = allow.includes(program);
+    const why = !listed ? { cause: "not-in-shell-allow", reason: program + " is not in capabilities.shell.allow" } : D.refuses[program];
+    return Object.assign({ program, status: why ? "refused" : "runs", in_shell_allow: listed, probe: PROBES[program] || [program, "--version"], cause: null, reason: null, grant: null, detail: null }, why);
+  });
+  const refused = D.manifestRefused !== null;
+  const findings = [{ severity: "warning", code: "W-SEC-024", message: "a warning", fix: null }].concat(refused ? [{ severity: "error", code: "E-CAP-023", message: D.manifestRefused, fix: null }] : []);
+  return JSON.stringify({ verdict: refused ? "refused" : "ready", exit_code: refused ? 1 : 0, errors: refused ? 1 : 0, findings, programs: refused ? null : { probed } }) + "\n";
+}
 const locked = /- name: murmur\/tool-github\n(?:(?!- name:)[\s\S])*?resolved_version: *(\S+)/.exec(fs.readFileSync("murmur.lock", "utf8"));
 const installed = path.join(".murmur", "artifacts", "murmur", "tool-github", locked ? locked[1] : "none");
 if (argv[0] === "install") {
@@ -324,7 +350,8 @@ if (result.outcome !== "passed") die("status:  failed\nerror[E-RUN-006]: wasm tr
 }
 
 // One process answers every run of a test: starting node for each would be most of the test's time. A request is the number of
-// arguments, the working folder and the arguments, each ended by a NUL; the answer is the exit code's line, then stderr.
+// arguments, the working folder and the arguments, each ended by a NUL; the answer is a line with the exit code and the stream,
+// 1 or 2, then what goes to that stream.
 require("node:net").createServer((socket) => {
   let asked = "", stopped = false;
   socket.on("error", () => { stopped = true; });
@@ -337,9 +364,9 @@ require("node:net").createServer((socket) => {
   });
   socket.on("close", () => { stopped = true; });   // the caller was stopped at its time limit
   const answer = (fields) => {
-    let code = 0, text = "";
-    try { process.chdir(fields[1]); mur(fields.slice(2, -1)); } catch (e) { code = e instanceof Exit ? e.code : 70; text = e instanceof Exit ? e.text : String(e.stack) + "\n"; }
-    socket.end(code + "\n" + text);
+    let code = 0, text = "", stream = 2;
+    try { process.chdir(fields[1]); const out = mur(fields.slice(2, -1)); if (out !== undefined) { text = out; stream = 1; } } catch (e) { code = e instanceof Exit ? e.code : 70; text = e instanceof Exit ? e.text : String(e.stack) + "\n"; }
+    socket.end(code + " " + stream + "\n" + text);
   };
 }).listen(0, "127.0.0.1", function () {
   fs.writeFileSync(path.join(DIR, "port.new"), this.address().port + "\n");
@@ -376,6 +403,7 @@ export function installMurToolGithub(dir: string, seed: string, repo = "example/
     noResult: null,
     delay: 0,
     installFails: null,
+    doctor: { refuses: {}, manifestRefused: null, prints: null },
   };
   fs.writeFileSync(stateFile, JSON.stringify(initial));
   fs.writeFileSync(path.join(dir, "calls.log"), "");
@@ -391,7 +419,7 @@ export function installMurToolGithub(dir: string, seed: string, repo = "example/
     `read -r port < "${dir}/port"`,
     'exec 3<>"/dev/tcp/127.0.0.1/$port" || exit 70',
     `printf '%s\\0' "$#" "$PWD" "$@" >&3`,
-    "read -r code <&3; cat <&3 >&2",
+    "read -r code stream <&3; cat <&3 >&\"$stream\"",
     'exit "$code"',
   ];
   fs.writeFileSync(path.join(bin, "mur"), `${program.join("\n")}\n`, { mode: 0o755 });
