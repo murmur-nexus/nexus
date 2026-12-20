@@ -159,7 +159,8 @@ text that is unique on the board; it reads nothing inside it.
   person moves the card: `executor: null` and `advance_on: manual`.
 - `Intake` in `runtime-rust-sdlc` and `Requests` in `research` both qualify.
 - Such a stage is already protected from the board tool: `protectedStages` in
-  `src/transit/operator/grant.ts` returns every `advance_on: manual` stage but the last.
+  `src/transit/operator/grant.ts` returns every stage a person gates (`advance_on: manual` or
+  `external_confirmation`) but the last.
 
 A preset whose first stage runs a capsule or a script cannot take issues: `add --from` refuses every
 file, and no card is made.
