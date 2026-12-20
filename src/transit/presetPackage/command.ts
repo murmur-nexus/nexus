@@ -26,7 +26,7 @@ import readline from "node:readline";
 import { parseArgs } from "node:util";
 
 import { columns, errorMessage, line } from "../../util.js";
-import { workspaceProjectRefusal, writeUsageError, type TransitCliIo } from "../command.js";
+import { writeUsageError, type TransitCliIo } from "../command.js";
 import { TRANSIT_USAGE } from "../usage.js";
 import { buildInfo } from "../../buildInfo.js";
 import { checkCredential } from "../../preflight.js";
@@ -39,13 +39,14 @@ import { credentialSetCommand, credentialSourceLabel, resolveCredentials, type R
 import { formatPlaceOutcome, INSTALL_RECORD, installSource, placePackageFiles, readInstallRecord, readMatchingMachineRecord, type InstallRecord, type PackageFile, type PlaceOutcome } from "./files.js";
 import { excludeMachineFiles, untrackLines, type MachineExclude } from "./machine.js";
 import { DEFAULT_PRESET_FILE, readPackage, type PresetPackage } from "./manifest.js";
+import { projectFolderRefusal, recordRefusal } from "./projectRecord.js";
 import { parseAssignments, readPackageSource } from "./readSource.js";
 import { requirementProblems } from "./requires.js";
 import { defaultPresetLibrary } from "./source.js";
 import { isInside as inside, machineParameters, outsideProblem, packageFileProblems, referencesOutside, referenceWhere as where, renderPackageLayout, selectLayout, typedValues } from "./render.js";
 import { fillLine, type SubstitutionValue } from "./substitute.js";
-import { resolveValues, sourceLabel, valueText, type ResolvedValue, type ValueSource } from "./values.js";
-import { compareVersions } from "./version.js";
+import { resolveValues, sourceLabel, valueText, type ParameterValue, type ResolvedValue, type ValueSource } from "./values.js";
+import { compareVersions, packageTitle } from "./version.js";
 
 const PREFIX = "nexus transit preset install";
 const NOTHING_WRITTEN = "nothing was written";
@@ -195,10 +196,6 @@ export async function runPresetCommand(args: readonly string[], io: TransitCliIo
 
 function modeText(mode: PresetInstallMode): string {
   return mode.kind === "first" ? "first install" : mode.kind === "upgrade" ? `upgrade from ${mode.from}` : "reinstall";
-}
-
-function packageTitle(name: string, version: string | null): string {
-  return version === null ? name : `${name} ${version}`;
 }
 
 /** Every roster executor in `preset`, with its stage and track. */
@@ -360,8 +357,11 @@ export interface PresetInstallOutcome {
   package: { name: string; version: string | null } | null;
   /** The installed preset file, absolute; null on a refusal. */
   presetFile: string | null;
-  /** Each value's name and where it came from; never the value. */
-  parameters: { name: string; source: ValueSource["kind"] }[];
+  /**
+   * Each value's name and where it came from. `value` is there only for a recorded value of a
+   * parameter that is not a `path`; a value from anywhere else is never in the outcome.
+   */
+  parameters: { name: string; source: ValueSource["kind"]; value?: ParameterValue }[];
   files: PlaceOutcome[];
   /** Each `conditional_files` entry whose condition does not hold, in `package.yaml` order. */
   notPlaced: NotPlaced[];
@@ -464,15 +464,8 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
     return outcome;
   };
   const { projectDir } = input;
-  const workspace = workspaceProjectRefusal(projectDir);
-  if (workspace !== null) return refused([workspace]);
-  let projectStat: fs.Stats | null = null;
-  try {
-    projectStat = fs.statSync(projectDir);
-  } catch {
-    projectStat = null;
-  }
-  if (projectStat === null || !projectStat.isDirectory()) return refused([`no project folder at ${projectDir}`]);
+  const noProject = projectFolderRefusal(projectDir);
+  if (noProject !== null) return refused([noProject]);
   const transitDir = path.join(projectDir, ".nexus", "transit");
 
   // 1. The package, its source, and the record.
@@ -483,22 +476,15 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
   const previous = readInstallRecord(transitDir);
   let mode: PresetInstallMode = { kind: "first" };
   if (previous !== null) {
-    if (previous.package.name !== pkg.name) {
-      return refused([
-        `${packageTitle(previous.package.name, previous.package.version)} is installed in ${transitDir}, and ${pkg.name} is another package; ` +
-          `to install ${pkg.name} anyway, remove ${path.join(transitDir, INSTALL_RECORD)} first`,
-      ]);
+    const refusal = recordRefusal(pkg, previous, { installedIn: transitDir, recordFile: path.join(transitDir, INSTALL_RECORD) });
+    if (refusal?.kind === "other-package") return refused([refusal.message]);
+    if (refusal !== null) {
+      outcome.refused = [refusal.message];
+      outcome.stderr.push(`${PREFIX}: ${refusal.message}. ${NOTHING_WRITTEN}`);
+      return outcome;
     }
     const was = previous.package.version;
-    if (was !== null && pkg.version !== null) {
-      const c = compareVersions(pkg.version, was);
-      if (c < 0) {
-        outcome.refused = [`${pkg.name} ${was} is installed; ${pkg.version} is older`];
-        outcome.stderr.push(`${PREFIX}: ${pkg.name} ${was} is installed; ${pkg.version} is older. ${NOTHING_WRITTEN}`);
-        return outcome;
-      }
-      mode = c > 0 ? { kind: "upgrade", from: was } : { kind: "reinstall" };
-    } else mode = { kind: "reinstall" };
+    mode = was !== null && pkg.version !== null && compareVersions(pkg.version, was) > 0 ? { kind: "upgrade", from: was } : { kind: "reinstall" };
   }
   outcome.mode = mode;
   const unmet = await requirementProblems(pkg, { nexusVersion: input.nexusVersion ?? buildInfo().version });
@@ -549,7 +535,11 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
   const renderCheck = await checkRender(pkg, layout.full, selection.notPlaced, input.inspect);
   if (renderCheck !== null) return refused(renderCheck);
 
-  outcome.parameters = resolution.values.map((v) => ({ name: v.name, source: v.source.kind }));
+  outcome.parameters = resolution.values.map((v) => ({
+    name: v.name,
+    source: v.source.kind,
+    ...(v.source.kind === "recorded" && !machineSet.has(v.name) ? { value: v.value } : {}),
+  }));
   for (const l of parameterLines(resolution.values, forgotten, machineSet)) sink(l);
   const credentialEnv = input.credentialEnv ?? process.env;
   const credentialHome = input.credentialHome ?? os.homedir();

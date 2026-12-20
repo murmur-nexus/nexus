@@ -3,7 +3,7 @@
 // removed, and hardened for a repository a capsule could write (`untrustedRepo`).
 // Also what both providers share: reading the source checkout from
 // config, and parsing what git prints.
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,11 +24,18 @@ export type GitCtx = Pick<WorkspaceContext, "env" | "gitBinary"> & {
   untrustedRepo?: boolean;
   indexFile?: string;
   /**
-   * When set, git runs in a process group of its own, and once this many
-   * milliseconds pass the whole group is killed and the call rejects with
-   * `GitTimeoutError`. For commands that contact a remote.
+   * When set, git is killed once this many milliseconds pass and the call
+   * rejects with `GitTimeoutError`. For commands that contact a remote. A helper
+   * git started (ssh, git-remote-https) is killed only with `ownGroup`; without
+   * it, the call ends when the last helper holding git's output ends.
    */
   timeoutMs?: number;
+  /**
+   * With `timeoutMs`: git leads a session and process group of its own, and the
+   * timeout kills the whole group. A signal sent to nexus's group, such as
+   * Ctrl+C, then does not reach git, and no helper can ask at the terminal.
+   */
+  ownGroup?: boolean;
 };
 
 /** A git run that `GitCtx.timeoutMs` stopped before it finished. */
@@ -175,6 +182,58 @@ function runGitBytes(ctx: GitCtx, dir: string, args: readonly string[]): Promise
   return execGit(ctx, dir, args, GIT_BYTES_MAX);
 }
 
+/**
+ * `execFile` for a command that leads a process group of its own, which
+ * `execFile` cannot make (it drops `detached`). `done` gets what `execFile`
+ * gives: an error whose `code` is the exit code, or a word when the command did
+ * not run or printed more than `maxBuffer`.
+ */
+function execInOwnGroup(
+  binary: string,
+  args: readonly string[],
+  options: { env: NodeJS.ProcessEnv; maxBuffer: number },
+  done: (err: Error | null, stdout: Buffer, stderr: Buffer) => void,
+): ChildProcess {
+  const child = spawn(binary, args, { env: options.env, detached: true });
+  const out: Buffer[] = [];
+  const said: Buffer[] = [];
+  let failure: Error | null = null;
+  const keep = (into: Buffer[]) => {
+    let size = 0;
+    return (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= options.maxBuffer) into.push(chunk);
+      else if (failure === null) {
+        failure = Object.assign(new Error("it printed too much"), { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" });
+        killGroup(child);
+      }
+    };
+  };
+  child.stdout.on("data", keep(out));
+  child.stderr.on("data", keep(said));
+  let ended = false;
+  const end = (err: Error | null) => {
+    if (ended) return;
+    ended = true;
+    done(err, Buffer.concat(out), Buffer.concat(said));
+  };
+  child.on("error", end);
+  child.on("close", (code, signal) => {
+    if (failure !== null || code === 0) end(failure);
+    else end(Object.assign(new Error(code === null ? `it was ended by ${signal}` : `it exited ${code}`), { code }));
+  });
+  return child;
+}
+
+/** Kills the process group `child` leads, or `child` alone when it leads none. */
+function killGroup(child: ChildProcess): void {
+  try {
+    process.kill(-child.pid!, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
 function execGit(ctx: GitCtx, dir: string, args: readonly string[], maxBuffer: number): Promise<GitBytesResult> {
   const binary = ctx.gitBinary ?? "git";
   const hardening = ctx.untrustedRepo === true ? UNTRUSTED_REPO_ARGS : [];
@@ -182,10 +241,9 @@ function execGit(ctx: GitCtx, dir: string, args: readonly string[], maxBuffer: n
   return new Promise((resolve, reject) => {
     let timedOut = false;
     let timer: NodeJS.Timeout | undefined;
-    // With a timeout, git leads a process group of its own, so the kill also
-    // reaches the helpers it starts (ssh, git-remote-https), which hold its pipes.
-    const options = { encoding: "buffer" as const, maxBuffer, env: gitEnv(ctx), ...(timeoutMs === undefined ? {} : { detached: true }) };
-    const child = execFile(binary, [...hardening, "-C", dir, ...args], options, (err, stdout, stderr) => {
+    const argv = [...hardening, "-C", dir, ...args];
+    const options = { encoding: "buffer" as const, maxBuffer, env: gitEnv(ctx) };
+    const done = (err: Error | null, stdout: Buffer, stderr: Buffer) => {
       if (timer !== undefined) clearTimeout(timer);
       const said = stderr.toString("utf8");
       if (timedOut) {
@@ -206,16 +264,14 @@ function execGit(ctx: GitCtx, dir: string, args: readonly string[], maxBuffer: n
         return;
       }
       reject(new WorkspaceError("provider-failed", `${describeCommand(binary, dir, args)} could not run: ${err.message}`, null, { cause: err }));
-    });
+    };
+    const ownGroup = timeoutMs !== undefined && ctx.ownGroup === true;
+    const child = ownGroup ? execInOwnGroup(binary, argv, options, done) : execFile(binary, argv, options, done);
     if (timeoutMs !== undefined && child.pid !== undefined) {
-      const pid = child.pid;
       timer = setTimeout(() => {
         timedOut = true;
-        try {
-          process.kill(-pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
-        }
+        if (ownGroup) killGroup(child);
+        else child.kill("SIGKILL");
       }, timeoutMs);
     }
   });

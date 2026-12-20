@@ -462,10 +462,10 @@ test("S7: usage errors exit 2 with an empty stdout, and --help prints the usage"
     const r = await cli(["preset", "needs", ...args]);
     assert.deepEqual(r, { code: 2, out: "", err: `${PREFIX}${message}\n${TRANSIT_USAGE_HINT}\n` });
   }
-  const unknown = await cli(["preset", "needs", pkg, "--project", ".", "--json"]);
+  const unknown = await cli(["preset", "needs", pkg, "--nope", ".", "--json"]);
   assert.equal(unknown.code, 2);
   assert.equal(unknown.out, "");
-  assert.match(unknown.err, /^nexus transit preset needs: Unknown option '--project'/);
+  assert.match(unknown.err, /^nexus transit preset needs: Unknown option '--nope'/);
   for (const h of ["--help", "-h"]) assert.deepEqual(await cli(["preset", "needs", h]), { code: 0, out: TRANSIT_USAGE, err: "" });
   assert.match(TRANSIT_USAGE, /^ {4}\$ nexus transit preset needs <source> \[--set <name>=<value>\]\.\.\. --json$/m);
   assert.match(TRANSIT_USAGE, /^ {4}preset needs {2}/m);

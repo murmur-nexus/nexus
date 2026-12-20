@@ -47,6 +47,7 @@ export const TRANSIT_USAGE = `
     $ nexus transit preset install <source> [--project <dir>] [--set <name>=<value>]... [--credential <name>=<VARIABLE>]... [--yes] [--no-install]
     $ nexus transit preset verify [--project <dir>] [--package <source> [--set <name>=<value>]...] [--json]
     $ nexus transit preset needs <source> [--set <name>=<value>]... --json
+    $ nexus transit preset needs <source> (--project <dir> | --repo <git url | absolute path>) [--set <name>=<value>]... --json
     $ nexus transit prove        <preset> [--set <name>=<value>]... [--live] [--repeat <n>] [--deadline <secs>] [--out <dir>] [--keep] [--json]
     $ nexus transit target provision <target> --board <id> --preset <name>[@<version>] [--set <name>=<value>]... [--operator] [--max-cards <n>|none] [--max-tokens <n>|none] [--repo <git url | absolute path>]
     $ nexus transit target status    <target> --board <id>
@@ -221,9 +222,14 @@ export const TRANSIT_USAGE = `
              script_capsules name, the credentials they read, the harness logins they use, and the parameters that
              decide one of these and have no value. <source> is what preset install takes. Each parameter takes its
              --set value, else its default; nothing is asked, and no recorded value, default_from or folder of this
-             machine is read. Writes nothing and starts no process. Every error goes to stderr and leaves stdout
-             empty. Exits 0 with the document, 1 when the package is refused, 2 on a usage error (--json is required:
-             it is the only form).
+             machine is read. Writes nothing and starts no process. With --project or --repo, the values and
+             credential variables in that project's .nexus/transit/.preset-install.json come after --set and before
+             the defaults, as in target provision: --project reads the folder as it is, committed or not, and starts
+             no process; --repo has git read the HEAD of the repository (a git url, or an absolute or ~/ path) into a
+             temporary folder, removed again, with this machine's git credentials and at most 45 s. A value or a
+             record preset install would refuse is refused. Every error goes to stderr and leaves stdout empty. Exits
+             0 with the document, 1 when the package, the project or the repository is refused, 2 on a usage error
+             (--json is required: it is the only form).
     prove    Run the preset's own proving folder (proving/ beside the preset file: project/, cards/*.toml canaries,
              fixtures/) on a throwaway board in a private temporary folder, and report every stage, track, outcome,
              loop, forward exit, cap and gate as exercised or not, each canary against its expectation, and what was
