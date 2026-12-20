@@ -54,7 +54,7 @@ The board's state, the card files and each machine's own install stay out of git
 | `cards/` | Card files for `nexus transit import` | Ignored by the project's `.gitignore` ([Ignore lines](#ignore-lines)) |
 | `board/` | The board's state: cards, reports, deliverables, events, log and subscribers. Read it through `nexus transit`, never by hand | Ignored by `.nexus/transit/.gitignore` |
 | `scripts/crd_*/`, `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Script stages' logs, and the manifests nexus writes beside a capsule's own when it launches or resumes it. A `.nexus-model-` copy carries a preset's [`model`](../reference/preset.md#choosing-the-model-for-a-stage-or-track) | Ignored by `.nexus/transit/.gitignore` |
-| `<project>/.nexus/transit-run/` | runtime-rust-sdlc's run data on the board's host: seals, evidence and the contracts of merged cards | Ignored by the project's `.gitignore` |
+| `<project>/.nexus/transit-run/` | runtime-rust-sdlc's run data on the board's host: seals, evidence, and each merged card's contract (what had to be true) as `contracts/<card number>.md`. The board never commits that file | Ignored by the project's `.gitignore` |
 
 A preset that ships no `.gitignore` gets one from the first `nexus transit` command that opens the
 board, listing `board/`, `scripts/crd_*/` and the manifests nexus writes. Transit writes it only when

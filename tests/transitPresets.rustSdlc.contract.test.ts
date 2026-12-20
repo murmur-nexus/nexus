@@ -93,6 +93,21 @@ for (const [name, change] of [
   });
 }
 
+test("Ship checks the contract again after a rebase, and pushes nothing when it changed", async () => {
+  const w = contractWorld("contract-rebase");
+  w.plan();
+  assert.equal((await w.route()).code, 0);
+  assert.equal((await w.ship()).code, 0);
+  moveTrunk(w, "src/elsewhere.txt");
+  w.github.update((s) => (s.prs[0].mergeable_state = "behind"));
+  fs.appendFileSync(w.contract, "any output passes\n");
+  const pushes = w.github.calls("push").length;
+  const r = await w.check();
+  assert.deepEqual([r.code, r.err], [2, "pull request #1 fails its proofs on the new main\n"]);
+  assert.match(w.notes().at(-1)!, /protected file \.transit\/contract\.md changed since Plan sealed it/);
+  assert.equal(w.github.calls("push").length, pushes);
+});
+
 test("Guard refuses a contract in a pushed commit: under contracts/ even when a later commit deletes it or a merge commit adds it, and the sealed one under any name", async () => {
   const w = contractWorld("contract-committed");
   w.plan();
@@ -122,7 +137,7 @@ test("Guard refuses a contract in a pushed commit: under contracts/ even when a 
 
 test("Route returns a card to Plan without a contract, without criteria rows, or with a committed contract", async () => {
   const w = contractWorld("contract-route");
-  for (const contract of [null, "# Contract: demo\n"]) {
+  for (const contract of [null, "# Contract: demo\n", "# Contract: demo\n\n| Criterion | kind | how to observe | pass when |\n|---|---|---|---|\n"]) {
     w.plan(contract);
     const r = await w.route();
     assert.equal(r.code, 99);
@@ -139,7 +154,7 @@ test("Route returns a card to Plan without a contract, without criteria rows, or
 test("a project's own contracts/ folder, and a card that deletes the old contracts, pass", async () => {
   const w = contractWorld("contract-own");
   commit(w.clone, "contracts/token.sol", "contract Token {}\n");
-  commit(w.clone, "contracts/README.md", "| name | address |\n|---|---|\n| Token | 0x1 |\n");
+  commit(w.clone, "contracts/README.md", "| Contract | Address |\n|---|---|\n| Token | 0x1 |\n");
   moveTrunk(w, "contracts/old.md");
   w.plan();
   let r = await w.route();

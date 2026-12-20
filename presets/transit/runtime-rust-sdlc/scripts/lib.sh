@@ -400,10 +400,11 @@ rs_coverage_raise() { # rs_coverage_raise <pct> [capsule]   keep the higher of t
 
 # The contract is a table: | id | kind | claim | proof | threshold |, kind one of new, keep, host, perf.
 rs_rows() {
-  # Read from both ends, so a pipe inside the claim does not shift columns.
+  # Read from both ends, so a pipe inside the claim does not shift columns. An id has a digit after the C, so a
+  # header such as `Criterion` or `Contract` is not a row.
   awk -F'|' '
     function trim(s){gsub(/^[ \t]+|[ \t]+$/,"",s); gsub(/`/,"",s); return s}
-    /^\|[ \t]*C[A-Za-z0-9_-]*[ \t]*\|/ {
+    /^\|[ \t]*C[0-9][A-Za-z0-9_-]*[ \t]*\|/ {
       claim=""; for (i=4; i<=NF-3; i++) claim = claim (i>4 ? "|" : "") $i
       print trim($2) "|" trim($3) "|" trim($(NF-2)) "|" trim($(NF-1)) "|" trim(claim)
     }
@@ -458,7 +459,7 @@ rs_count_tests() { # rs_count_tests <command>
 # Prints "none <command>" or "unknown <command>" for each `test (guard)` command that is not seen to run a test.
 rs_guard_tests() { # rs_guard_tests <contract>
   local cmd n
-  grep -E '^\|[[:space:]]*C[A-Za-z0-9_-]*[[:space:]]*\|' "$1" | grep -F 'test (guard)' | grep -oE '`cargo (nextest run|test)( [^`]*)?`' | tr -d '`' |
+  grep -E '^\|[[:space:]]*C[0-9][A-Za-z0-9_-]*[[:space:]]*\|' "$1" | grep -F 'test (guard)' | grep -oE '`cargo (nextest run|test)( [^`]*)?`' | tr -d '`' |
     while IFS= read -r cmd; do
       if n="$(rs_count_tests "$cmd")"; then [ "$n" != 0 ] || echo "none $cmd"
       else echo "unknown $cmd"; fi
@@ -585,7 +586,7 @@ rs_verify_seal() {
   return $bad
 }
 
-# A card may add to existing tests and contracts, not weaken them, unless its kind is contract-change.
+# A card may add to existing tests, not weaken them, unless its kind is contract-change.
 rs_weakened() {
   [ "${kind:-}" = contract-change ] && return 0
   local st p n src gone added ignored

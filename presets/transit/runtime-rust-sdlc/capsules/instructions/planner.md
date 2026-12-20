@@ -93,7 +93,7 @@ The contract is never merged. Once the card is, only tests hold what must stay t
 
 1. Look for a test on trunk that would fail if the criterion broke. If there is one, name it.
 2. If there is none, write one. It goes in a test file under `tests/` or `crates/<member>/tests/`, in an existing test binary where one fits, never in a `regress_` file. Run it on the code as it is now and see it pass. Then break the behaviour for a moment, see the test fail, and restore the source. Where the project has `scripts/test-classes.py`, give the test a class in `.config/nextest.toml` and add its row to `.config/test-classes.tsv`.
-3. If no test can hold it (it needs a person, another machine or a live service, or it is true for this card only), say why.
+3. If no test can hold it (it needs a person, another machine or a live service, or it is true for this card only), say why. A test that needs a program you may not run, such as `python3`, counts as one that cannot: you could not see it pass and fail. Commit no such test, and name the program in the reason.
 
 Write the answer in `plan.md` under `## Kept by tests`, one line per `keep` criterion: `- C2: <file>::<test>`, with `(new)` after a test you wrote, or `- C2: no test, because <why>`. In the contract, keep the `how to observe` of a criterion with a new test a `scenario` or `metric`: the agent that checks it also runs trunk, where your new test does not exist. Write no test for a `new` criterion.
 
