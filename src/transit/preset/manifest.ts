@@ -1,3 +1,5 @@
+import fs from "node:fs";
+
 import { parse as parseYaml } from "yaml";
 
 import { GITHUB_TOOL_ARTIFACT } from "../../artifactNames.js";
@@ -7,7 +9,7 @@ import { errorMessage } from "../../util.js";
 // `artifacts:` list, shared by the preset loader's warnings and the preflight
 // credentials probe, and their pinned versions, which `prove --live` names when an
 // artifact install fails, its `lifecycle.conversation`, which decides whether a
-// run of it can be resumed, its `inference` block and settings, which a
+// run of it can be resumed and whether `retry` continues it, its `inference` block and settings, which a
 // preset's `executor.model`, `effort` and `thinking` replace, and how its tool-github entry merges,
 // which the `commit_identity` warning compares, and which deliverable kinds its
 // tool-report accepts, which the install's kinds check compares. None of it runs mur.
@@ -68,6 +70,17 @@ export function manifestConversation(manifestText: string): "threaded" | "statel
   if (conversation === undefined || conversation === null) return "stateless";
   if (conversation === "threaded" || conversation === "stateless") return conversation;
   return "unknown";
+}
+
+/** `manifestConversation` of the file at `manifestPath`; `unknown` when it cannot be read. */
+export function readManifestConversation(manifestPath: string, read?: (file: string) => string): "threaded" | "stateless" | "unknown" {
+  let text: string;
+  try {
+    text = (read ?? ((file: string) => fs.readFileSync(file, "utf8")))(manifestPath);
+  } catch {
+    return "unknown";
+  }
+  return manifestConversation(text);
 }
 
 /** The three `inference:` settings a preset's executor can replace. */

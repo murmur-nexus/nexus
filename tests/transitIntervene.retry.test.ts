@@ -1,13 +1,15 @@
-// `retry` (S6, S7): continue a stopped session when mur still has its
-// conversation; otherwise say why and rerun the stage instead.
+// `retry` (S6, S7): continue a stopped session when its capsule keeps a
+// conversation and mur has it; otherwise say why and rerun the stage instead.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
 import { MurBinaryNotFoundError } from "murmur-sdk-ts";
 import { SessionNotFoundError } from "../src/client.js";
 import { openBoard, type BoardService } from "../src/transit/board/index.js";
+import type { InterventionDeps } from "../src/transit/intervene/context.js";
 import { createTickEngine, transitContextId } from "../src/transit/run/index.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
 import { reconciledNotReleased } from "./support/deadDaemon.js";
@@ -15,11 +17,11 @@ import { assertAgrees, cli, machineWith, produce, snapshot } from "./support/int
 import { installMurStub } from "./support/murStub.js";
 import { NO_REPORT_STORE } from "./support/reportStore.js";
 import { plantLease } from "./support/transitBoard.js";
-import { dmn, loadTestPreset, makeRunProject, seedCards } from "./support/transitRun.js";
+import { dmn, loadTestPreset, makeRunProject, makeTracksProject, rosterExec, seedCards, THREADED_AGENT_MANIFEST } from "./support/transitRun.js";
 import { READY } from "./fixtures/murDoctorJson.js";
 
 test("S6: retry continues a session mur still has, without a plan or a prompt, and the next tick relaunches under its conversation", async () => {
-  const p = makeRunProject({ stages: [{ name: "Work" }, { name: "Done", roster: null }] });
+  const p = makeRunProject({ stages: [{ name: "Work" }, { name: "Done", roster: null }], manifest: THREADED_AGENT_MANIFEST });
   const board = await openBoard({ projectDir: p.dir });
   try {
     const preset = await loadTestPreset(p.presetFile);
@@ -60,7 +62,7 @@ test("S6: retry continues a session mur still has, without a plan or a prompt, a
 });
 
 test("S6: retry continues the card's own session after another card has run the stage since", async () => {
-  const p = makeRunProject({ stages: [{ name: "Work" }, { name: "Done", roster: null }] });
+  const p = makeRunProject({ stages: [{ name: "Work" }, { name: "Done", roster: null }], manifest: THREADED_AGENT_MANIFEST });
   const board = await openBoard({ projectDir: p.dir });
   try {
     const preset = await loadTestPreset(p.presetFile);
@@ -117,8 +119,150 @@ async function stall(board: BoardService, cardId: string): Promise<void> {
   });
 }
 
+/** Why a retry cannot continue `sessionId`, when mur answers that it has no conversation `contextId`. */
+function noConversation(contextId: string, sessionId: string): string {
+  return (
+    `mur has no conversation ${contextId}, which session ${sessionId} ran under: the run was killed or failed before mur saved one, ` +
+    "its capsule did not set lifecycle.conversation: threaded when it ran, or the conversation was removed since"
+  );
+}
+
+/** One stalled card at Work, stopped under session ses_stopped with one deliverable of its visit, its capsule written from `manifest` (default: none set, so stateless). */
+async function stoppedAtWork(manifest?: string) {
+  const p = makeRunProject({ stages: [{ name: "Work" }, { name: "Done", roster: null }], ...(manifest === undefined ? {} : { manifest }) });
+  const board = await openBoard({ projectDir: p.dir });
+  const [card] = await seedCards(board, [{ title: "Stopped", stage: "Work" }]);
+  await produce(board, card.cardId, "Work", [{ name: "out-1" }]);
+  await stall(board, card.cardId);
+  plantLease(board.paths.leaseFile, { cardId: card.cardId, track: "Work", fence: 1, acquiredAt: 1, sessionId: "ses_stopped" });
+  const contextId = transitContextId((await board.info()).boardId, card.cardId, "Work");
+  return { p, board, card, contextId };
+}
+
+/** `retry --dry-run`, then `retry --yes`, rerun the stage and give `why` in the warning, the `conversation:` line and the event. */
+async function assertRerunsFor(s: Awaited<ReturnType<typeof stoppedAtWork>>, why: string, getConversation: InterventionDeps["getConversation"]): Promise<void> {
+  const warning = `warning: retry cannot continue card 1: ${why}. It reruns "Work" from the start instead.\n`;
+  const conversation = `conversation: not continued: ${why}\n`;
+  const before = await snapshot(s.board, s.card.cardId);
+  const dry = await cli(s.p.dir, ["retry", "1", "--dry-run"], { interventions: { getConversation } });
+  assert.equal(dry.code, 0, dry.err);
+  assert.equal(dry.err, warning);
+  assert.ok(dry.out.endsWith(`drops: 1 deliverable\n${conversation}dry run: nothing was changed\n`), dry.out);
+  assert.deepEqual(await snapshot(s.board, s.card.cardId), before);
+
+  const done = await cli(s.p.dir, ["retry", "1", "--yes"], { interventions: { getConversation } });
+  assert.equal(done.code, 0, done.err);
+  assert.equal(done.err, warning);
+  assert.ok(done.out.endsWith(`the next tick runs it from the start\ndropped: 1 deliverable\n${conversation}`), done.out);
+  const events = await s.board.listEvents({ cardId: s.card.cardId });
+  const { degradedFrom, reason } = events.find((e) => e.kind === "card-rerun")!.payload as { degradedFrom: string; reason: string };
+  assert.deepEqual({ degradedFrom, reason }, { degradedFrom: "retry", reason: why });
+  assert.ok(!events.some((e) => e.kind === "card-retried"));
+  assert.equal((await s.board.getCard(s.card.cardId)).status, "idle");
+}
+
+for (const [answer, reply] of [
+  ["has no conversation", async (ctx: string) => Promise.reject(new SessionNotFoundError(ctx))],
+  ["has a record of it", async () => ({ messages: [] })],
+] as const) {
+  test(`a capsule that does not set lifecycle.conversation: threaded: retry reruns the stage, names the manifest and never asks mur, which ${answer}`, async () => {
+    const s = await stoppedAtWork();
+    try {
+      const asked: string[] = [];
+      const why = `its capsule keeps no conversation (${s.p.manifest} does not set lifecycle.conversation: threaded), so session ses_stopped cannot be continued`;
+      await assertRerunsFor(s, why, async (ctx) => {
+        asked.push(ctx);
+        return reply(ctx);
+      });
+      assert.deepEqual(asked, []);
+    } finally {
+      await s.board.close();
+    }
+  });
+}
+
+test("a threaded capsule whose conversation mur does not have: retry reruns the stage and gives the possible reasons", async () => {
+  const s = await stoppedAtWork(THREADED_AGENT_MANIFEST);
+  try {
+    await assertRerunsFor(s, noConversation(s.contextId, "ses_stopped"), async (ctx) => {
+      throw new SessionNotFoundError(ctx);
+    });
+  } finally {
+    await s.board.close();
+  }
+});
+
+test("a manifest nexus cannot read the setting from: mur is asked, and its answer decides", async () => {
+  for (const found of [true, false]) {
+    const s = await stoppedAtWork();
+    try {
+      fs.writeFileSync(s.p.manifest, "name: [unclosed\n");
+      const asked: string[] = [];
+      const getConversation = async (ctx: string) => {
+        asked.push(ctx);
+        if (!found) throw new SessionNotFoundError(ctx);
+        return { messages: [] };
+      };
+      if (!found) {
+        await assertRerunsFor(s, noConversation(s.contextId, "ses_stopped"), getConversation);
+        continue;
+      }
+      const run = await cli(s.p.dir, ["retry", "1"], { interventions: { getConversation } });
+      assert.equal(run.code, 0, run.err);
+      assert.equal(run.out, `card 1 is idle in Work; the next tick continues session ses_stopped under conversation ${s.contextId}\ndropped: nothing\n`);
+      assert.deepEqual(asked, [s.contextId]);
+    } finally {
+      await s.board.close();
+    }
+  }
+});
+
+test("a fan-out stage: the first track that cannot continue decides, each by its own manifest", async () => {
+  const p = makeTracksProject({
+    manifests: ["a", "b"],
+    manifestText: { a: THREADED_AGENT_MANIFEST },
+    stages: [
+      { name: "Work", mode: "fan_out", tracks: ["a", "b"].map((name) => ({ name, executor: rosterExec(name) })), advance_on: "executor_success" },
+      { name: "Gather", join: "all", executor: null, advance_on: "manual" },
+    ],
+  });
+  const board = await openBoard({ projectDir: p.dir });
+  try {
+    const [card] = await seedCards(board, [{ title: "Two tracks", stage: "Work" }]);
+    await stall(board, card.cardId);
+    for (const track of ["a", "b"]) {
+      plantLease(board.paths.leaseFile, { cardId: card.cardId, track: `Work.${track}`, fence: 1, acquiredAt: 1, sessionId: `ses_${track}` });
+    }
+    const ctxA = transitContextId((await board.info()).boardId, card.cardId, "Work.a");
+    const asked: string[] = [];
+    const retry = async (found: boolean) =>
+      cli(p.dir, ["retry", "1", "--dry-run"], {
+        interventions: {
+          getConversation: async (ctx) => {
+            asked.push(ctx);
+            if (!found) throw new SessionNotFoundError(ctx);
+            return { messages: [] };
+          },
+        },
+      });
+
+    const second = await retry(true);
+    assert.equal(second.code, 0, second.err);
+    assert.ok(
+      second.out.includes(`conversation: not continued: its capsule keeps no conversation (${p.manifests.b} does not set lifecycle.conversation: threaded), so session ses_b cannot be continued\n`),
+      second.out,
+    );
+    const first = await retry(false);
+    assert.equal(first.code, 0, first.err);
+    assert.ok(first.out.includes(`conversation: not continued: ${noConversation(ctxA, "ses_a")}\n`), first.out);
+    assert.deepEqual(asked, [ctxA, ctxA]);
+  } finally {
+    await board.close();
+  }
+});
+
 test("S7: retry degrades to a rerun, with the warning, in each gone case, and refuses when it cannot tell", async () => {
-  const p = makeRunProject({ stages: [{ name: "Team", roster: { path: "../../rosters/panel" }, workspace: "none" }, { name: "Work" }] });
+  const p = makeRunProject({ stages: [{ name: "Team", roster: { path: "../../rosters/panel" }, workspace: "none" }, { name: "Work" }], manifest: THREADED_AGENT_MANIFEST });
   stub.setDoctor(path.join(p.dir, "rosters", "panel"), { exit: 0, stdout: READY });
   const board = await openBoard({ projectDir: p.dir });
   try {
@@ -143,7 +287,7 @@ test("S7: retry degrades to a rerun, with the warning, in each gone case, and re
     const reasons = [
       "its last run at Team was a team, and mur cannot continue a team (mur run --roster takes neither --context nor --resume)",
       "none of its runs at Work started a session",
-      `mur no longer has conversation ${contextId}, which session ses_gone ran under`,
+      noConversation(contextId, "ses_gone"),
     ];
     for (const [i, why] of reasons.entries()) {
       const n = i + 1;
