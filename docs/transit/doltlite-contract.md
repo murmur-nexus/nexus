@@ -112,6 +112,9 @@ platform above. Host load: load average 3–5 from other work (1-minute averages
 S1, S2 and S3 ended). Scratch directories are in `os.tmpdir()` = `/tmp`, `btrfs` (`stat -f -c %T` on
 the copy's directory).
 
+Merging a copy that ran elsewhere back into the board it came from is tested and designed in
+[board-merge.md](board-merge.md).
+
 | Scenario | What it does |
 |---|---|
 | S1 | Builds a board through the board service, stops it, copies `content.doltlite` alone into a fresh project and opens the copy |
