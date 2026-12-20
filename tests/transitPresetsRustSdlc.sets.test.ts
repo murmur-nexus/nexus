@@ -1,9 +1,10 @@
-// ec4ba9a4: runtime-rust-sdlc 0.14.1 installs both manifest sets by default; `transport`
+// ec4ba9a4: runtime-rust-sdlc 0.15.0 installs both manifest sets by default; `transport`
 // picks the one that runs. Switching it on a committed board adds and removes no file,
 // and readiness (install and `nexus transit doctor`) pins and doctors only the active
 // set. `install_set1_process` / `install_set2_http` leave a set out; leaving one
 // out on a reinstall removes its unchanged files and keeps an edited one. A `transport`
 // naming a set left out is refused before anything is written, naming the setting.
+// 12604fd8: `extra_programs` allows programs by name in Build, Review and Verify of both sets.
 // `mur` is the stub; artifact pins go through a recording `run` seam; git repos are real.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -13,6 +14,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+
+import { parse as parseYaml } from "yaml";
 
 import { runTransitCli } from "../src/transit/cli.js";
 import type { TransitCliIo } from "../src/transit/command.js";
@@ -283,7 +286,7 @@ test("S5: transport naming a set left out is refused, the setting named, and not
     a.err,
     "nexus transit preset install: the preset names capsules/set2-http/planner/murmur.yaml (stage \"Plan\", roster) and 4 more files under capsules/set2-http/, which package.yaml places only when install_set2_http is true; to place them give --set install_set2_http=true, or change the value that makes the preset name them\nnothing was written\n",
   );
-  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: runtime-rust-sdlc 0.14.1 into ${transit(empty.dir)} (first install)`]);
+  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: runtime-rust-sdlc 0.15.0 into ${transit(empty.dir)} (first install)`]);
   assert.equal(fs.existsSync(path.join(empty.dir, ".nexus")), false);
   assert.deepEqual(a.calls, []);
 
@@ -356,4 +359,59 @@ test("S7: an upgrade from a 0.10.2 set2-http install keeps transport and places 
   const preset = fs.readFileSync(transit(repo.dir, "preset.yaml"), "utf8");
   assert.match(preset, /capsules\/set2-http\/planner\/murmur\.yaml/);
   assert.doesNotMatch(preset, /capsules\/set1-process\//);
+});
+
+/** What each of the ten manifests of a board allows, `<set>/<role>` → shell.allow. */
+function shellAllows(project: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const set of ["set1-process", "set2-http"]) {
+    for (const role of ROLES) {
+      const m = parseYaml(fs.readFileSync(transit(project, "capsules", set, role, "murmur.yaml"), "utf8")) as { capabilities: { shell?: { allow?: unknown[] } } };
+      out[`${set}/${role}`] = (m.capabilities.shell?.allow ?? []).map(String);
+    }
+  }
+  return out;
+}
+
+test("12604fd8: cargo-nextest is allowed wherever cargo is; extra_programs adds each name once to Build, Review and Verify", async () => {
+  const repo = newRepo("rsdlc-programs");
+  const r = await install(repo.dir, BASE);
+  assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+  assert.match(parameterLine(r.out, "extra_programs") ?? "", /^ {2}extra_programs +none +default$/);
+  const plain = shellAllows(repo.dir);
+  for (const [at, allow] of Object.entries(plain)) {
+    assert.equal(new Set(allow).size, allow.length, at);
+    assert.equal(allow.includes("cargo-nextest"), !at.endsWith("/shipper"), at);
+    assert.equal(allow.includes("cargo"), !at.endsWith("/shipper"), at);
+    assert.equal(allow.includes("python3"), at.endsWith("/verifier"), at);
+  }
+  const conf = () => fs.readFileSync(transit(repo.dir, "scripts", "board.conf"), "utf8");
+  for (const line of ['RSDLC_TRANSPORT="set1-process"', 'RSDLC_EXTRA_PROGRAMS=""', 'RSDLC_ROUTE_TIMEOUT_SECS="900"']) assert.ok(conf().includes(`\n${line}\n`), line);
+
+  const more = await install(repo.dir, { extra_programs: "python3,cmake" });
+  assert.equal(more.code, 0, `${more.out}\n${more.err}`);
+  assert.match(parameterLine(more.out, "extra_programs") ?? "", /^ {2}extra_programs +python3 cmake +--set$/);
+  const added: Record<string, string[]> = { builder: ["python3", "cmake"], reviewer: ["python3", "cmake"], verifier: ["cmake"], planner: [], shipper: [] };
+  for (const [at, allow] of Object.entries(shellAllows(repo.dir))) assert.deepEqual(allow, [...plain[at], ...added[at.split("/")[1]]], at);
+  assert.ok(conf().includes('\nRSDLC_EXTRA_PROGRAMS="python3 cmake"\n'));
+  assert.equal(records(repo.dir).tracked.values.extra_programs, "python3 cmake");
+
+  const cleared = await install(repo.dir, { extra_programs: "" });
+  assert.equal(cleared.code, 0, `${cleared.out}\n${cleared.err}`);
+  assert.deepEqual(shellAllows(repo.dir), plain);
+  assert.equal(records(repo.dir).tracked.values.extra_programs, "");
+});
+
+test("12604fd8: a program whose name no manifest may hold is refused, and nothing is written", async () => {
+  const repo = newRepo("rsdlc-programs-refused");
+  for (const [given, item] of [
+    ["g++", "g++"],
+    ["python3.12", "python3.12"],
+    ["cmake,-x", "-x"],
+  ]) {
+    const r = await install(repo.dir, { ...BASE, extra_programs: given });
+    assert.equal(r.code, 1, `${r.out}\n${r.err}`);
+    assert.equal(r.err, `nexus transit preset install: parameter extra_programs: "${given}" from --set holds "${item}", which does not match the pattern [A-Za-z0-9_][A-Za-z0-9_-]*\nnothing was written\n`);
+    assert.equal(fs.existsSync(path.join(repo.dir, ".nexus")), false);
+  }
 });

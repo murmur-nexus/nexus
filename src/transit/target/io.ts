@@ -48,7 +48,7 @@ export interface TargetIo {
   pollMs?: number;
   /** The environment the start command, the clone and the daemon start from; default process.env. */
   env?: NodeJS.ProcessEnv;
-  /** How long the preset's `start_command` may run before it reaches the daemon; default 5 minutes. */
+  /** How long the preset's `start_command` may run before it reaches the daemon; default 1 hour. */
   startCommandTimeoutMs?: number;
   /** How long `--repo`'s clone may take; default 600 s. */
   cloneTimeoutMs?: number;

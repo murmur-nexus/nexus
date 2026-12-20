@@ -21,7 +21,7 @@ export const PACKAGE_FILE = "package.yaml";
 export const DEFAULT_PRESET_FILE = "preset.yaml";
 
 export const PACKAGE_FORMAT = 1 as const;
-export const PARAMETER_TYPES = ["text", "path", "boolean", "select", "integer"] as const;
+export const PARAMETER_TYPES = ["text", "path", "boolean", "select", "integer", "list"] as const;
 export type ParameterType = (typeof PARAMETER_TYPES)[number];
 
 /** MAJOR.MINOR.PATCH with no leading zeros, as `min_nexus_version` takes it. */
@@ -42,7 +42,7 @@ export interface PackageParameter {
   name: string;
   type: ParameterType;
   question: string;
-  /** A string for text, path and select; a boolean for boolean; a safe integer for integer; null when there is none. */
+  /** A string for text, path and select; a boolean for boolean; a safe integer for integer; for list its items joined by one space, "" for an empty list; null when there is none. */
   default: string | boolean | number | null;
   defaultFrom: DefaultFrom | null;
   /** path only. */
@@ -51,7 +51,7 @@ export interface PackageParameter {
   contains: string[];
   /** path only: make the directory when absent. */
   create: boolean;
-  /** text only: the whole value must match. */
+  /** text and list only: the whole value must match; for a list, each whole item. */
   pattern: string | null;
   /** select only. */
   options: string[] | null;
@@ -78,7 +78,7 @@ export interface PackageCredential {
 export interface ConditionalFiles {
   /** Inside the package, `/` separators, normalized; a trailing `/` as written is kept for display. */
   path: string;
-  /** Parameter name → the value it must resolve to, in the order written; never empty, never a `path` parameter. */
+  /** Parameter name → the value it must resolve to, in the order written; never empty, never a `path` or `list` parameter. */
   when: Record<string, ParameterValue>;
 }
 
@@ -412,6 +412,8 @@ function whenValueProblem(param: PackageParameter, value: unknown, source: strin
   switch (param.type) {
     case "path":
       return `${param.name} is a path parameter, whose value differs from machine to machine; a condition may not name one`;
+    case "list":
+      return `${param.name} is a list parameter; a condition may not name one`;
     case "boolean":
       return typeof value === "boolean" ? null : `${param.name} is a boolean parameter: must be true or false, got ${JSON.stringify(value)}`;
     case "integer": {
@@ -506,7 +508,7 @@ function readParameter(
   only("exists", ["path"]);
   only("contains", ["path"]);
   only("create", ["path"]);
-  only("pattern", ["text"]);
+  only("pattern", ["text", "list"]);
   only("options", ["select"]);
   only("min", ["integer"]);
   only("max", ["integer"]);
@@ -539,7 +541,7 @@ function readParameter(
     if (r.create === true && r.exists === "file") fail([...at, "create"], "cannot be true with exists: file: create makes a directory");
   }
   let pattern: string | null = null;
-  if (r.pattern !== undefined && type === "text") {
+  if (r.pattern !== undefined && (type === "text" || type === "list")) {
     if (typeof r.pattern !== "string" || r.pattern === "") fail([...at, "pattern"], "must be a regular expression");
     else {
       const bad = compiles(r.pattern);
@@ -577,6 +579,11 @@ function readParameter(
     } else if (type === "boolean") {
       if (typeof r.default !== "boolean") fail([...at, "default"], `must be true or false, got ${JSON.stringify(r.default)}`);
       else def = r.default;
+    } else if (type === "list") {
+      const items: unknown = r.default;
+      if (!Array.isArray(items) || !items.every((i) => typeof i === "string" && /^[^\s,]+$/.test(i))) {
+        fail([...at, "default"], `must be a list of text items without spaces or commas, such as [], got ${JSON.stringify(items)}`);
+      } else def = items.join(" ");
     } else if (typeof r.default !== "string") {
       fail([...at, "default"], `must be a string (quote it), got ${JSON.stringify(r.default)}`);
     } else if (type === "select" && options !== null && !options.includes(r.default)) {

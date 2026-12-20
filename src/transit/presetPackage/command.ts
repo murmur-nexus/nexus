@@ -45,7 +45,7 @@ import { requirementProblems } from "./requires.js";
 import { defaultPresetLibrary } from "./source.js";
 import { isInside as inside, machineParameters, outsideProblem, packageFileProblems, referencesOutside, referenceWhere as where, renderPackageLayout, selectLayout, typedValues } from "./render.js";
 import { fillLine, type SubstitutionValue } from "./substitute.js";
-import { resolveValues, sourceLabel, valueText, type ParameterValue, type ResolvedValue, type ValueSource } from "./values.js";
+import { displayText, resolveValues, sourceLabel, type ParameterValue, type ResolvedValue, type ValueSource } from "./values.js";
 import { compareVersions, packageTitle } from "./version.js";
 
 const PREFIX = "nexus transit preset install";
@@ -732,7 +732,7 @@ function parameterLines(values: readonly ResolvedValue[], forgotten: readonly st
   const out = ["parameters"];
   if (values.length === 0 && forgotten.length === 0) out.push("  none");
   const label = (v: ResolvedValue) => (machine.has(v.name) ? `${sourceLabel(v.source)} · ${THIS_MACHINE}` : sourceLabel(v.source));
-  for (const row of columns(values.map((v) => [v.name, valueText(v.value), label(v)]))) out.push(`  ${row}`);
+  for (const row of columns(values.map((v) => [v.name, displayText(v.value), label(v)]))) out.push(`  ${row}`);
   for (const name of forgotten) out.push(`  forgotten ${name} (this version no longer declares it)`);
   return out;
 }

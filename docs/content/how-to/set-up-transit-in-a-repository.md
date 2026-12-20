@@ -118,7 +118,7 @@ git check-ignore -v .nexus/transit/capsules/set1-process/builder/murmur.yaml .ne
 
 ## Step 1 — commit the board's process
 
-Do this once, in your own clone of the project, on any machine with rustup, nexus 0.3.0 or later and
+Do this once, in your own clone of the project, on any machine with rustup, nexus newer than 0.3.0 and
 `mur` from murmur v0.16.0 or later. With a lower `mur` or nexus the install
 [writes nothing](../reference/preset.md#the-versions-a-package-needs). This step places the process
 and commits it. It does not run the board.
@@ -137,7 +137,7 @@ artifacts: this clone never runs the board, and the board's host installs them i
 [Step 2](#provision-the-board-on-the-linux-host).
 
 ```
-nexus transit preset install: runtime-rust-sdlc 0.14.1 into /home/you/src/app/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.15.0 into /home/you/src/app/.nexus/transit (first install)
 parameters
   transport             set1-process                              default
   install_set1_process  true                                      default
@@ -202,10 +202,10 @@ git status --porcelain --untracked-files=all
 ?? .nexus/transit/templates/verify-briefing.md
 ```
 
-That is the `.gitignore` change and 44 files under `.nexus/transit/`, including both capsule
+That is the `.gitignore` change and 45 files under `.nexus/transit/`, including both capsule
 manifest sets, `capsules/set1-process/` and `capsules/set2-http/`. Nothing under `board/` or
 `cards/`, no `.preset-install.local.json`, no `scripts/machine.conf`, no planner, builder, reviewer or
-verifier `murmur.yaml` and no `proving/`. None of the 44 holds a path of this machine.
+verifier `murmur.yaml` and no `proving/`. None of the 45 holds a path of this machine.
 
 Commit and push, or open a pull request when the trunk takes changes only through one:
 
@@ -215,8 +215,8 @@ git commit -m "transit: board process"
 git push
 ```
 
-The package's README lists what the project itself must provide, such as `AGENTS.md` and
-`tests/common/`; see [Put a shipped preset on a board](shipped-presets.md).
+The package's README lists what the project itself must provide: an `AGENTS.md` and a committed
+`Cargo.lock`. See [Put a shipped preset on a board](shipped-presets.md).
 
 ## Step 2 — provision the board on the Linux host { #provision-the-board-on-the-linux-host }
 
@@ -224,7 +224,7 @@ The Linux host needs:
 
 | What | Why |
 |---|---|
-| `nexus` 0.3.0 or later, and `mur` from murmur v0.16.0 or later, on the `PATH` | They run the board and its capsules. With a lower one, `provision` refuses and makes nothing |
+| `nexus` newer than 0.3.0, and `mur` from murmur v0.16.0 or later, on the `PATH` | They run the board and its capsules. With a lower one, `provision` refuses and makes nothing |
 | On Ubuntu 23.10 or later, mur's `mur-sealed` AppArmor profile, loaded as root: see [Install mur](https://docs.murmur.nexus/getting-started/install/) | AppArmor there stops `mur` from making the sandbox of the stages' capsules, and each one is refused with `E-CAP-005` |
 | The `claude` CLI, with a login or a [setup token](../reference/cli.md#claude-code-with-a-setup-token) | The capsules run on it. Log in with `claude auth login`, or export `CLAUDE_CODE_OAUTH_TOKEN` in the shell that runs `provision` |
 | rustup, with a toolchain | The board builds and tests the project with it. The cargo folder is made when it is absent |
@@ -249,13 +249,15 @@ nexus transit target provision local --board app --preset runtime-rust-sdlc --re
 
 [`target provision`](../reference/cli.md#running-a-board-on-a-named-target) clones the project into
 the board's folder, `~/.nexus/transit/boards/app/`, and installs the preset there without asking,
-reusing the project values in the committed `.preset-install.json`. It prints one JSON document:
+reusing the project values in the committed `.preset-install.json`. Before it starts the daemon it
+compiles the project's tests once, so the first run can take as long as a full build. It prints one
+JSON document:
 
 | Key | Value |
 |---|---|
 | `boardId` | The board's id, such as `brd_01a27847a64273f5b705a72af1305f23` |
 | `project` | The board's folder, such as `/home/you/.nexus/transit/boards/app`. Every board command on the host takes it as `--project` |
-| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.14.1 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
+| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.15.0 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
 | `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown |
 | `state` | `ready`, or `needs-person` with the items under `handOver` |
 
@@ -268,7 +270,7 @@ Each `handOver` item is this host's own setup, with the `command` that does it:
 | `readiness` | `E-RUN-064` and `nexus-login` | Two items for one problem: log the `claude` CLI in as this user with `claude auth login`, or export `CLAUDE_CODE_OAUTH_TOKEN` in the shell that runs `provision` |
 | `readiness` | `E-CAP-005` | The host stops `mur` from making the capsules' sandbox. On Ubuntu, load mur's `mur-sealed` AppArmor profile as root with the commands in the item's `why` |
 | `readiness` | `E-RUN-008`, `E-CAP-014`, or another code | An artifact missing, `GITHUB_TOKEN` not set, or another `mur doctor` finding: run the `command` given |
-| `daemon` | `start-command` | `board.sh start` stopped before the daemon, for example `board.sh start: no active rust toolchain; set RUSTUP_TOOLCHAIN`. It needs a rustup toolchain and a GitHub token with every permission the board uses. The item's `why` says what stopped it: when its checks fail, everything that is missing is listed after `Missing:`. `.nexus/transit/board/daemon.log` holds the result of each check |
+| `daemon` | `start-command` | `board.sh start` stopped before the daemon, for example `board.sh start: no active rust toolchain; set RUSTUP_TOOLCHAIN`. It needs a rustup toolchain, a GitHub token with every permission the board uses, the project's [extra programs](shipped-presets.md#extra-programs) and a trunk whose tests compile. The item's `why` says what stopped it: when its checks fail, everything that is missing is listed after `Missing:`. `.nexus/transit/board/daemon.log` holds the result of each check |
 
 Then run the same `provision` again. A second run lists the installs it ran again under `retried`
 and starts the daemon once `board.sh start` gets through, printing `"daemon": {"running": true, …}`.

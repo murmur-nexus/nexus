@@ -2,7 +2,8 @@
 // quoted scalar value is replaced by rewriting that one scalar with the YAML library, so
 // any character is safe and the rest of the file stays byte for byte; a scalar that is
 // exactly one boolean placeholder becomes a YAML boolean, and one that is exactly one
-// integer placeholder a plain YAML integer (no tag, no quotes). Everywhere else (other text
+// integer placeholder a plain YAML integer (no tag, no quotes). A scalar that is exactly one
+// list placeholder and a direct item of a flow list becomes the list's items. Everywhere else (other text
 // files, YAML comments and block scalars) the value is spliced as text, and a value that
 // holds a quote, backslash, dollar, backtick, NUL or line break is refused there, never
 // escaped. A credential placeholder becomes the bare name of the variable the board reads
@@ -12,7 +13,7 @@
 // install leaves each machine parameter's placeholder in the preset file, and reading the
 // preset fills it in (`fillNamedParameters`).
 
-import { isCollection, LineCounter, parseAllDocuments, stringify, visit, type Scalar } from "yaml";
+import { isCollection, isScalar, isSeq, LineCounter, parseAllDocuments, stringify, visit, type Scalar, type YAMLSeq } from "yaml";
 
 import type { ParameterValue } from "./values.js";
 import { valueText } from "./values.js";
@@ -39,7 +40,7 @@ export interface PackageFileBytes {
 /** A value, typed, with its declared parameter type. */
 export interface SubstitutionValue {
   value: ParameterValue;
-  type: "text" | "path" | "boolean" | "select" | "integer";
+  type: "text" | "path" | "boolean" | "select" | "integer" | "list";
 }
 
 export interface RenderResult {
@@ -158,6 +159,14 @@ interface ScalarSpan {
   node: Scalar;
   isKey: boolean;
   inFlow: boolean;
+  /** The list it is a direct item of. */
+  seq: YAMLSeq | null;
+}
+
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
 }
 
 /** The new source of a scalar whose value is `v`: the YAML library's own rendering, kept to one line. */
@@ -169,6 +178,37 @@ function yamlScalar(v: string, style: Scalar["type"], inFlow: boolean): string {
     out = stringify(v, { lineWidth: 0, minContentWidth: 0, defaultStringType: "QUOTE_DOUBLE" }).replace(/\n$/, "");
   }
   return out;
+}
+
+/** The type and place of each piece of source yaml keeps with a flow list: commas, spaces, comments, line breaks. */
+type Piece = { type: string; offset: number; source: string };
+
+/**
+ * The edits that take the item `span` out of the flow list `seq`, with the comma before it,
+ * or for the first item the comma after it. Space around the comma goes too, but a comment
+ * between the comma and the item stays. `seq` was parsed with `keepSourceTokens`.
+ */
+function removeItem(seq: YAMLSeq, span: ScalarSpan): Edit[] {
+  const token = seq.srcToken;
+  const items = token?.type === "flow-collection" ? token.items : [];
+  // A scalar that is an item by itself stands in `value`; yaml moves it there from `key`.
+  const at = items.findIndex((i) => i.value?.offset === span.start);
+  const isComma = (p: Piece) => p.type === "comma";
+  const end = (p: Piece) => p.offset + p.source.length;
+  const blank = (pieces: readonly Piece[]) => pieces.every((p) => p.type === "space" || p.type === "newline");
+  const cut = (start: number, stop: number): Edit => ({ start, end: stop, text: "" });
+  const before: readonly Piece[] = at > 0 ? items[at].start : [];
+  const first = before.findIndex(isComma);
+  if (first !== -1) {
+    if (blank(before.slice(first + 1))) return [cut(before[first].offset, span.end)];
+    return [cut(before[first].offset, end(before[first])), cut(span.start, span.end)];
+  }
+  const after: readonly Piece[] = [...((items[at]?.value as { end?: Piece[] } | undefined)?.end ?? []), ...(items[at + 1]?.start ?? [])];
+  const next = after.findIndex(isComma);
+  if (next === -1) return [cut(span.start, span.end)];
+  const space = after[next + 1]?.type === "space" && after[next + 2]?.type !== "comment" ? end(after[next + 1]) : end(after[next]);
+  if (blank(after.slice(0, next))) return [cut(span.start, space)];
+  return [cut(span.start, span.end), cut(after[next].offset, space)];
 }
 
 /** Whether `offset` sits after a `#` that starts a comment on its line (start of line or after whitespace). */
@@ -183,7 +223,7 @@ function renderYaml(text: string, rel: string, fill: Fill, occ: Occurrence[]): R
   const packageErrors: string[] = [];
   const refusals: string[] = [];
   const lineCounter = new LineCounter();
-  const docs = parseAllDocuments(text, { lineCounter, prettyErrors: true });
+  const docs = parseAllDocuments(text, { lineCounter, prettyErrors: true, keepSourceTokens: true });
   const docList = Array.isArray(docs) ? docs : [docs];
   const parseErrors = docList.flatMap((d) => d.errors);
   if (parseErrors.length > 0) {
@@ -199,12 +239,13 @@ function renderYaml(text: string, rel: string, fill: Fill, occ: Occurrence[]): R
       Scalar(key, node, ancestors) {
         if (node.range === undefined || node.range === null) return;
         const inFlow = ancestors.some((a) => isCollection(a) && a.flow === true);
-        spans.push({ start: node.range[0], end: node.range[1], node, isKey: key === "key", inFlow });
+        const parent = ancestors.at(-1);
+        spans.push({ start: node.range[0], end: node.range[1], node, isKey: key === "key", inFlow, seq: isSeq(parent) ? parent : null });
       },
     });
   }
   const starts = lineStarts(text);
-  const edits: { start: number; end: number; text: string }[] = [];
+  const edits: Edit[] = [];
   const replacedScalars = new Set<ScalarSpan>();
   for (const o of occ) {
     // A left placeholder is not this render's to judge or fill; the full render judges it.
@@ -237,11 +278,30 @@ function renderYaml(text: string, rel: string, fill: Fill, occ: Occurrence[]): R
         `start of a value, where YAML reads { as a mapping); a ${noun(o.ns)} may stand only in a value: write "${written(o)}"`,
     );
   }
+  const listsFilled = new Set<YAMLSeq>();
   for (const span of replacedScalars) {
     const source = typeof span.node.value === "string" ? span.node.value : String(span.node.value);
     const whole = /^\{\{\s*param\.([^{}]*?)\s*\}\}$/.exec(source);
     let out: string;
     const lone = whole === null ? undefined : values.get(whole[1]);
+    // An anchor or a tag belongs to one value, so a list placeholder that carries one is text.
+    if (lone?.type === "list" && span.seq !== null && span.node.anchor === undefined && span.node.tag === undefined) {
+      const where = `${rel} line ${lineAt(starts, span.start)}: ${written({ ns: "param", name: whole![1] })}`;
+      if (span.seq.flow !== true) {
+        packageErrors.push(`${where} is an item of a list written with dashes; a list parameter may fill only a list written as [ … ]`);
+        continue;
+      }
+      if (listsFilled.has(span.seq)) {
+        packageErrors.push(`${where} is the second list parameter in one list; a list written as [ … ] may hold only one`);
+        continue;
+      }
+      listsFilled.add(span.seq);
+      const held = new Set(span.seq.items.filter((i): i is Scalar => isScalar(i) && i !== span.node).map((i) => fillAll(fill, i.source ?? String(i.value))));
+      const items = valueText(lone.value).split(" ").filter((i) => i !== "" && !held.has(i));
+      if (items.length === 0) edits.push(...removeItem(span.seq, span));
+      else edits.push({ start: span.start, end: span.end, text: items.map((i) => yamlScalar(i, "PLAIN", true)).join(", ") });
+      continue;
+    }
     if (lone !== undefined && (lone.type === "boolean" || lone.type === "integer")) {
       out = valueText(lone.value);
     } else {
