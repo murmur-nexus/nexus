@@ -476,9 +476,30 @@ rs_verification() { # rs_verification <verification.md>
   printf '````\n\n</details>\n\n'
 }
 
-rs_contracts() {
-  { git diff --name-only origin/$STACK_TRUNK -- contracts 2>/dev/null; git ls-files -o --exclude-standard -- contracts 2>/dev/null; } | sort -u | grep '\.md$' || true
+# The card's contract, in the clone's git-ignored .transit/. Prints nothing when there is none.
+RS_CONTRACT=.transit/contract.md
+rs_contracts() { [ ! -f "$RS_CONTRACT" ] || echo "$RS_CONTRACT"; }
+
+# Contracts in the commits the board would push, as "<short sha> <path>": the card's contract under any name,
+# or a contract table under contracts/. Every commit counts, so one added and then deleted is found too, and so is one a merge commit adds.
+rs_committed_contracts() {
+  local want="" c blob path
+  [ ! -f "$RS_CONTRACT" ] || want="$(git hash-object -- "$RS_CONTRACT")"
+  for c in $(git rev-list --reverse "origin/$STACK_TRUNK..HEAD"); do
+    git -c core.quotePath=false diff-tree -c --no-commit-id --no-renames --diff-filter=AM -r --root "$c" | while IFS=$'\t' read -r blob path; do
+      blob="$(awk '{ print $(NF-1) }' <<< "$blob")"   # a merge commit's line names one blob per parent before its own
+      if [ "$blob" != "$want" ]; then
+        case "$path" in contracts/*.md) ;; *) continue ;; esac
+        [ -n "$(rs_rows <(git cat-file blob "$blob"))" ] || continue
+      fi
+      echo "$(git rev-parse --short "$c") $path"
+    done
+  done
 }
+
+# Where Observe puts the contracts of merged cards for Plan to read, outside /tmp and the clones: one folder per board,
+# named after the folder that holds the board's clones.
+rs_contract_shelf() { printf '%s/contracts/%s' "${RSDLC_VERIFY_DIR:?}" "$(printf '%s' "$1" | tr / _)"; }
 
 rs_lint() {
   local cardkind="${kind:-}"   # the card's kind, before `kind` below becomes a claim's
@@ -569,7 +590,7 @@ rs_weakened() {
   [ "${kind:-}" = contract-change ] && return 0
   local st p n src gone added ignored
   git diff --name-status --no-renames "origin/$STACK_TRUNK" 2>/dev/null | while read -r st p; do
-    printf '%s' "$p" | grep -Eq '^(contracts/|(crates/[^/]+/)?tests/)' || continue
+    printf '%s' "$p" | grep -Eq '^(crates/[^/]+/)?tests/' || continue
     printf '%s' "$p" | grep -Eq '(^|/)tests/(golden|fixtures)/' && continue
     case "$st" in
       D) echo "$p: deleted" ;;
@@ -661,4 +682,13 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = lock ]; then
   mkdir -p .transit
   { echo "# regress proofs this card added (sha256  path)"; rs_regress_files | xargs -r sha256sum; } > .transit/proof-lock.txt
   cat .transit/proof-lock.txt
+fi
+
+# `lib.sh contracts`, run first by Plan: copies the contracts of merged cards to .transit/earlier/.
+if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = contracts ]; then
+  cd "$(git rev-parse --show-toplevel)" || exit 2
+  shelf="$(rs_contract_shelf "$(dirname "$(pwd -P)")")"
+  mkdir -p .transit/earlier && rm -f -- .transit/earlier/*.md
+  cp "$shelf/"*.md .transit/earlier/ 2>/dev/null || { echo "no earlier contracts on this board"; exit 0; }
+  ls .transit/earlier
 fi

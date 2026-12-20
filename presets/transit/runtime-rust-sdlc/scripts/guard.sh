@@ -25,6 +25,8 @@ marked="$(rs_conflict_markers)"
 [ -z "$marked" ] || fail "conflict markers are still in: $marked"
 
 seal="$(rs_verify_seal "$D/seals/$card_id.manifest")" || fail "$seal"
+held="$(rs_committed_contracts)"
+[ -z "$held" ] || fail "a contract is in a commit and would reach the remote: $(tr '\n' ';' <<< "$held") Take it out of the commit that added it (git reset --soft to the commit before, then commit the rest again)."
 
 regress="$(bash "$RS_HERE/regress.sh")"; rrc=$?
 printf '%s\n' "$regress"
@@ -64,8 +66,7 @@ for side in main result; do
   rm -f "$log" "$msgs"
   rm -rf -- "$bundle/$side/target"
 done
-for c in $(rs_contracts); do git show "HEAD:$c" > "$bundle/criteria/$(basename "$c")" 2>/dev/null || true; done
-[ -n "$(ls "$bundle/criteria")" ] || broke "there is no contract under contracts/, so Verify has no criteria"
+cp "$RS_CONTRACT" "$bundle/criteria/contract.md" || broke "could not copy the contract, so Verify has no criteria"
 cp "$RS_HERE/variations.sh" "$bundle/variations.sh" || broke "could not copy variations.sh for Verify"
 printf '%s\n' "$regress" | grep -E '^variation | \(under ' > "$D/evidence/$number/variations.log" || true
 host="$(rs_host_record "$reviewed" "$bundle")"; [ -z "$host" ] || rs_note "Guard: $host"

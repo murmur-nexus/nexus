@@ -7,6 +7,11 @@ export RSDLC_HOST=1
 T="$(rs_board)"; P="$(rs_project)"; D="$(rs_data)"
 mkdir -p "$D/evidence/$number"
 printf '%s\n' "$T" > "$workspace/board-dir"     # the card's effect measure (preset.yaml, effect:) runs in this workspace and finds the board's scripts from here
+# The card merged: its contract joins the ones later cards can read.
+if [ -f "$D/evidence/$number/contract.md" ]; then
+  mkdir -p "$D/contracts" && cp "$D/evidence/$number/contract.md" "$D/contracts/$number.md"
+  shelf="$(rs_contract_shelf "$(cd "$P" && pwd -P)-clones")" && mkdir -p "$shelf" && cp "$D/contracts/"*.md "$shelf/" || rs_note "Observe: could not copy the contracts to where Plan reads them."
+fi
 # Skip when an Observe started after this card merged.
 start="$(date +%s)"; stamp="$D/seals/observed.at"; mkdir -p "$D/seals"
 url="$(git -C "$P" remote get-url origin)" || { echo "the project has no origin" >&2; exit 1; }
@@ -68,7 +73,7 @@ if [ "$gate_ok" = 1 ] && [ "$RSDLC_COVERAGE" = on ] && ! stack_scoped; then
   kpct="$(stack_coverage capsule 2>/dev/null)"; [ -n "$kpct" ] && rs_coverage_raise "$kpct" capsule
 fi
 proofs="$(grep -h -c '#\[test\]' tests/*.rs 2>/dev/null | paste -sd+ | bc 2>/dev/null || echo '?')"
-contracts="$(ls contracts/*.md 2>/dev/null | wc -l)"
+contracts="$(ls "$D/contracts/"*.md 2>/dev/null | wc -l)"
 
 proposals=()
 if [ "$gate_ok" = 0 ] && [ "$busy" = 0 ]; then
@@ -82,7 +87,7 @@ srcs="$(stack_proof_sources)"
 for f in $([ "${RSDLC_PROPOSE_GAPS:-off}" = on ] && stack_flags); do
   [ -n "$srcs" ] && grep -q -- "$f" $srcs 2>/dev/null && continue
   missing="$missing $f"
-  proposals+=("proof-gap|Add an end to end proof for flag $f|The program advertises $f in --help but no end to end proof mentions it. Write a contract with a proof that runs the real binary with $f.")
+  proposals+=("proof-gap|Add an end to end proof for flag $f|The program advertises $f in --help but no end to end proof mentions it. Add a test that runs the real binary with $f.")
 done
 
 {

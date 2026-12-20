@@ -54,7 +54,7 @@ The board's state, the card files and each machine's own install stay out of git
 | `cards/` | Card files for `nexus transit import` | Ignored by the project's `.gitignore` ([Ignore lines](#ignore-lines)) |
 | `board/` | The board's state: cards, reports, deliverables, events, log and subscribers. Read it through `nexus transit`, never by hand | Ignored by `.nexus/transit/.gitignore` |
 | `scripts/crd_*/`, `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Script stages' logs, and the manifests nexus writes beside a capsule's own when it launches or resumes it. A `.nexus-model-` copy carries a preset's [`model`](../reference/preset.md#choosing-the-model-for-a-stage-or-track) | Ignored by `.nexus/transit/.gitignore` |
-| `<project>/.nexus/transit-run/` | runtime-rust-sdlc's run data on the board's host: seals and evidence | Ignored by the project's `.gitignore` |
+| `<project>/.nexus/transit-run/` | runtime-rust-sdlc's run data on the board's host: seals, evidence and the contracts of merged cards | Ignored by the project's `.gitignore` |
 
 A preset that ships no `.gitignore` gets one from the first `nexus transit` command that opens the
 board, listing `board/`, `scripts/crd_*/` and the manifests nexus writes. Transit writes it only when
@@ -137,7 +137,7 @@ artifacts: this clone never runs the board, and the board's host installs them i
 [Step 2](#provision-the-board-on-the-linux-host).
 
 ```
-nexus transit preset install: runtime-rust-sdlc 0.15.0 into /home/you/src/app/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.16.0 into /home/you/src/app/.nexus/transit (first install)
 parameters
   transport             set1-process                              default
   install_set1_process  true                                      default
@@ -150,7 +150,7 @@ parameters
   …
 files
   …
-  not placed proving/ (147 files): placed only when proving is true
+  not placed proving/ (146 files): placed only when proving is true
 git
   excluded  /.nexus/transit/.preset-install.local.json
   excluded  /.nexus/transit/capsules/set1-process/builder/murmur.yaml
@@ -257,7 +257,7 @@ JSON document:
 |---|---|
 | `boardId` | The board's id, such as `brd_01a27847a64273f5b705a72af1305f23` |
 | `project` | The board's folder, such as `/home/you/.nexus/transit/boards/app`. Every board command on the host takes it as `--project` |
-| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.15.0 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
+| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.16.0 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
 | `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown |
 | `state` | `ready`, or `needs-person` with the items under `handOver` |
 

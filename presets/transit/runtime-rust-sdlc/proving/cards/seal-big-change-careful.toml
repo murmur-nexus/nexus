@@ -23,8 +23,8 @@ outcome = "success"
 summary = "committed the contract and chose the standard reviewer"
 commit = "plan(#{number}): demo contract"
 patch = "plan-demo.diff"
-write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-big-change.txt" }
-deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = "contracts/demo.md" }, { kind = "touch-list", uri = ".transit/touch.txt" } ]
+write = { ".transit/contract.md" = "contract-demo-plan.md", ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-big-change.txt" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = ".transit/contract.md" }, { kind = "touch-list", uri = ".transit/touch.txt" } ]
 
 [[canary.person]]
 at = "Route"
