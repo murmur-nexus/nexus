@@ -73,6 +73,11 @@ export interface StubRunBehaviour {
   exit?: number;
   /** Default 50. */
   delayMs?: number;
+  /**
+   * When the clock of `--deadline=N` starts: with the stub's process (default), or, for a
+   * single capsule, when its task arrives, so a slow launch takes nothing from the N seconds.
+   */
+  deadlineFrom?: "start" | "task";
   stderr?: string;
   /** Default a fresh `ses_` id per run. */
   sessionId?: string;
@@ -427,7 +432,10 @@ function serveRun(state) {
     fs.appendFileSync(${JSON.stringify(signalsFile)}, JSON.stringify({ sessionId, formationId, signal: "SIGTERM", afterMs: Date.now() - started }) + "\\n");
     end(143);
   });
-  if (deadline !== undefined) setTimeout(() => end(1, "error[E-RUN-053]: deadline reached"), Number(deadline) * 1000);
+  const armDeadline = () => {
+    if (deadline !== undefined) setTimeout(() => end(1, "error[E-RUN-053]: deadline reached"), Number(deadline) * 1000);
+  };
+  if (behaviour.deadlineFrom !== "task" || roster !== undefined) armDeadline();
 
   if (roster !== undefined) {
     formationId = behaviour.formationId ?? "frm_" + hex();
@@ -482,7 +490,10 @@ function serveRun(state) {
       fs.appendFileSync(${JSON.stringify(messagesFile)}, JSON.stringify({ sessionId, text, contextId, at: Date.now() }) + "\\n");
       const id = "tsk_" + hex();
       res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { task: { id, contextId: contextId ?? "ctx_stub", status: { state: "TASK_STATE_SUBMITTED" } } } }));
-      if (++tasks === 1) finish();
+      if (++tasks === 1) {
+        if (behaviour.deadlineFrom === "task") armDeadline();
+        finish();
+      }
     });
   });
   server.listen(0, "127.0.0.1", () => {
