@@ -1,4 +1,4 @@
-# runtime-rust-sdlc 0.15.0
+# runtime-rust-sdlc 0.16.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -9,7 +9,7 @@ from the change, and looks for the difference the card asked for.
 | Stage | What happens |
 |---|---|
 | Intake | A person approves the card by moving it to Plan |
-| Plan | A capsule writes what must be true when the change is done |
+| Plan | A capsule writes what must be true when the change is done, and tests for what must stay true |
 | Route | A script rebases the branch and picks how carefully to review |
 | Build | A capsule writes the code |
 | Review | A capsule reviews the diff |
@@ -18,6 +18,10 @@ from the change, and looks for the difference the card asked for.
 | Verify | A capsule checks the result against the plan, without seeing the diff |
 | Ship | A script opens the pull request, and merges it if you allow that |
 | Observe | A script checks the merged code and proposes follow-up cards |
+
+What must be true is the card's contract. It stays on the board: in the card's clone, and after the
+merge in `.nexus/transit-run/contracts/`, where the next cards' Plan reads it. No commit the board
+pushes holds one, so a project may ignore `contracts/` or use a folder of that name for itself.
 
 ## What you need
 

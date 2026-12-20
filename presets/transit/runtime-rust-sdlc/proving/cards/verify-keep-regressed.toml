@@ -20,11 +20,11 @@ move = "Plan"
 [[canary.steer]]
 at = "Plan"
 outcome = "success"
-summary = "committed the contract: one new criterion, two keep criteria"
-commit = "plan(#{number}): demo with keep criteria"
-patch = "plan-verify-keep.diff"
-write = { ".transit/plan.md" = "plan-standard.md" }
-deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = "contracts/demo.md" } ]
+summary = "wrote the contract: one new criterion, two keep criteria; committed a test"
+commit = "plan(#{number}): demo test"
+patch = "plan-demo.diff"
+write = { ".transit/contract.md" = "contract-verify-keep.md", ".transit/plan.md" = "plan-standard.md" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = ".transit/contract.md" } ]
 
 [[canary.steer]]
 at = "Route"

@@ -5,7 +5,7 @@
 [ -f "$(dirname "${BASH_SOURCE[0]}")/env.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 STACK_TRUNK="${RSDLC_TRUNK:-main}"
 # Paths only Plan may change, in the root package and in workspace members.
-STACK_PROTECTED_RE='^(contracts/|(crates/[^/]+/)?tests/|AGENTS\.md$|rust-toolchain)'
+STACK_PROTECTED_RE='^((crates/[^/]+/)?tests/|AGENTS\.md$|rust-toolchain)'
 # Paths only Review may add; matched before STACK_PROTECTED_RE.
 STACK_REGRESS_RE='^(tests|crates/[^/]+/tests)/regress_[^/]*\.rs$'
 # Test registries: whoever adds a test file declares it there.

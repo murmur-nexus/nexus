@@ -1,30 +1,3 @@
-diff --git a/contracts/demo.md b/contracts/demo.md
-new file mode 100644
-index 0000000..0a4b597
---- /dev/null
-+++ b/contracts/demo.md
-@@ -0,0 +1,21 @@
-+# Contract: demo
-+
-+## Request
-+Add --demo to the tally tool.
-+
-+## Claims
-+
-+| id | kind | claim | proof | threshold |
-+|----|------|-------|-------|-----------|
-+| C1 | new | --demo prints demo | e2e_demo::prints_demo | stdout demo |
-+
-+## Tests
-+- e2e_demo::prints_demo guards: --demo stops printing demo; no other test passes the flag
-+
-+## Other paths
-+none: the tool has one place that prints.
-+
-+## Split
-+Split: no
-+
-+Track: Review.standard
 diff --git a/tests/e2e_demo.rs b/tests/e2e_demo.rs
 new file mode 100644
 index 0000000..0797437

@@ -21,8 +21,8 @@ move = "Plan"
 at = "Plan"
 outcome = "success"
 summary = "steered Plan success"
-write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-prove-incomplete.txt", "contracts/demo.md" = "contract.md" }
-deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "touch-list", uri = ".transit/touch.txt" }, { kind = "contract", uri = "contracts/demo.md" } ]
+write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-prove-incomplete.txt", ".transit/contract.md" = "contract.md" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "touch-list", uri = ".transit/touch.txt" }, { kind = "contract", uri = ".transit/contract.md" } ]
 
 [[canary.steer]]
 at = "Route"

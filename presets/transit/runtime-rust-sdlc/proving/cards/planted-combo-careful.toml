@@ -21,7 +21,8 @@ outcome = "success"
 summary = "committed contract and proofs"
 commit = "Plan: max-line contract {number}"
 patch = "plan-maxline-careful.diff"
-deliverables = [ { kind = "plan", uri = "contracts/maxline.md" }, { kind = "contract", uri = "contracts/maxline.md" } ]
+write = { ".transit/contract.md" = "contract-maxline-careful.md" }
+deliverables = [ { kind = "plan", uri = ".transit/contract.md" }, { kind = "contract", uri = ".transit/contract.md" } ]
 
 [[canary.person]]
 at = "Route"
@@ -34,4 +35,4 @@ summary = "committed --max-line"
 commit = "feat: --max-line {number}"
 patch = "build-maxline-plant-combo.diff"
 write = { ".transit/gate.md" = "gate-pass.md" }
-deliverables = [ { kind = "build-record", uri = "docs/build-maxline.md" }, { kind = "plan", uri = "contracts/maxline.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+deliverables = [ { kind = "build-record", uri = "docs/build-maxline.md" }, { kind = "plan", uri = ".transit/contract.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]

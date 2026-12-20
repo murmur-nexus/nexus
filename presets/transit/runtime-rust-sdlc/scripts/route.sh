@@ -46,10 +46,6 @@ broke() { # broke <text...>   the script itself failed; no route, the card stall
 grep -qx '.transit/' .git/info/exclude 2>/dev/null || echo '.transit/' >> .git/info/exclude
 grep -qx '*.profraw' .git/info/exclude 2>/dev/null || echo '*.profraw' >> .git/info/exclude   # coverage output must never make a clone "dirty"
 
-if [ -n "$(git status --porcelain -- contracts 2>/dev/null)" ]; then
-  git add -- contracts && git commit -q -m "plan(#$number): contract" || broke "could not commit the contract Plan left uncommitted"
-  rs_note "Route: committed the contract Plan had left uncommitted."
-fi
 rs_fetch_trunk 2>.transit/fetch.err || broke "cannot fetch $STACK_TRUNK: $(rs_why .transit/fetch.err)"
 if [ -n "$(git rev-list HEAD..origin/$STACK_TRUNK 2>/dev/null | head -n 1)" ]; then
   git rebase -q --autostash origin/$STACK_TRUNK >/dev/null 2>&1 || { git rebase --abort >/dev/null 2>&1; refuse "The card's branch does not rebase onto $STACK_TRUNK: it changed files Plan changed. Plan again from the current $STACK_TRUNK."; }
@@ -81,6 +77,10 @@ if grep -qi '^Split: *yes' .transit/plan.md 2>/dev/null; then
   exit 0
 fi
 
+[ -f "$RS_CONTRACT" ] && [ -n "$(rs_rows "$RS_CONTRACT")" ] || refuse "There is no contract with criteria rows (| C1 | ...) at $RS_CONTRACT. Write it there and attach it as contract."
+held="$(rs_committed_contracts)"
+[ -z "$held" ] || refuse "A contract is in a commit and would reach the remote: $(tr '\n' ';' <<< "$held") Keep it only at $RS_CONTRACT, and take it out of the commit that added it (git reset --soft to the commit before, then commit the rest again). A later commit that deletes it is not enough."
+
 # Every card owes CHANGELOG.md an entry, so it is added to the declared files.
 if [ -f CHANGELOG.md ] && [ -s .transit/touch.txt ] && ! grep -qx 'CHANGELOG.md' .transit/touch.txt; then
   printf '\nCHANGELOG.md\n' >> .transit/touch.txt
@@ -93,7 +93,7 @@ fi
 
 # The host may raise Plan's track, never lower it.
 touched() { grep -v '^[[:space:]]*$' .transit/touch.txt 2>/dev/null; }
-code() { touched | grep -vE '(\.md$|^docs/|^contracts/|^\.config/test-classes\.tsv$)'; }
+code() { touched | grep -vE '(\.md$|^docs/|^\.config/test-classes\.tsv$)'; }
 contracts="$(rs_contracts)"
 want="$(grep -iE '^ *track: *`?Review\.(standard|careful)`?' .transit/plan.md 2>/dev/null | tail -n 1 | grep -oiE 'standard|careful' | tr 'A-Z' 'a-z')"
 why=""
@@ -125,7 +125,7 @@ dead="$(printf '%s\n' "$guards" | sed -n 's/^none //p' | tr '\n' ';')"
 seeded="$(stack_seed_build_cache)"; [ -n "$seeded" ] && rs_note "Route: capsule build cache: $seeded"
 
 rs_manifest_now > "$D/seals/$card_id.manifest"
-sha256sum .transit/plan.md >> "$D/seals/$card_id.manifest"   # Build re-attaches plan.md to pick the track; Guard refuses a changed one
+sha256sum "$RS_CONTRACT" .transit/plan.md >> "$D/seals/$card_id.manifest"   # Build re-attaches plan.md to pick the track; Guard refuses a changed one
 sum="$(sha256sum "$D/seals/$card_id.manifest" | cut -c1-16)"
 [ -s .transit/touch.txt ] || rs_note "Route: Plan wrote no .transit/touch.txt, so this card declares no paths and Nexus cannot hold it back for overlapping another."
 [ -f "$(rs_floor_file capsule)" ] && cp "$(rs_floor_file capsule)" .transit/coverage-floor

@@ -12,10 +12,10 @@ Source of the idea: the "slop into gold" talk (trust first from deterministic ch
 
 | # | Principle | How the board meets it | Evidence |
 |---|---|---|---|
-| 1 | Contract before code | Plan writes `contracts/<slug>.md`: a table of claims, each with kind, proof and threshold. `rs_lint` refuses a row with no threshold or a proof that does not exist | report: every card |
+| 1 | Contract before code | Plan writes `.transit/contract.md`, which no commit holds (section 0.16.0): a table of claims, each with kind, proof and threshold. `rs_lint` refuses a row with no threshold or a proof that does not exist | report: every card |
 | 2 | The builder never grades itself | Plan owns the contract and the e2e proofs; Review owns `tests/regress_*`; Build owns neither. Route stores a hash of Plan's files on the host, outside any clone; Verify re-checks it; Review checks commit authors | report: guard rows |
 | 3 | Verification gets the majority | Four of the ten stages are zero-token host scripts that only verify or prepare (Route, Verify, Observe; Host is a person). Plan spends its effort on proofs, not design. The measured share is in the report | report: spend |
-| 4 | What must keep holding outlives the card | Contracts and the tests a card needs are merged with the change; one-time checks are not. The whole suite runs on the host or in CI (`full_suite`). Weakening an earlier test or contract is refused at Route and Verify unless the card is `contract-change` | `setup/test-affected.sh` |
+| 4 | What must keep holding outlives the card | The tests a card needs are merged with the change, with one for each lasting `keep` criterion; the contract and one-time checks are not (section 0.16.0). The whole suite runs on the host or in CI (`full_suite`). Weakening an earlier test is refused at Route and Verify unless the card is `contract-change` | `setup/test-affected.sh` |
 | 5 | Corrections are checked, not hoarded | A finding is a rejection with its command. Review writes `tests/regress_<slug>.rs` only for a defect that could come back unnoticed. Observe turns a failing main into a card (and a missing proof only with `propose_proof_gaps`) | report: reject loop, Observe |
 | 6 | Proof must be able to fail | `mutate.sh` runs the proofs twice: at Route on main plus the new proofs (red: every `new` proof must fail), and at Review and Verify with the card's code put back as on main (every `new` proof must fail without it, every `keep` proof must pass) | report: mutation rows |
 | 7 | Loops are capped | See section 5 | report: cap card |
@@ -30,8 +30,8 @@ A stage exists only where work truly changes hands. The skill's boundary reasons
 | Stage | Executor | Boundary | What it does |
 |---|---|---|---|
 | Intake | person | gate (3) | A person approves a card by moving it to Plan |
-| Plan | capsule `planner` | independence (2), loop target (4) | Contract and proofs, red first. Splits or asks. Light design only: at most 10 lines |
-| Route | script, confirm_check (`route.sh check`) | authority (1): trusted host code; gate (3): a split parent waits, a card is HELD behind another that expects to touch the same files | Rebase on trunk; lint the contract; red check; vendor the dependencies for the capsules; note when trunk changed files Plan read; create the children of a split; seal Plan's files; keep Plan's touch list on the host. The check holds the card while another running card expects to touch the same files and, when the hold ends, rebases it onto the trunk that now has that card. 0 tokens |
+| Plan | capsule `planner` | independence (2), loop target (4) | The contract, and a test for each lasting `keep` criterion that has none (section 0.16.0). Splits or asks. Light design only: at most 10 lines |
+| Route | script, confirm_check (`route.sh check`) | authority (1): trusted host code; gate (3): a split parent waits, a card is HELD behind another that expects to touch the same files | Rebase on trunk; lint the contract; red check; vendor the dependencies for the capsules; note when trunk changed files Plan read; create the children of a split; refuse a missing contract or one in a commit; seal the contract, the plan and Plan's tests; keep Plan's touch list on the host. The check holds the card while another running card expects to touch the same files and, when the hold ends, rebases it onto the trunk that now has that card. 0 tokens |
 | Build | capsule `builder` | authority (1): the only stage that writes code and cannot touch proofs; loop target (4) | Smallest change that makes the proofs pass; records what it ran |
 | Review | capsule `reviewer` | independence (2) | One step that reads the change and runs the contract. Deterministic checks first, then the real program on inputs the proofs miss, then the diff |
 | Host | person | gate (3) | Resting place for a card with a handed-over proof. Holds the command |
@@ -50,7 +50,7 @@ A stage exists only where work truly changes hands. The skill's boundary reasons
 
 A card is one unit of work a person can describe in words: `request` (what a person should see the program do), `kind` (feature, fix, child, proof-gap, contract-change, revert), `parent` (where it came from), `commit_type`. Authored only; results are deliverables.
 
-Deliverable kinds: `plan`, `contract`, `split`, `seal`, `build-record`, `verdict`, `handover`, `proof-lock`, `change`, `observation`. Evidence documents live in `.transit/` in each clone (git ignores it), at most 40 lines each, and Ship copies the final ones to the board folder's `evidence/<n>/`.
+Deliverable kinds: `plan`, `contract`, `split`, `seal`, `build-record`, `verdict`, `handover`, `proof-lock`, `change`, `observation`. Evidence documents live in `.transit/` in each clone (git ignores it), at most 40 lines each, and Guard copies them, the contract included, to `.nexus/transit-run/evidence/<n>/`. Observe keeps a merged card's contract in `.nexus/transit-run/contracts/<n>.md`.
 
 ## 5. Loops and caps
 
@@ -79,7 +79,7 @@ A rejected card carries one note per finding to Build. A card that comes back mu
 
 ## 7. Stale files
 
-Work rests on current main at three points. Clones start from origin's trunk on every card (`fetch: true`). Route rebases on main before sealing. Ship rebases before it re-verifies, and its confirm_check rebases and re-proves every two minutes while the change waits. `Plan` is a waiting stage (`deps_must_reach_terminal`) so a child is planned only after the card it depends on has merged. Evidence is kept short and out of git, so it cannot go stale in the repo. The only long-lived files are the contracts and proofs, which run on every card.
+Work rests on current main at three points. Clones start from origin's trunk on every card (`fetch: true`). Route rebases on main before sealing. Ship rebases before it re-verifies, and its confirm_check rebases and re-proves every two minutes while the change waits. `Plan` is a waiting stage (`deps_must_reach_terminal`) so a child is planned only after the card it depends on has merged. Evidence is kept short and out of git, so it cannot go stale in the repo. The only long-lived files in the repo are the tests, which run on every card. The contracts of merged cards are kept on the board (section 0.16.0).
 
 ## 8. Decisions taken where the brief was silent
 
@@ -437,6 +437,27 @@ A contract held a `keep` criterion that ran the whole test suite. 14 of its test
 Verify gets no new program, grant or file: `git` and `diff` would invite it to compare the two trees, which it must not do. The program list in `planner.md` repeats the verifier manifests, and a test compares the two.
 
 Known limit: a `keep` criterion that fails on trunk can hide a second break behind the first failure. That is why the note is in the pull request, where a person sees which criterion showed nothing about the change.
+
+## 0.16.0: contracts stay on the board
+
+Until 0.15.0 Plan committed the contract as `contracts/<slug>.md`, so every pull request carried one file about the board's own process. A project whose `.gitignore` lists `contracts/` could not run a card: Plan's commit failed and Route, Guard and Verify found no criteria. Now the contract is a file of the board, and the tests are what the project keeps.
+
+| Decision | Why |
+|---|---|
+| One fixed path, `.transit/contract.md` (`RS_CONTRACT` in `scripts/lib.sh`) | A clone holds one card, so a name per card only has to be searched for. Git ignores `.transit/` in every clone |
+| The seal is a line in the card's manifest, beside those of `plan.md` and Plan's tests | `rs_verify_seal` already checks each line at Guard, and in Ship after a rebase. An edited and a deleted contract are refused with no new code |
+| Route and Guard look for contracts commit by commit (`rs_committed_contracts`) | The whole branch is pushed, so a contract that a later commit deletes is still on the remote. Merge commits are read against all their parents, so the trunk's own files do not count |
+| Under `contracts/` only a file with criteria rows counts; elsewhere only the card's own contract | A project may use a folder of that name for something else |
+| A missing contract returns the card to Plan instead of stalling it | Plan can fix it without a person |
+| Observe keeps only the contracts of merged cards | A contract of a card that was dropped says nothing about the trunk |
+| Plan reads them from `<verify_dir>/contracts/<board>/` through a read grant, with `lib.sh contracts` | No script runs in a clone before Plan, so nothing can put them there for it. `board.sh start` makes the folder. No other capsule has the grant: Verify must judge by this card's contract alone |
+| Plan commits a test for each lasting `keep` criterion, or says why it cannot (`## Kept by tests` in `plan.md`) | The contract is not merged, so only a test still holds the behaviour when the card is done. Review checks the list |
+
+Known limits:
+
+- The pull request text and the squash message still show Verify's criteria table.
+- A Plan capsule can read the kept contracts of every board that shares its `verify_dir`.
+- A clone that is rebuilt loses `.transit/`, and the contract with it, so its card restarts at Plan.
 
 ## 11. Validation
 
