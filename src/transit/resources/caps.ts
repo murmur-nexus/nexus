@@ -54,7 +54,8 @@ export function capsuleKeyOf(roster: RunRoster): string {
   return `roster:${sha256Of(roster.file) ?? "unreadable"}`;
 }
 
-function resourcesOf(manifestFile: string): Record<string, unknown> | null {
+/** A manifest's `capabilities.resources` as written, `{}` when it has none; null when the file does not read or parse. */
+export function resourcesOf(manifestFile: string): Record<string, unknown> | null {
   let parsed: unknown;
   try {
     parsed = parseYaml(fs.readFileSync(manifestFile, "utf8"));
@@ -68,6 +69,20 @@ function resourcesOf(manifestFile: string): Record<string, unknown> | null {
 
 function isMapping(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function positive(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function limitsIn(resources: Record<string, unknown>): { memoryBytes: number | null; cpuPercent: number | null } {
+  const memory = positive(resources.cgroup_memory_bytes);
+  return { memoryBytes: memory === null ? null : Math.floor(memory), cpuPercent: positive(resources.cgroup_cpu_percent) };
+}
+
+/** The two limits as the manifest declares them; null for one it does not declare, and for both when it cannot be read. */
+export function declaredLimits(manifestFile: string): { memoryBytes: number | null; cpuPercent: number | null } {
+  return limitsIn(resourcesOf(manifestFile) ?? {});
 }
 
 /**
@@ -87,10 +102,9 @@ export function capsOf(roster: RunRoster, capsules: number): Caps {
   if (resources === null) {
     return { memoryBytes: MUR_DEFAULT_CGROUP_MEMORY_BYTES, cores: DEFAULT_CORES_PER_CAPSULE, note: "the manifest could not be read; mur's defaults" };
   }
-  const memory = resources.cgroup_memory_bytes;
-  const cpu = resources.cgroup_cpu_percent;
+  const { memoryBytes, cpuPercent } = limitsIn(resources);
   return {
-    memoryBytes: typeof memory === "number" && Number.isFinite(memory) && memory > 0 ? Math.floor(memory) : MUR_DEFAULT_CGROUP_MEMORY_BYTES,
-    cores: typeof cpu === "number" && Number.isFinite(cpu) && cpu > 0 ? cpu / 100 : DEFAULT_CORES_PER_CAPSULE,
+    memoryBytes: memoryBytes ?? MUR_DEFAULT_CGROUP_MEMORY_BYTES,
+    cores: cpuPercent === null ? DEFAULT_CORES_PER_CAPSULE : cpuPercent / 100,
   };
 }

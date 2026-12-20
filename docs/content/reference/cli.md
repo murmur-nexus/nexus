@@ -595,7 +595,7 @@ value or writes a file, also with `--no-install`. When one is too low, missing o
 refuses and exits 1:
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.17.0 needs mur 0.16.0 or later and this one is 0.15.0.
+nexus transit preset install: runtime-rust-sdlc 0.17.1 needs mur 0.16.0 or later and this one is 0.15.0.
 nothing was written
 ```
 
@@ -688,7 +688,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.17.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.17.1 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -1032,7 +1032,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
 
 ```json
 {"schema":1,
- "package":{"name":"runtime-rust-sdlc","version":"0.17.0"},
+ "package":{"name":"runtime-rust-sdlc","version":"0.17.1"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.15.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -2149,9 +2149,9 @@ The section is left out when no card is listed. A capsule's `return_to` is not l
 
 #### What `capacity` prints
 
-`nexus transit capacity [--project <dir>] [--preset <file>]` prints four sections. It exits 0, 1
-when there is no board or the preset does not load, and 2 on a usage error. It never creates the
-board and starts nothing.
+`nexus transit capacity [--project <dir>] [--preset <file>]` prints five sections. It exits 0, 1
+when there is no board or the preset does not load, and 2 on a usage error. It only reads: it never
+creates the board, starts nothing and changes no limit.
 
 ```
 host
@@ -2169,6 +2169,17 @@ profiles
   Work  caps (0 of 3 runs measured): 3 GiB, 2.0 cores
   Review  expected_memory (1 of 3 runs measured): 6 GiB, 1.0 cores
 
+suggested limits
+  a limit is the largest measured peak × 1.5, rounded up to the next 512 MiB or half a core; nothing is changed here
+  Design  measured in 12 runs: peak 0.7 GB, 0.8 cores
+    memory  1 GiB, based on 12 runs (now 2 GiB), lower than now: --set design_memory_bytes=1073741824
+    cpu  1.5 cores, based on 12 runs (now 2.0 cores), lower than now: --set design_cpu_percent=150
+  Work  no measured run yet, so nothing to suggest
+  Review  measured in 1 run: peak 2.1 GB, 1.0 cores
+    memory  3 GiB, based on 1 run (now 2 GiB, reached by a run): --set review_memory_bytes=3221225472
+    cpu  1.5 cores, based on 1 run (now 1.0 cores, reached by a run): --set review_cpu_percent=150
+  apply  nexus transit preset install /home/you/presets/demo --project /home/you/src/app --set review_memory_bytes=3221225472 --set review_cpu_percent=150
+
 waiting on capacity
   #2 "Fix signup" (Work): capacity: memory: this run may need 3.2 GB; 1.1 GB is free after a 1 GiB reserve and what running capsules may still use; released when memory frees, or once no capsule runs on this machine
 ```
@@ -2178,6 +2189,7 @@ waiting on capacity
 | `host` | The host's available and total memory, the reserve set by `capacity.memory_reserve`, and the CPU budget: vCPUs × `capacity.cpu_factor`. Where the host reports no available memory, the memory line reads `memory  not checked: <reason>; <total> total; reserve …`, for example `not checked: no MemAvailable in /proc/meminfo (Transit reads available memory only on Linux)`. The `measurement` line says whether runs can be measured on this host, or why not: `unavailable: <reason>; expected peaks are each capsule's caps` |
 | `running` | Every capsule run on this machine, on any board: what it holds now (`unknown` before its first reading), what it may still grow to, and its expected cores. Another board's run is named by its project folder and stage. A `total` line follows, or `(none)` |
 | `profiles` | One line per stage address that runs something: `measured from <n> runs` with the expected peak, cores, ramp and spacing, `expected_memory (<m> of 3 runs measured)` with the stage's setting, or `caps (<m> of 3 runs measured)` with the caps it uses until then, how many measured runs were counted as their whole Murmur scope (below), and the reason the last run was not measured |
+| `suggested limits` | For each stage address that runs a capsule: the peaks of its measured runs, a suggested memory limit and CPU limit, and how to apply each ([below](#suggested-limits)) |
 | `waiting on capacity` | Each card the next pass would hold on a limit, with its wait line, or `(none)` |
 
 A run that `mur` placed in a scope of its own is measured from that whole scope, Murmur's helper
@@ -2190,6 +2202,48 @@ A `profiles` line says so:
 | `measured from <n> runs` | `<k>` of them | `, <k> counted as their whole Murmur scope with the supervisor's helper processes` before the colon |
 | `expected_memory …` or `caps …` | `<k>`, one or more | `; <k> measured runs counted as their whole Murmur scope with the supervisor's helper processes` (`1 measured run counted as its …` for one), before `; last unmeasured:` |
 | any | none | nothing |
+
+##### Suggested limits
+
+A suggestion appears after one measured run. It comes from the largest peak among the newest 20 runs
+of the capsule at that address. [How a run is measured](../concepts/transit.md#how-a-run-is-measured)
+says what a peak is.
+
+| Text | Meaning |
+|---|---|
+| `based on <n> runs` | The measured runs the suggestion comes from. One small card says little about a large one, so lower a limit only after several |
+| `now <limit>` | The limit in the capsule's manifest: `the same` when it equals the suggestion, `4 GiB, mur's default` or `no limit` when the manifest declares none |
+| `reached by a run` | A run's peak was at least 95% of the present limit, so it may have needed more than was measured. The peak also counts `mur` itself, which the limit does not cover, so it can be above the limit |
+| `lower than now` | The suggestion is below the present limit. A run that needs more memory than its limit is killed, and one that needs more CPU gets slower |
+| `the most <parameter> allows`, `the least <parameter> allows` | The preset parameter's `max` or `min` set the value |
+| `all this host has` | The host's vCPUs set the value |
+| `set by <address>` | Another address uses the same setting, and its runs peaked higher |
+| `cores from <k> of <n> runs` | Only `<k>` of the measured runs have a cores peak. The CPU suggestion comes from those |
+| `cores on average (no peak recorded)` | The runs have no cores peak: they ended before a second reading, or an older nexus recorded them. No CPU limit is suggested from an average |
+
+`--set <parameter>=<value>` names the [preset parameter](#installing-a-preset) behind the limit. The
+`apply` line is the whole `preset install` command, with each `--set` that raises a limit. Add the
+others by hand. When no suggestion raises a limit, the line ends in `, with the --set values you want`:
+replace those words with your own `--set`. When the package it names is newer than the installed one,
+the line says that it also upgrades the preset.
+
+When no `--set` applies a limit, the line names the manifest and the key to edit, and the reason:
+
+| Reason | Cause |
+|---|---|
+| `this preset was not installed from a package` | `.nexus/transit/` has no install record |
+| `the package <name> it was installed from cannot be read here` | Neither the folder it was installed from nor the presets beside this nexus hold the package |
+| `the package at <folder> is <version>, older than the installed <version>` | `preset install` refuses an older package |
+| `the package does not hold this manifest` | The manifest is your own, or is outside `.nexus/transit/` |
+| `this manifest was changed by hand, and an install keeps it` | `preset install` writes its own copy beside an edited file |
+| `the package has no setting for it` | The package writes the limit as a fixed value, or declares none |
+
+An installed capsule has no `now`, because its manifest cannot be read here: set the limits where that
+capsule is written. A team gets no suggestion: each member's capsule has its own limits.
+
+Applying a limit changes the capsule's manifest, and a changed manifest starts a new profile. The
+address then shows no measured run. Until 3 runs are measured, the scheduler expects the new limits, or
+the stage's [`expected_memory`](preset.md#stage-keys) for memory when it sets one.
 
 The [`--max-capsules`](#running-the-board) count belongs to the driver that was started with it,
 so `capacity` and `status` do not apply it.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.1
+
+- **README.md says how to size a new project.** "Size a new project" goes from one measured card to the limits `nexus transit capacity` suggests, and gives the limits Murmur uses for a large workspace. No default changes.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files. Only the version comment in `preset.yaml`, README.md, this file and VERSION change on the board. The `suggested limits` section needs a nexus newer than 0.3.0.
+
 ## 0.17.0
 
 - **Pull request titles name no card.** A title is `<commit type>: <card title>`. Before, it was `<commit type>(#<card number>): <card title>`, and GitHub linked the number to an issue that had nothing to do with the card.

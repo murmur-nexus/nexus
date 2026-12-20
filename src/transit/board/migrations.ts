@@ -405,6 +405,16 @@ ALTER TABLE events ADD COLUMN actor_reason TEXT;
     // alone. NULL for an unmeasured run; rows from before this migration keep it NULL.
     sql: "ALTER TABLE run_profiles ADD COLUMN whole_scope INTEGER CHECK (whole_scope IS NULL OR (whole_scope IN (0, 1) AND unmeasured IS NULL));",
   },
+  {
+    version: 15,
+    name: "run peak cores",
+    // The most CPU a measured run used between two readings of its cgroups, in
+    // thousandths of a core (ADR 0018). `nexus transit capacity` suggests a CPU
+    // limit from it; admission does not read it. NULL for an unmeasured run and
+    // for one that ended before a second reading; rows from before this migration
+    // keep it NULL.
+    sql: "ALTER TABLE run_profiles ADD COLUMN peak_cores_milli INTEGER CHECK (peak_cores_milli IS NULL OR (peak_cores_milli >= 0 AND unmeasured IS NULL));",
+  },
 ];
 
 /** The content schema this nexus reads and writes: the content migration count. A board backup records it, and a restore refuses a higher one. */

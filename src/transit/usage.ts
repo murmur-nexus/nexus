@@ -103,8 +103,9 @@ export const TRANSIT_USAGE = `
     capacity What the host can carry and what Transit holds of it: the host's memory and vCPUs, each
              running capsule run on this machine (what it holds and may still use), each stage's learned
              profile (measured from its runs' cgroups, or its capsule's caps until 3 runs are measured),
-             and every card waiting on capacity. Reads only. A driver's --max-capsules number is its own
-             and is not visible here.
+             the peak memory and cores of its measured runs with a suggested memory and CPU limit and the
+             --set that applies each, from 1 measured run on, and every card waiting on capacity.
+             Reads only. A driver's --max-capsules number is its own and is not visible here.
     doctor   Whether each capsule the preset binds can start on this host: mur doctor --json once per
              capsule, from the folder it runs from, and its verdict for every stage and track that runs it
              (ready, refused with each error's code, message and Fix:, or unchecked and why), with the

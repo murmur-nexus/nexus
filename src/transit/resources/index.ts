@@ -15,10 +15,12 @@ export {
   type Measurement,
 } from "./host.js";
 export { cgroupReader, murmurScopePid, type CgroupReader, type CgroupReaderOptions, type CgroupSample } from "./cgroup.js";
-export { RunSampler, SAMPLE_EVERY_MS, RAMP_FRACTION, type RunUsage, type RunSamplerOptions } from "./sampler.js";
+export { RunSampler, SAMPLE_EVERY_MS, RAMP_FRACTION, PEAK_CORES_MIN_INTERVAL_MS, type RunUsage, type RunSamplerOptions } from "./sampler.js";
 export {
   capsuleKeyOf,
   capsOf,
+  declaredLimits,
+  resourcesOf,
   MUR_DEFAULT_CGROUP_MEMORY_BYTES,
   DEFAULT_CORES_PER_CAPSULE,
   INSTALLED_CAPS_NOTE,
@@ -36,6 +38,19 @@ export {
   type ProfileRun,
   type RunDemand,
 } from "./profile.js";
+export {
+  measuredPeaks,
+  suggestMemoryBytes,
+  suggestCpuPercent,
+  reachedLimit,
+  LIMIT_HEADROOM,
+  MEMORY_LIMIT_STEP_BYTES,
+  CPU_LIMIT_STEP_PERCENT,
+  REACHED_LIMIT_FRACTION,
+  type MeasuredPeaks,
+  type LimitBounds,
+  type SuggestedLimit,
+} from "./suggest.js";
 export {
   memoryFit,
   memoryAdmission,

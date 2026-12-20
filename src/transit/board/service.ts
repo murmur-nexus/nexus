@@ -691,6 +691,9 @@ export class BoardService {
     if (typeof input.wholeScope === "boolean" && input.unmeasured !== null) {
       throw new TypeError("an unmeasured run profile has no wholeScope");
     }
+    if (input.peakCoresMilli !== undefined && input.peakCoresMilli !== null && input.unmeasured !== null) {
+      throw new TypeError("an unmeasured run profile has no peakCoresMilli");
+    }
     return this.content.write((tx) => tx.recordRunProfile(input));
   }
 
