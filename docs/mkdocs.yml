@@ -42,10 +42,17 @@ theme:
 extra_css:
   - assets/extra.css
   - assets/dracula.css
+  - assets/page-actions.css
+
+extra_javascript:
+  - assets/page-actions.js
 
 plugins:
   - search
   - macros
+  - git-revision-date-localized:
+      fallback_to_build_date: true
+      strict: false
 
 hooks:
   # Sets extra.v.murmur_* to the newest version of each murmur artifact the
