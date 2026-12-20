@@ -1,6 +1,6 @@
 // `nexus transit mv`: slice 4a.9's two checks (S13, S14; S13 as ab12ad13 left it), a script stage's
 // reverse (S15), a forward move admission refuses (S16), and a forward move
-// into a stage whose documents or fields the card lacks (S17).
+// into a stage whose documents or fields the card lacks (S17). `mv --dry-run` (2b4995a2 S15).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -323,5 +323,42 @@ test("mv from a stage that runs nothing leaves that stage's lease row, released 
     );
   } finally {
     await board.close();
+  }
+});
+
+test("2b4995a2 S15: mv --dry-run prints the plan and changes nothing; a move mv refuses while planning is refused the same way", async () => {
+  const p = await project({ Design: { reverse_unattended: true } });
+  try {
+    const [card] = await seedCards(p.board, [{ title: "Rate limits", stage: "Design" }]);
+    const preview = async (argv: string[]) => {
+      const before = await snapshot(p.board, card.cardId);
+      const run = await cli(p.dir, ["mv", "1", ...argv, "--dry-run"]);
+      assert.equal(run.code, 0, run.err);
+      const lines = run.out.trimEnd().split("\n");
+      assert.equal(lines[0], 'card 1 "Rate limits" — nexus transit mv will:');
+      assert.equal(lines.at(-1), "dry run: nothing was changed");
+      assert.doesNotMatch(run.out, /^(drops|conversation):/m);
+      assert.deepEqual(await snapshot(p.board, card.cardId), before);
+      return run.out;
+    };
+    assert.match(await preview(["Work"]), /Work/);
+
+    assert.equal((await cli(p.dir, ["mv", "1", "Work"])).code, 0);
+    await produce(p.board, card.cardId, "Work", [{ name: "patch" }]);
+    const bare = await preview(["Design"]);
+    assert.match(bare, /remove deliverable "patch" \(doc, from Work\)/);
+    assert.equal(await preview(["Design", "--yes"]), bare);
+
+    const before = await snapshot(p.board, card.cardId);
+    const real = await cli(p.dir, ["mv", "1", "Nowhere"]);
+    const dry = await cli(p.dir, ["mv", "1", "Nowhere", "--dry-run"]);
+    assert.equal(dry.code, 1);
+    assert.deepEqual(dry, real);
+    const nothing = await cli(p.dir, ["mv", "1", "Work", "--dry-run"]);
+    assert.deepEqual([nothing.code, nothing.out], [0, "card 1 is already in Work\n"]);
+    assert.deepEqual(await snapshot(p.board, card.cardId), before);
+    assert.equal((await cli(p.dir, ["restart", "1", "Design", "--dry-run"])).code, 2, "restart has no dry run");
+  } finally {
+    await p.board.close();
   }
 });

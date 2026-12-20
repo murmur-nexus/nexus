@@ -1428,7 +1428,7 @@ nexus transit resume <card> [--track]  # replay + continue a stopped card's sing
 
 nexus transit shell <card>             # a shell in the card's provisioned workspace
 
-nexus transit mv <card> <stage>[.<track>] [--yes]  # manual move; backward reverses
+nexus transit mv <card> <stage>[.<track>] [--yes] [--dry-run]  # manual move; backward reverses
 nexus transit retry <card> [--yes]     # continue the stopped session; rerun when it is gone
 nexus transit rerun <card> [--yes]     # wipe this stage's work for this card and start clean
 nexus transit park <card>              # nothing runs it until retry

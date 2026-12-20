@@ -1,4 +1,4 @@
-// Which capsule installs a repeat `target provision` runs again, and running them. An install
+// Which capsule installs a repeat `target provision` or a `target set` runs again, and running them. An install
 // is unfinished when its own command did not finish the last time provision ran it (the
 // record's `unfinishedInstalls`); what `mur doctor` says never chooses a retry, its findings
 // being handed over as readiness items already.
@@ -19,7 +19,7 @@ export interface UnfinishedInstall {
 
 /** What `retryInstalls` did. */
 export interface InstallRetry {
-  /** Each install run again, with its result. */
+  /** Each install run again, with its result; not one pinned for the first time. */
   retried: RetriedStep[];
   /** One artifact per unfinished capsule, `to-do` ones included, for the hand-over items. */
   artifacts: PresetInstallArtifact[];
@@ -59,9 +59,15 @@ export function unfinishedInstallsOf(record: TargetRecord, capsules: readonly Bo
 /**
  * Runs the install of each `failed` entry of `unfinished` again, in `capsules` order, through
  * `run`; a `to-do` entry runs nothing. A capsule whose plan became one no command can run is
- * kept as `to-do`, unretried.
+ * kept as `to-do`, unretried. A capsule whose key is in `fresh` is pinned for the first time
+ * after a change of the preset: its change line does not say `on retry`, and it is not in `retried`.
  */
-export async function retryInstalls(capsules: readonly BoundCapsule[], unfinished: readonly UnfinishedInstall[], run: PresetInstallInput["run"]): Promise<InstallRetry> {
+export async function retryInstalls(
+  capsules: readonly BoundCapsule[],
+  unfinished: readonly UnfinishedInstall[],
+  run: PresetInstallInput["run"],
+  fresh: ReadonlySet<string> = new Set(),
+): Promise<InstallRetry> {
   const out: InstallRetry = { retried: [], artifacts: [], unfinished: [], changes: [] };
   for (const capsule of capsules) {
     const entry = unfinished.find((u) => u.key === capsule.key);
@@ -73,11 +79,12 @@ export async function retryInstalls(capsules: readonly BoundCapsule[], unfinishe
       continue;
     }
     const what = installWords(a.what);
+    const first = fresh.has(capsule.key);
     if (a.status === "done") {
-      out.retried.push({ step: "install", subject: capsule.label, what, result: "done", detail: null });
-      out.changes.push(`pinned the artifacts of ${capsule.label} (${what}) on retry`);
+      if (!first) out.retried.push({ step: "install", subject: capsule.label, what, result: "done", detail: null });
+      out.changes.push(`pinned the artifacts of ${capsule.label} (${what})${first ? "" : " on retry"}`);
     } else {
-      out.retried.push({ step: "install", subject: capsule.label, what, result: "failed", detail: a.detail });
+      if (!first) out.retried.push({ step: "install", subject: capsule.label, what, result: "failed", detail: a.detail });
       out.unfinished.push({ key: capsule.key, label: capsule.label, status: "failed" });
     }
   }

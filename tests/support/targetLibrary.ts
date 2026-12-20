@@ -1,7 +1,8 @@
 // A preset library for the `nexus transit target` tests: package folders as
 // `preset install` reads them (`package.yaml` format 1), each `<library>/<name>/`.
 // `demo` runs script stages only and starts no capsule; `agent` and `scoped` bind one
-// manifest capsule; `twoCapsulePackage` binds two; `tmpdemo` gives its Build stage a tmpdir workspace.
+// manifest capsule; `twoCapsulePackage` binds two; `transportPackage` and
+// `transportCapsulePackage` are written differently under each value of a setting; `tmpdemo` gives its Build stage a tmpdir workspace.
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -144,6 +145,81 @@ ${stage("Plan", "plan")}${stage("Build", "build")}  - name: Done
     "capsules/build/murmur.yaml": manifest("build"),
     "capsules/build/murmur.lock": "version = 1\n",
     "templates/brief.md": "# Brief\n\n{{ card }}\n",
+  };
+}
+
+const TRANSPORT = `parameters:
+  - name: transport
+    type: text
+    pattern: '^(set1-process|set2-http)$'
+    question: "Which transport?"
+    default: set1-process
+`;
+
+/**
+ * `transport`: Backlog (manual), Build (a script the setting `transport` picks: it fails under
+ * `set1-process` and passes under `set2-http`), Done (manual). `build` adds keys to Build.
+ */
+export function transportPackage(version = "0.1.0", name = "transport", build = ""): PackageFiles {
+  return {
+    "package.yaml": packageYaml(name, version, TRANSPORT),
+    "preset.yaml": `version: 2
+name: "Transport"
+mode: transit
+workspace_provider: { type: none }
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+  - name: Build
+${build}    executor: { type: script, apply: "sh .nexus/transit/transports/{{ param.transport }}/run.sh", reverse: "true" }
+    advance_on: executor_success
+  - name: Done
+    executor: null
+    advance_on: manual
+`,
+    "transports/set1-process/run.sh": "exit 1\n",
+    "transports/set2-http/run.sh": "exit 0\n",
+  };
+}
+
+/**
+ * `transportcaps`: one capsule stage, Work, bound to `capsules/<transport>/murmur.yaml`, both
+ * folders placed, each with a `murmur.lock`. Its briefing template holds the setting `note`,
+ * which the preset file does not.
+ */
+export function transportCapsulePackage(): PackageFiles {
+  const manifest = (dir: string, artifact: string) => `name: local/${dir}\nversion: "0.1.0"\nruntime: capsule\ninference:\n  model: stub\nartifacts:\n  - name: ${artifact}\n    runtime: tool\n    version: "0.3.0"\n`;
+  return {
+    "package.yaml": packageYaml("transportcaps", "0.1.0", `${TRANSPORT}  - name: note
+    type: text
+    question: "What should every briefing say?"
+    default: "nothing yet"
+`),
+    "preset.yaml": `version: 2
+name: "Transport capsules"
+mode: transit
+workspace_provider: { type: none }
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+  - name: Work
+    executor:
+      type: roster
+      roster: { manifest: "capsules/{{ param.transport }}/murmur.yaml" }
+      template: templates/brief.md
+      stage_intent: "Do the work."
+    advance_on: executor_success
+  - name: Done
+    executor: null
+    advance_on: manual
+`,
+    "capsules/set1-process/murmur.yaml": manifest("set1-process", "murmur/tool-read"),
+    "capsules/set1-process/murmur.lock": "version = 1\n",
+    "capsules/set2-http/murmur.yaml": manifest("set2-http", "acme/tool-http"),
+    "capsules/set2-http/murmur.lock": "version = 1\n",
+    "templates/brief.md": "# Brief\n\n{{ param.note }}\n\n{{ card }}\n",
   };
 }
 

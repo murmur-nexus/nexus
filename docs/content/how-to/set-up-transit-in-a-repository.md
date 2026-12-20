@@ -356,6 +356,23 @@ stage:
 "stages": [{"stage": "Intake", "cards": 1, "idle": 1, "running": 0, "awaiting": 0, "stalled": 0}, …]
 ```
 
+Move a card, retry one, or change one of the preset's settings from the Mac. Each change is recorded
+on the board under your name on the Mac:
+
+```bash
+nexus transit target mv build-box 1 Plan --board app
+nexus transit target retry build-box 1 --board app --dry-run
+nexus transit target set build-box --board app --set <name>=<value>
+```
+
+| Command | What it does |
+|---|---|
+| [`target mv`, `target retry`](../reference/cli.md#moving-and-retrying-a-card-on-a-target) | The board's own `mv` and `retry`. `--dry-run` prints the plan and changes nothing; one that removes work needs `--yes` |
+| [`target set`](../reference/cli.md#changing-a-setting) | Changes a setting in place. The cards and their history stay, and a running daemon is not stopped |
+
+The nexus on the host must have these verbs too. An older one answers with an error naming the verbs
+it has.
+
 Run any other board command over ssh, with `--project` set to the `project` that status printed.
 ssh passes the remote command through the host's shell, so quote it as a whole:
 
@@ -439,5 +456,5 @@ its tests run.
 | Where the board runs | One Linux host, in `~/.nexus/transit/boards/<id>/`, made by `nexus transit target provision local --board <id> --preset runtime-rust-sdlc --repo <url>` |
 | Host setup | mur's AppArmor profile on Ubuntu, a Claude Code login or a setup token, a GitHub token in mur's credentials, and for a private repository a git credential that can read it. Each `handOver` item names a command to run on the host; then run the same `provision` again |
 | Cards | `nexus transit add … --project <board folder>` on the host, or over ssh |
-| Second device | Its own clone for its own work. `targets.yaml` names the host as a `command` target; `nexus transit target status <host> --board <id>` reads the board, and `ssh <host> 'nexus transit <command> --project <folder>'` runs the rest |
+| Second device | Its own clone for its own work. `targets.yaml` names the host as a `command` target; `nexus transit target status <host> --board <id>` reads the board, `target mv`, `target retry` and `target set` steer it, and `ssh <host> 'nexus transit <command> --project <folder>'` runs the rest |
 | CI | Runs on pull requests and trunk pushes, so it skips `transit/<card id>` and `rsdlc-preflight-…`. Skip `.nexus/`-only changes with `paths-ignore` when the check is not required, and inside the job when it is |
