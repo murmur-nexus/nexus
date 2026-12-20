@@ -27,6 +27,7 @@ nexus builds on `murmur-sdk-ts`, from a checkout beside this one or at `MURMUR_N
 | Run every test | `npm test`, or `node scripts/run-tests.mjs` |
 | Run one test file | `node scripts/run-tests.mjs tests/<name>.test.ts` |
 | Check the docs | `npm run check:docs` |
+| Check the preset versions | `npm run check:presets` |
 
 ## Working here
 

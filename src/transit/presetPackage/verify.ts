@@ -3,7 +3,10 @@
 // an install would render it for this board. Every judgement of a file on disk goes through
 // the same `readRegularFile`, `sha256` and `blockingFolder` that `placePackageFiles` uses,
 // so `same` is a file a reinstall would refresh or leave unchanged, `changed` one it would
-// keep or not place, and `missing` one it would write. Tracked files are judged against the
+// keep or not place, and `missing` one it would write. One exception: a tracked file git
+// ignores that is still as this machine's last install wrote it (its hash in this
+// machine's record) is `changed` here when the tracked record holds another machine's
+// hash, yet a reinstall refreshes it. Tracked files are judged against the
 // tracked record, machine files against this machine's record; a machine file with no
 // hash on this machine (a fresh clone) is `missing` when absent and `changed` when present.
 // Nothing here writes anything: no

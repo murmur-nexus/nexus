@@ -37,7 +37,7 @@ import { boundCapsules, checkReadiness, formatDoctorText, shownPath, type BoundC
 import { formatNotPlaced, leftOutReferenceProblems, type NamedReference, type NotPlaced } from "./conditional.js";
 import { credentialSetCommand, credentialSourceLabel, resolveCredentials, type ResolvedCredential } from "./credentials.js";
 import { formatPlaceOutcome, INSTALL_RECORD, installSource, placePackageFiles, readInstallRecord, readMatchingMachineRecord, type InstallRecord, type PackageFile, type PlaceOutcome } from "./files.js";
-import { excludeMachineFiles, untrackLines, type MachineExclude } from "./machine.js";
+import { excludeMachineFiles, ignoredByGit, untrackLines, type MachineExclude } from "./machine.js";
 import { DEFAULT_PRESET_FILE, readPackage, type PresetPackage } from "./manifest.js";
 import { projectFolderRefusal, recordRefusal } from "./projectRecord.js";
 import { parseAssignments, readPackageSource } from "./readSource.js";
@@ -566,6 +566,7 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
     { source: pkg.dir, home, values: machineValues },
     { tracked: previous, machine: previousMachine },
     selection.leftOut,
+    ignoredByGit(projectDir, layout.tracked.map((f) => f.rel)),
   );
   outcome.files = outcomes;
   outcome.notPlaced = selection.notPlaced;

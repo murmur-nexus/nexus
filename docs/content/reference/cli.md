@@ -764,7 +764,7 @@ this install's values. Nothing is deleted except an unchanged file a choice now 
 |---|---|
 | No file | `wrote` |
 | The same bytes | `unchanged` |
-| The file as the last install wrote it | `refreshed`: replaced |
+| The file as the last install wrote it; for a file git ignores, also as the last install on this machine wrote it | `refreshed`: replaced |
 | Anything else: changed by you, no record of an earlier install, a symlink | `kept`: left alone, the fresh copy written beside it as `<file>.new` |
 | A folder on the way is a symlink or not a folder | `blocked`: not placed |
 
@@ -779,7 +779,15 @@ A file the last install placed that this install does not place is dropped from 
 | The package no longer has it | Anything | `left`: stays on disk |
 
 A machine file is compared with the sha256 in `.preset-install.local.json`, every other file with
-the one in `.preset-install.json`.
+the one in `.preset-install.json`. A file git ignores, such as a `CHANGELOG.md` your `.gitignore`
+names, is also compared with the sha256 in `.preset-install.local.json`: git does not carry the
+file, so after another clone upgrades the package and you pull, `.preset-install.json` holds the new
+sha256 while the file is still the one this machine's last install wrote, and the install refreshes
+it. A file git tracks is never one of these, even when an ignore pattern matches it.
+
+An ignored file kept by an install from an older nexus is kept on every install after it, because
+`.preset-install.local.json` holds no sha256 for it. Delete it, or move `<file>.new` over it, and
+install again: the install then writes it and records its sha256.
 
 ```text
   removed   capsules/set1-process/builder/murmur.yaml (placed only when install_set1_process is true; deleted: it was as the last install wrote it)
@@ -798,7 +806,7 @@ Two files record the install. `preset install` reads both, and so does
 | File | In git | Holds |
 |---|---|---|
 | `.preset-install.json` | Committed with `.nexus/transit/` | The package and its version, the preset file, every value except the [machine values](#values-that-belong-to-one-machine) (an integer as a JSON number), the variable each credential is read from (a name, never a value), the sha256 of each committed file as written, and the names of the machine parameters and machine files |
-| `.preset-install.local.json` | Listed in `.git/info/exclude` | This machine's own: the package folder installed from, the home folder `~` was expanded against, the machine values, and the sha256 of each machine file as written |
+| `.preset-install.local.json` | Listed in `.git/info/exclude` | This machine's own: the package folder installed from, the home folder `~` was expanded against, the machine values, and the sha256 of each machine file and each placed file git ignores, as written on this machine |
 
 #### Values that belong to one machine
 
@@ -928,7 +936,7 @@ Under `files`, each file is compared with the record:
 | Outcome | On disk |
 |---|---|
 | `same` | The bytes the install recorded. A reinstall would leave it `unchanged` or `refreshed` |
-| `changed` | Other bytes; or a symlink, folder or special file at its path; or a folder on the way that is a symlink or not a folder. A reinstall would keep it (`kept`) or not place it (`blocked`) |
+| `changed` | Other bytes; or a symlink, folder or special file at its path; or a folder on the way that is a symlink or not a folder. A reinstall would keep it (`kept`) or not place it (`blocked`), except a file git ignores that is still as this machine's last install wrote it, which a reinstall refreshes (`refreshed`) |
 | `missing` | Nothing at its path. A reinstall would write it |
 | `extra` | A file the install did not write and the board does not own (list below), including the `<file>.new` fresh copies an install writes beside a changed file |
 

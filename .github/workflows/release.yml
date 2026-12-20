@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: nexus
+          fetch-depth: 0 # every release tag, for npm run check:presets
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -50,6 +51,9 @@ jobs:
       - name: Install
         working-directory: nexus
         run: npm ci
+      - name: Check the preset packages
+        working-directory: nexus
+        run: npm run check:presets
       - name: Test
         working-directory: nexus
         env:
