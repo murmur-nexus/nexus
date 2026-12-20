@@ -43,6 +43,14 @@ rs_no_signing() {
 }
 rs_no_signing
 
+# The card in a commit subject: the last 8 characters of its ID. The first ones are a timestamp, which cards share.
+rs_card_ref() { printf '%s' "${card_id:?}" | tail -c 8; }
+
+# Takes `#12` apart in <file>. GitHub links it to issue 12, and `fixes #12` in a merged commit closes that issue.
+rs_unlink_numbers() { # rs_unlink_numbers <file>
+  sed -i -E 's/^([[:space:]]*)#([0-9])/\1\2/; s/([^[:alnum:]_&\/#])#([0-9])/\1# \2/g' "$1"
+}
+
 # Before a push: signs the branch's new commits off for their author (RSDLC_SIGNOFF=on), then makes them again when one
 # holds a signature. Trees, authors, author dates and messages stay.
 rs_sign_branch() {

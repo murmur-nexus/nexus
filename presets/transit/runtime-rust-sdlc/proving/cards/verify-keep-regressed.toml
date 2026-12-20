@@ -7,7 +7,7 @@ kind = { type = "select", value = "feature" }
 
 [canary]
 kind = "steered"
-about = "0.15.0: C3 (keep) passes on main and fails on the result, next to C2, which fails on both. Verify rejects and the card goes back to Build. The second Verify passes it, with C2 still noted."
+about = "0.16.0: C3 (keep) passes on main and fails on the result, next to C2, which fails on both. Verify rejects and the card goes back to Build. The second Verify passes it, with C2 still noted."
 
 [canary.expect]
 stage = "Observe"
@@ -21,7 +21,7 @@ move = "Plan"
 at = "Plan"
 outcome = "success"
 summary = "wrote the contract: one new criterion, two keep criteria; committed a test"
-commit = "plan(#{number}): demo test"
+commit = "plan({card_id}): demo test"
 patch = "plan-demo.diff"
 write = { ".transit/contract.md" = "contract-verify-keep.md", ".transit/plan.md" = "plan-standard.md" }
 deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = ".transit/contract.md" } ]

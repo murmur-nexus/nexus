@@ -157,7 +157,8 @@ function repositories(): string {
 }
 
 /** A GitHub holding main, a project on it with the board installed, and the card's clone one commit ahead. */
-export function world(name: string, opts: { merge?: "auto" | "owner"; suite?: "ci" | "local"; extraPrograms?: string } = {}): World {
+export function world(name: string, opts: { merge?: "auto" | "owner"; suite?: "ci" | "local"; extraPrograms?: string; card?: string } = {}): World {
+  const card = opts.card ?? "c1";
   const dir = path.join(TMP, name);
   fs.cpSync(repositories(), dir, { recursive: true });
   const github = installMurToolGithub(dir, path.join(dir, "seed"));
@@ -172,9 +173,13 @@ export function world(name: string, opts: { merge?: "auto" | "owner"; suite?: "c
   }
   // The proofs themselves are not under test here: these scripts pass, and say that they ran.
   for (const s of ["gate.sh", "regress.sh"]) write(path.join(board, "scripts", s), `#!/bin/bash\necho ${s} >> "${dir}/proofs.log"\nexit 0\n`);
-  write(path.join(project, ".nexus", "transit-run", "seals", "c1.manifest"), "");
+  write(path.join(project, ".nexus", "transit-run", "seals", `${card}.manifest`), "");
 
-  const clone = path.join(dir, "proj-clones", "c1");
+  const clone = path.join(dir, "proj-clones", card);
+  if (card !== "c1") {
+    fs.renameSync(path.join(dir, "proj-clones", "c1"), clone);
+    git(clone, ["branch", "-m", `transit/${card}`]);
+  }
   const preset = parseYaml(fs.readFileSync(path.join(board, "preset.yaml"), "utf8")) as { board_files: { from: string; to: string }[] };
   for (const f of preset.board_files) write(path.join(clone, f.to), fs.readFileSync(path.join(board, f.from), "utf8"));
   write(path.join(clone, ".transit", "pr-body.md"), "## Why\n\nBecause.\n");
@@ -192,7 +197,7 @@ export function world(name: string, opts: { merge?: "auto" | "owner"; suite?: "c
     RS_GH_RETRY_WAIT: "0",
     RSDLC_CACHE: path.join(dir, "cache"),
     workspace: clone,
-    card_id: "c1",
+    card_id: card,
     number: "1",
     title: TITLE,
     commit_type: "feat",

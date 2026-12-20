@@ -20,7 +20,7 @@ test("S1: a card's pull request is opened, its CI failure goes back to Build wit
   let r = await w.ship();
   assert.equal(r.code, 0, r.err);
   let pr = w.github.state().prs[0];
-  assert.equal(pr.title, `feat(#1): ${TITLE}`);
+  assert.equal(pr.title, `feat: ${TITLE}`);
   assert.equal(pr.body, fs.readFileSync(path.join(w.clone, ".transit", "pr-body.md"), "utf8"));
   assert.equal(w.github.tip("transit/c1"), w.head());
   assert.match(fs.readFileSync(w.env.TRANSIT_DELIVERABLES!, "utf8"), /^change https:\/\/github\.com\/example\/tally\/pull\/1$/m);
