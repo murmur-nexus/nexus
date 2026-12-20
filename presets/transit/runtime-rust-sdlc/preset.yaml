@@ -113,7 +113,8 @@ stages:
         List the source files you expect to touch in .transit/touch.txt and attach it as touch-list: Nexus holds the card
         before Build while another card declares the same ones. End plan.md with Track: Review.standard or Review.careful.
         Otherwise write contracts/<slug>.md with the outcome criteria (what to run or observe, and the pass condition
-        with its threshold), commit, and attach plan and contract.
+        with its threshold), commit, and attach plan and contract. Every new and keep criterion must be one the Verify
+        stage can run, as your instructions list; run each keep criterion on trunk first.
         Notes below, if any, are findings from a later stage: answer each.
       timeout_secs: 1800
     advance_on: executor_success
@@ -278,12 +279,14 @@ stages:
         {{ param.verify_dir }}/bundles/<the last part of your workspace path>/ : main/ and result/ (source of each, no
         history), bin/main/ and bin/result/ (their programs), criteria/ (the contract). Copy it into your workspace
         first. For each criterion write your own check, run it on main and on the result, and keep the output. A new
-        criterion must differ between the two; a keep criterion must pass on both. Do not compare the two source trees
-        and do not read the source to decide: run things. Write verification.md in your workspace with the headings
-        Criteria, Evidence and Verdict, attach it as verification, and report success only when every criterion is
-        shown. Report rejected when one is not, with what you observed: end verification.md with Track: Build when the
-        result is at fault, or Track: Plan when the criterion is wrong or cannot be observed. Report blocked when you
-        cannot tell. Never pass a criterion you have no output for. You commit nothing.
+        criterion must differ between the two. Run a keep criterion on main first: one that fails the same way on both
+        is NOTE and does not block; one that passes on main and fails on the result is a failure. Do not compare the
+        two source trees and do not read the source to decide: run things. Write verification.md in your workspace with
+        the headings Criteria, Evidence and Verdict, attach it as verification, and report success only when every
+        criterion is PASS or NOTE and at least one is PASS. Otherwise report rejected, with what you observed: end
+        verification.md with Track: Build when the result is at fault, or Track: Plan when the criterion is wrong or
+        nobody can observe it. Report blocked only when a person must provide something, such as a missing host record.
+        Never pass a criterion you have no output for. You commit nothing.
       timeout_secs: 7200
     advance_on: executor_success
     concurrency: 1

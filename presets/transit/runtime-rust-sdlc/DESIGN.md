@@ -424,6 +424,20 @@ Until 0.11.0 the host scripts called `gh` and `git push`, so every host needed `
 
 Three things changed with the route. GitHub writes the subject of the squash commit, because the tool takes a message and no subject. A reverse that fails now stops the move and shows the reason, where it used to leave the pull request open in silence; the next reverse still deletes a branch whose pull request is closed already. Route and Guard stop when the trunk cannot be fetched, where they used to go on with the trunk they had.
 
+## 0.15.0: a check Verify cannot make does not stall a card
+
+A contract held a `keep` criterion that ran the whole test suite. 14 of its tests start `git`, which the Verify capsule does not have, so it failed on trunk and on the result alike, and the rule "a keep criterion passes only when main and result both meet it" blocked a correct change. Other contracts asked for `node` and `npm`. Plan knew only that Verify has no diff and no `git`, and its own capsule has both, so a check that worked for Plan could still fail there.
+
+| Text | What it now says |
+|---|---|
+| `planner.md` | What Verify has and lacks, program by program. Run each `keep` criterion on trunk first, in a plain copy without history. With `full_suite=ci`, no criterion runs the whole suite |
+| `verifier.md` | A `keep` criterion that fails the same way on both sides is `NOTE`, does not block, and gets a `**Noted:**` line. Never for a `new` criterion or for a check that did not run, and never when no criterion is PASS |
+| Both, and Verify's `stage_intent` | A criterion nobody can observe is rejected with `Track: Plan`. `blocked` is for what a person must provide |
+
+Verify gets no new program, grant or file: `git` and `diff` would invite it to compare the two trees, which it must not do. The program list in `planner.md` repeats the verifier manifests, and a test compares the two.
+
+Known limit: a `keep` criterion that fails on trunk can hide a second break behind the first failure. That is why the note is in the pull request, where a person sees which criterion showed nothing about the change.
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.
