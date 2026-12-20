@@ -8,6 +8,7 @@ export {
   DEFAULT_TIMEOUT_SECS,
   LEASE_GRACE_MS,
   RECONCILE_TTL_MS,
+  SWEEP_LEASE_MS,
   DOOR_SEND_TIMEOUT_MS,
   type TickEngine,
   type TickEngineOptions,
@@ -58,6 +59,7 @@ export {
   type DeliverableHash,
   type RecordDeliverableContentInput,
 } from "./deliverableContent.js";
+export { BUILD_OUTPUT_MARKERS, sweepBuildOutput, type SweepInput, type SweepResult } from "./buildOutput.js";
 export { readTouchesFrom, type TouchesFromRead } from "./touchesFrom.js";
 export {
   STAGE_ENTRY_EVENT,

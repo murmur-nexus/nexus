@@ -58,8 +58,11 @@ export function fakeLauncher(
      * distinct from every other id the fake hands out. Default none.
      */
     members?: string[];
+    /** The `recordsDir` each session reports. Default `/fake/records/<session>`, which does not exist. */
+    recordsDir?: (sessionId: string) => string | null;
   } = {},
 ): FakeLauncher {
+  const recordsDir = opts.recordsDir ?? ((sessionId: string) => `/fake/records/${sessionId}`);
   const launches: FakeLaunch[] = [];
   const pending = new Map<number, Pending>();
   let failure: Error | null = null;
@@ -116,7 +119,7 @@ export function fakeLauncher(
         member: null,
         entry: true,
         sessionId,
-        recordsDir: `/fake/records/${sessionId}`,
+        recordsDir: recordsDir(sessionId),
         workdirRoot: request.workdir,
         capsule: request.installed?.name ?? "fake-capsule",
         version: request.installed?.version ?? "0.0.0",
@@ -134,14 +137,14 @@ export function fakeLauncher(
       // Distinct from every ses_ and frm_ id the fake hands out.
       const entryId = `ses_e${hex32(n).slice(1)}`;
       const sessions: RunSession[] = [
-        { member: "lead", entry: true, sessionId: entryId, recordsDir: `/fake/records/${entryId}`, workdirRoot: request.rosterDir, capsule: "fake-lead", version: "0.0.0" },
+        { member: "lead", entry: true, sessionId: entryId, recordsDir: recordsDir(entryId), workdirRoot: request.rosterDir, capsule: "fake-lead", version: "0.0.0" },
         ...(opts.members ?? []).map((member, i): RunSession => {
           const sessionId = `ses_p${i.toString(16)}${hex32(n).slice(2)}`;
           return {
             member,
             entry: false,
             sessionId,
-            recordsDir: `/fake/records/${sessionId}`,
+            recordsDir: recordsDir(sessionId),
             workdirRoot: `/fake/formations/${formationId}/${member}`,
             capsule: `fake-${member}`,
             version: "0.0.0",

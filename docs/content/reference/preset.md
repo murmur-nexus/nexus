@@ -777,6 +777,7 @@ The preset is refused when it loads with a malformed entry:
 | `release_workspace` | Remove the workspace of each card in the stage, freeing its disk and its place in the `budget`. On a stage with `executor: null`; or on a script stage with a `workspace_provider` of its own, where it removes the card's workspaces under every other provider and keeps the one the stage works in. `true`, or `{ keep_branch: source }` for a board that never pushes. See [Giving a finished card's workspace back](#giving-a-finished-cards-workspace-back) |
 | `commit_deliverables` | `true`: after each run, nexus commits the files the run attached in the card's `git-clone` workspace. Default `false`. See [Committing a stage's deliverables](#committing-a-stages-deliverables) |
 | `rebase_on_start` | `true`: before every run of this stage, the card's `git-clone` workspace is moved onto the current tip of its `start_point`, its own commits and uncommitted changes replayed on top. Default `false`. Not on a stage where nothing runs, a `fan_out` stage, or a workspace with `fetch: every_run`. See [Starting each run on the current start point](#starting-each-run-on-the-current-start-point-rebase_on_start) |
+| `remove_build_output` | `true`: when a run of this stage ends, with any result, nexus removes the cargo target folders it left, before the card moves on. Default `false`. Not on a stage where nothing runs, or a `fan_out` stage. Not allowed on a track. See [Removing a stage's build output](#removing-a-stages-build-output-remove_build_output) |
 | `touches_from` | A deliverable kind this stage produces: after a successful run, the file of that kind becomes the card's declared paths. See [Declaring paths from a run](#declaring-paths-from-a-run) |
 | `skip_if` | A rule over the card's fields and the deliverable kinds it holds (`fields`, `has`, `lacks`), plus the next stage's track a skipped card enters (`track`): when it holds, the stage does not run for the card, which moves on to the next stage as a success would. Only on a stage that runs something, with `advance_on: executor_success`, and not the last stage. Not allowed on a track. See [Skipping a stage](#skipping-a-stage-skip_if) |
 | `measure_effect` | `true`: after a successful run of this stage, the card's effect measure runs and its result is recorded. Exactly one stage sets it when the preset has `effect:`. Not on a stage where nothing runs, or a `fan_out` stage. Default `false`. See [Measuring a card's effect](#measuring-a-cards-effect-effect-and-measure_effect) |
@@ -1629,6 +1630,26 @@ With `keep_branch: source`:
 - A card already kept for unpushed commits is released at the next pass after you add the setting
   and run `nexus transit resolve <card>`.
 - The preset is refused when no stage or track uses a `git-clone` workspace provider.
+
+## Removing a stage's build output: `remove_build_output`
+
+A capsule that compiles a Rust project can leave gigabytes of cargo output behind. With
+`remove_build_output: true`, nexus removes it when the run ends, whatever the result, and the card
+moves on once it is gone. Other cards do not wait for it.
+
+A folder counts as a cargo target folder when it holds `CACHEDIR.TAG`, `.rustc_info.json` or
+`.cargo-lock`.
+
+| Where | Target folders there |
+|---|---|
+| The `/tmp` and home folder of each of the run's capsule sessions, which `mur` keeps with the session's records | Removed |
+| The work folder, `/tmp` and home folder of each capsule those sessions delegated to | Removed |
+| The card's workspace, when it is a `tmpdir` | Removed, unless the run lost its hold on the card, for example through `nexus transit stop` |
+| The card's workspace, when it is a `git-clone` | Stay |
+| The host's own `/tmp`, on a host where `mur` gives a session no `/tmp` of its own, such as macOS | Stay. Have the capsule build under `$TMPDIR`, which is always the session's own folder |
+
+The trace, the logs, every other file and the files a run attached stay, also when an attached file
+is inside a target folder. What cannot be removed is a `warning` line and changes no result.
 
 ## Capping a judge's loop
 

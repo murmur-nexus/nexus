@@ -1,4 +1,4 @@
-# runtime-rust-sdlc 0.17.1
+# runtime-rust-sdlc 0.18.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -99,6 +99,31 @@ and any other program that needs more than its name.
 `board.sh start` checks most programs with `<program> --version`. When that fails on this machine too,
 as it does for `openssl` and `tmux`, the program cannot be checked: the start prints a `note` and goes
 on.
+
+## Build output
+
+A cargo build can take many gigabytes, so the board removes what nothing reuses.
+
+Removed:
+
+- **Verify's target folders**, when its run ends in any way. This covers the capsule's `/tmp` and home
+  folder, which `mur` keeps with the session's records, and the card's folder under `<verify_dir>/work/`.
+  `verification.md`, the trace and the logs stay.
+- **The regression comparison's folder**, `~/.cache/rsdlc/regress-<key>`, when Guard or Ship is done with
+  it or is stopped. Each comparison therefore compiles from nothing.
+- **Old build folders** in `~/.cache/rsdlc`, by Observe, once they are more than 7 days old.
+
+Kept, because a later run uses it:
+
+- **The vendored crates** in `vendor_dir`: the capsules build offline from them.
+- **mur's build cache**: for a large workspace, the board fills it so that a capsule does not start from
+  nothing.
+- **`target-<key>`** in `~/.cache/rsdlc`, one for each card's clone: Route, the gate on the host and Ship
+  share it. Observe removes it once it is more than 7 days old.
+- **Observe's clone and target folder**, `clone-observe-<hash>` and `target-observe-<hash>`: one pair for
+  each board, used by every Observe.
+- **The bundle** in `<verify_dir>/bundles/<card>`: the sources and programs Verify gets, with no target
+  folder. A retry of Verify needs it.
 
 ## More
 

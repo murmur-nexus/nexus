@@ -85,6 +85,8 @@ export interface StageSpec {
   touchesFrom?: string;
   /** Written as `rebase_on_start`. */
   rebaseOnStart?: boolean;
+  /** Written as `remove_build_output`. */
+  removeBuildOutput?: boolean;
   /** Written as `measure_effect`. */
   measureEffect?: boolean;
 }
@@ -201,6 +203,7 @@ function stageYaml(stage: StageSpec, workspaceRoot: string, otherWorkspaceRoot: 
   if (stage.releaseWorkspace !== undefined) out.release_workspace = stage.releaseWorkspace;
   if (stage.touchesFrom !== undefined) out.touches_from = stage.touchesFrom;
   if (stage.rebaseOnStart !== undefined) out.rebase_on_start = stage.rebaseOnStart;
+  if (stage.removeBuildOutput !== undefined) out.remove_build_output = stage.removeBuildOutput;
   if (stage.measureEffect !== undefined) out.measure_effect = stage.measureEffect;
   if (stage.budget !== undefined) {
     out.workspace_provider = { type: "tmpdir", budget: stage.budget, config: { root: workspaceRoot } };

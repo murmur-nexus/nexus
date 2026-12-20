@@ -121,5 +121,5 @@ cp "$workspace/observation.md" "$D/evidence/$number/observation.md"
 [ "$gate_ok" = 1 ] && echo "$start" > "$stamp"   # trunk as this run cloned it passed
 cd "$workspace" && rs_deliver observation observation.md
 [ "$gate_ok" = 1 ] || [ "$busy" = 1 ] || rs_note "OBSERVE: main at $sha fails its lasting proofs. A fix card is in Intake."
-find "${RSDLC_CACHE:-$HOME/.cache/rsdlc}" -maxdepth 1 \( -name "target-*" -o -name "mut-*" \) -mtime +7 -exec rm -r -- {} + 2>/dev/null
+find "${RSDLC_CACHE:-$HOME/.cache/rsdlc}" -maxdepth 1 \( -name "target-*" -o -name "mut-*" -o -name "regress-*" \) -mtime +7 -exec rm -r -- {} + 2>/dev/null
 exit 0
