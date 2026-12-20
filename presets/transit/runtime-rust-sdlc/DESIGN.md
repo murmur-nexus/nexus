@@ -357,9 +357,9 @@ The graph and its edges are unchanged. No new stage, outcome edge, card field or
 | A check that runs only the named situation passes a change that breaks its neighbour | Guard repeats the comparison per variation (`variations.sh`); Verify repeats its own checks | Asking Plan to name more situations: it cannot know which ones a change that does not exist yet will break |
 | A capsule runs another clone's binary from the seeded build cache, before any script of the board runs in it | Route drops the workspace crates' fingerprints before `mur build-cache add` | A hook that touches the sources in the capsule: Murmur's hooks are components, and no manifest setting runs a command before a capsule's first one |
 | A merge conflict at Guard stalls the card | Guard commits the rebase with its markers and refuses to Build, on the exit it has | `return_to: Route`: a script stage has one return, so every Guard refusal would pass Route again, which hashes the files as they then are, a tampered contract included |
-| Two cards write the same changelog | `CHANGELOG.md` in every card's declared paths, so `touch_lock` orders them | A merge driver: a git setting each clone and GitHub would both need |
+| Two cards write the same changelog | The changelog is in no card's declared paths, and a rebase keeps both entries (0.20.0, below) | `CHANGELOG.md` in every card's declared paths, so `touch_lock` orders them: one card at a time from Build to the merge |
 
-Cost of the fourth: on a project with a changelog, one board runs one card at a time from Build to the merge. Run cards that must go side by side on separate boards with separate trunks.
+Cost of the fourth: the second of two cards that run side by side is rebased and proved once more before it merges.
 
 ## 0.9.12: effort and thinking per stage
 
@@ -506,6 +506,26 @@ Known limits:
 - A later visit sends the earlier turns again, so it uses more input tokens than a first one.
 - A run killed with SIGKILL, or one that failed before any output, leaves no conversation. Its retry runs the stage from the start and says so.
 - On `set1-process`, Claude Code holds the conversation and `mur` only its session id. When Claude Code has lost it, the run fails with `E-RUN-036`, and so does every later retry and rerun. Delete the `harness-session.json` the error names, then `nexus transit retry <n>`, which runs the stage from the start.
+
+## 0.20.0: a changelog holds no card back
+
+Every card adds to the changelog, so a lock on it made the board run one card at a time. Two added entries are no conflict a person has to judge: both stay. `changelog_files` (`RSDLC_CHANGELOG_FILES` in `scripts/board.conf`) names the files this holds for.
+
+| Decision | Why |
+|---|---|
+| The scripts join a changelog themselves: `rs_rebase` merges the two whole changes before the rebase, and `rs_changelog_keep` puts that text in the last commit after it | Git's `union` driver alone mixes two version sections that share lines, and keeps both wordings of an entry the card reworded in a later commit |
+| `union` is set in the clone's `.git/info/attributes`, and only Nexus's rebase before Build relies on it | No script of the board runs in that rebase. Nexus refuses a clone with a merge driver in its git config, and the project's own `.gitattributes` is not the board's to change |
+| During a script's rebase only the files whose two changes can be joined have `union` | A changelog line one side edited or removed then conflicts as in any other file. So does a changelog the card renamed, or one that is not text |
+| GitHub never merges two changelogs | `rs_trunk_overlap` is true when both changed the file, so the check rebases and proves first, and the joined text is in the commit that is proved |
+| Deeper headings go before shallower ones, trunk's before the card's | An entry then stays under the heading it was written under, also when one side added a version section and the other an entry to the section above it |
+
+Known limits:
+
+- The second card to merge is proved once more: the seal, the gate and the regression comparison.
+- A merge without a conflict is left as git makes it. When trunk renames the heading a card added its entry under, the entry is in the renamed section.
+- When trunk and the card each add several of the same new headings, the headings after the first stand twice, each with its own side's entries.
+- The rebase before Build keeps both sides of every changelog conflict: two version sections may be mixed, a removed line may come back, and a line both sides edited stands in both wordings. `builder.md` tells Build to check its own entry.
+- A clone Nexus makes again has no attributes until the next script stage, so a changelog conflict before Build stalls that card.
 
 ## 11. Validation
 

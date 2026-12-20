@@ -1,7 +1,8 @@
-// The boards, repositories and stand-ins of the runtime-rust-sdlc tests that run its scripts with no `gh` and no git login for
-// GitHub (transitPresets.rustSdlc.github, .githubChecks, .githubPreflight and .programs). The package is installed once for each value of
-// allow_merge; every test works on its own copy of that board, with a `mur` that answers for GitHub (murToolGithub.ts), a `gh`
-// that records calls and fails, and an origin git may not reach. Importing this file registers the hooks that install and remove.
+// The boards, repositories and stand-ins of the runtime-rust-sdlc tests that run its scripts with no `gh` and no git login
+// for GitHub (transitPresets.rustSdlc.github, .githubChecks, .githubPreflight, .programs, .changelog and .changelogRebase).
+// The package is installed once for each value of allow_merge; every test works on its own copy of that board, with a `mur`
+// that answers for GitHub (murToolGithub.ts), a `gh` that records calls and fails, and an origin git may not reach.
+// Importing this file registers the hooks that install and remove.
 import { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
@@ -90,7 +91,14 @@ async function installBoards(projects: [project: string, sets: Record<string, st
 /** The installs of this file, one after another: hooks run side by side, and each install's stand-in `mur` changes PATH. */
 let installs: Promise<void> = Promise.resolve();
 const queueInstalls = (projects: [string, Record<string, string>][]): Promise<void> => (installs = installs.then(() => installBoards(projects)));
-before(() => queueInstalls(Object.entries(boards).map(([allow, project]) => [project, { allow_merge: allow }])));
+/** The allow_merge values whose board this file's worlds use; both unless the file calls `installOnly`. */
+let wanted: ("true" | "false")[] = ["true", "false"];
+/** Installs only the boards of these allow_merge values, which saves a file the install of the other. Call it at the top level. */
+export function installOnly(...allow: ("true" | "false")[]): void {
+  wanted = allow;
+}
+// The hook runs after the importing file's top level, so it sees what that file asked for.
+before(() => queueInstalls(wanted.map((allow) => [boards[allow], { allow_merge: allow }])));
 
 const programBoards = new Map<string, string>();
 /** Before the tests run, installs one more board with each of these `extra_programs`, for `world(name, { extraPrograms })`. */
@@ -164,7 +172,9 @@ export function world(name: string, opts: { merge?: "auto" | "owner"; suite?: "c
   const github = installMurToolGithub(dir, path.join(dir, "seed"));
   const project = path.join(dir, "proj");
   const board = path.join(project, ".nexus", "transit");
-  const installed = opts.extraPrograms === undefined ? boards[opts.merge === "owner" ? "false" : "true"] : programBoards.get(opts.extraPrograms);
+  const allow = opts.merge === "owner" ? "false" : "true";
+  assert.ok(opts.extraPrograms !== undefined || wanted.includes(allow), `this file installed no board with allow_merge=${allow}`);
+  const installed = opts.extraPrograms === undefined ? boards[allow] : programBoards.get(opts.extraPrograms);
   assert.ok(installed, `no board was installed with extra_programs=${opts.extraPrograms}`);
   fs.cpSync(path.join(installed, ".nexus", "transit"), board, { recursive: true });
   if (opts.suite === "local") {

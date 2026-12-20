@@ -60,8 +60,8 @@ nexus transit preset install <presets>/research --project <project>
 runtime-rust-sdlc declares parameters: which manifest set runs the capsules (`transport`), which
 sets are installed (`install_set1_process` and `install_set2_http`, both by default), each
 capsule's CPU and memory, the rustup, cargo, vendor and verify folders, the GitHub repository,
-whether the board merges, the trunk branch, coverage, where the whole suite runs, and the extra
-programs the project's tests run (`extra_programs`). At a
+whether the board merges, the trunk branch, the changelog files (`changelog_files`), coverage, where
+the whole suite runs, and the extra programs the project's tests run (`extra_programs`). At a
 terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
 every default. The repository defaults to the project's github.com `origin`, and the trunk to its
 head branch:
@@ -90,6 +90,25 @@ exist and hold `toolchains/`.
 
 `transport` must name an installed set; leaving out the set it names is refused before anything is
 written.
+
+### Changelog files
+
+Several cards can add an entry to the same changelog at once. They do not wait for each other, and a
+rebase keeps every card's entry. `changelog_files` names the files this holds for, separated by
+spaces:
+
+| `changelog_files` | Files |
+|---|---|
+| `CHANGELOG.md` (the default) | Every `CHANGELOG.md`, in any folder |
+| `CHANGES.md docs/NEWS.md` | Every `CHANGES.md`, and the one file `docs/NEWS.md` |
+| `none` | No file: cards that list the same changelog wait for each other |
+
+```bash
+nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set "changelog_files=CHANGES.md docs/NEWS.md"
+```
+
+When two cards edit the same changelog line, that is a conflict as in any other file. Only the rebase
+right before Build keeps both wordings, and Build then checks its card's entry.
 
 ### Extra programs
 

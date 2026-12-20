@@ -302,6 +302,27 @@ test("origin/<trunk>: after a rebase, origin/main is the card's base, so origin/
   ]);
 });
 
+test("changelog: with the union driver in the clone's attributes, two entries added at the same place are both kept and Build runs", async () => {
+  const w = await world("rebase-changelog", { clone: true });
+  const ws = w.clonePath;
+  const log = (...entries: string[]) => `# Changelog\n\n${entries.map((e) => `- ${e}\n`).join("")}`;
+  // Origin's main has the changelog before the card adds to it.
+  pushMain(w, "CHANGELOG.md", log("Old."));
+  w.repo.git(["fetch", "-q", pathToFileURL(w.bare).href, "main"], ws);
+  w.repo.git(["reset", "-q", "--hard", "FETCH_HEAD"], ws);
+  write(ws, ".git/info/attributes", "# changelogs: begin\nCHANGELOG.md merge=union\n# changelogs: end\n");   // as runtime-rust-sdlc's Route writes it
+  commitIn(w, ws, "CHANGELOG.md", "card entry", log("Card.", "Old."));
+  const o3 = pushMain(w, "CHANGELOG.md", log("Trunk.", "Old."));
+
+  const entries = await w.tick();
+  assert.equal(of(entries, "dispatched").length, 1, entries.map(formatEntry).join("\n"));
+  assert.equal(fs.readFileSync(w.marker, "utf8").trim(), w.repo.git(["rev-parse", "HEAD"], ws));
+  w.repo.git(["merge-base", "--is-ancestor", o3, "HEAD"], ws);
+  assert.deepEqual((await events(w, "workspace-rebased")).map((e) => payload(e).outcome), ["rebased"]);
+  assert.deepEqual(await events(w, "workspace-rebase-conflict"), []);
+  assert.equal(fs.readFileSync(path.join(ws, "CHANGELOG.md"), "utf8"), log("Trunk.", "Card.", "Old."));
+});
+
 // ── S3 and S4 ───────────────────────────────────────────────────────────────
 
 test("S3/S4: a conflicting commit stalls the card with the clone as it was; settled by hand, a retry adopts the tip and runs", async () => {
