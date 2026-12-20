@@ -272,7 +272,7 @@ Trade-offs, stated plainly. (1) With `to_chosen` Nexus allows no `max_rounds`, s
 
 | Finding | Fix | Where |
 |---|---|---|
-| P1: after Review sent a card to Plan, Route counted Build's code commit as Plan's and stalled | a re-Route judges only `plan(#N):` / `Plan:` commits, and names a protected file changed by any other commit | `rs_plan_stray`, `rs_outside_plan_protected`, route.sh |
+| P1: after Review sent a card to Plan, Route counted Build's code commit as Plan's and stalled | a re-Route judges only `plan(<id>):` / `Plan:` commits, and names a protected file changed by any other commit | `rs_plan_stray`, `rs_outside_plan_protected`, route.sh |
 | P2: a contract-change card left an existing test that asserted the old behaviour | `## Contradicted tests`, required at Route for that kind | planner.md, route.sh |
 | P3: a `keep` proof that cannot run in a capsule was not named `ns_` | `## Ran here` with a PASS line per `keep` proof, checked at Route | `rs_unran_keeps`, planner.md |
 | P4: the pull request listed removed non-test code as changed tests | test regions by brace matching | `rs_test_regions` |
@@ -290,7 +290,7 @@ Round 11 (one card) and round 12 (three cards) each ended with Route refusing a 
 
 - Route's `rejected` exit returns to Plan with `max_rounds: 2`; Verify's returns to Build with `max_rounds: 2`.
 - `refuse` (Route) and `fail` (Verify) exit 99 and print the reason on the first line, the full text after it. `broke` exits 1 for the script's own failure (cannot prepare the vendor folder, cannot add a child card, rebase conflict, host too busy, coverage not measured): no stage can fix those by rewriting, so the card stalls.
-- planner.md tells Plan what to do with a returned Route note: fix exactly what it names, commit `plan(#N):`.
+- planner.md tells Plan what to do with a returned Route note: fix exactly what it names, commit `plan(<id>):`.
 
 Trade-offs. Two returns is a guess: round 12 shows Plan's output varies run to run, so one return may be too few and three wastes money on a plan that cannot pass; round 13 measures it. A refusal that is a real contradiction now costs up to two more Plan runs before a person sees it; the cap reason starts `max_rounds:`. Verify's rebase conflict stays a stall because it is not Build's mistake.
 
@@ -424,7 +424,7 @@ Until 0.11.0 the host scripts called `gh` and `git push`, so every host needed `
 
 Three things changed with the route. GitHub writes the subject of the squash commit, because the tool takes a message and no subject. A reverse that fails now stops the move and shows the reason, where it used to leave the pull request open in silence; the next reverse still deletes a branch whose pull request is closed already. Route and Guard stop when the trunk cannot be fetched, where they used to go on with the trunk they had.
 
-## 0.15.0: a check Verify cannot make does not stall a card
+## 0.16.0: a check Verify cannot make does not stall a card
 
 A contract held a `keep` criterion that ran the whole test suite. 14 of its tests start `git`, which the Verify capsule does not have, so it failed on trunk and on the result alike, and the rule "a keep criterion passes only when main and result both meet it" blocked a correct change. Other contracts asked for `node` and `npm`. Plan knew only that Verify has no diff and no `git`, and its own capsule has both, so a check that worked for Plan could still fail there.
 
@@ -458,6 +458,21 @@ Known limits:
 - The pull request text and the squash message still show Verify's criteria table.
 - A Plan capsule can read the kept contracts of every board that shares its `verify_dir`.
 - A clone that is rebuilt loses `.transit/`, and the contract with it, so its card restarts at Plan.
+
+## 0.17.0: commits name the card ID, pull requests name no card
+
+A card's number starts at 1 on every board, and GitHub reads `#1` as issue 1 of the repository. So nothing the board writes to GitHub holds `#<card number>`.
+
+| What | Form | Written by |
+|---|---|---|
+| Pull request title | `<commit type>: <card title>` | ship.sh; the shipper capsule when the host's calls fail |
+| Commit subject | `<commit type>(<last 8 characters of the card ID>): <card title>` | Build |
+| Plan's commit subject | `plan(<last 8 characters of the card ID>): <card title>` | Plan |
+| Body and merge message | no `#<number>` | `rs_unlink_numbers` (lib.sh), run by ship.sh before anything is sent |
+
+The last 8 characters, because an ID starts with a timestamp. A briefing gives a capsule the card's number and not its ID, so Plan and Build read the ID from their branch, `transit/<card id>`. A card's pull request is found by that branch, never by its title.
+
+Known limits. A capsule may still write another subject: no script rewrites or refuses it. GitHub ends a squash commit's subject with the pull request's own number. A `#12` in a card's title stays in the title and the subjects.
 
 ## 11. Validation
 

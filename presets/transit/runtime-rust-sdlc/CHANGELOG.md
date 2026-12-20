@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0
+
+- **Pull request titles name no card.** A title is `<commit type>: <card title>`. Before, it was `<commit type>(#<card number>): <card title>`, and GitHub linked the number to an issue that had nothing to do with the card.
+- **Commit subjects name the card's ID.** A subject is `<commit type>(<last 8 characters of the card ID>): <card title>`, for example `feat(8a29a045): …`, and `plan(8a29a045): …` for Plan's commits. The first characters of an ID are a timestamp, so cards made close together share them.
+- **No `#<number>` in a pull request's body or its merge message.** Ship takes each one apart: `fixes #12` becomes `fixes # 12`, so a merge closes no issue. This also holds for code and output quoted in the body. The verification report on the board keeps its text.
+- **Still there:** GitHub ends a squash commit's subject with the pull request's own number, and a `#12` in a card's title stays in the pull request's title and the commit subjects.
+- **Plan is told that Verify can run `cargo-nextest`.** The verifier manifests allow it since 0.15.0, and the list in `planner.md` did not name it.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files. A script of yours that finds the board's commits or pull requests by `(#<card number>)` must look for the new form, or for the card's branch, `transit/<card id>`. Commits already made keep their subject, and an open pull request keeps its title.
+
 ## 0.16.0
 
 - **A card's contract stays on the board and never reaches the remote.** Plan writes it to `.transit/contract.md`, which git ignores, and attaches it as `contract`. Before, Plan committed it as `contracts/<slug>.md`, which failed in a project whose `.gitignore` lists `contracts/`. Route and Guard look through every commit the board would push. A contract table under `contracts/`, or the card's contract under any other name, sends the card back, even when a later commit deletes it. A project's own files under `contracts/` pass, as long as they hold no criteria rows (`| C1 | …`).

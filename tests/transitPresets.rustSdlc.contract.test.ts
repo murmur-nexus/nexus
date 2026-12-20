@@ -47,14 +47,14 @@ describe("runtime-rust-sdlc contracts", { concurrency: 8 }, () => {
 test("a card goes from Plan to Observe, its pull request touches no contracts/ path, and the next Plan can read the contract", async () => {
   const w = contractWorld("contract-run");
   commit(w.clone, ".gitignore", "contracts/\n");
-  commit(w.clone, "tests/keeps_version.rs", "#[test]\nfn version_stays() {}\n", "plan(#1): tests that keep");
+  commit(w.clone, "tests/keeps_version.rs", "#[test]\nfn version_stays() {}\n", "plan(c1): tests that keep");
   w.plan();
   let r = await w.route();
   assert.equal(r.code, 0, r.err);
   const sealed = fs.readFileSync(w.seal("c1.manifest"), "utf8");
   for (const f of [".transit/contract.md", ".transit/plan.md", "tests/keeps_version.rs"]) assert.ok(sealed.includes(`  ${f}\n`), `${f} is sealed`);
 
-  commit(w.clone, "src/mine.txt", "built\n", "feat(#1): demo");
+  commit(w.clone, "src/mine.txt", "built\n", "feat(c1): demo");
   r = await w.guard();
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(fs.readdirSync(path.join(w.verify, "bundles", "c1", "criteria")), ["contract.md"]);
@@ -144,7 +144,7 @@ test("Route returns a card to Plan without a contract, without criteria rows, or
     assert.match(r.err, /no contract with criteria rows .* at \.transit\/contract\.md/);
   }
   w.plan();
-  commit(w.clone, "contracts/demo.md", CONTRACT, "plan(#1): demo");
+  commit(w.clone, "contracts/demo.md", CONTRACT, "plan(c1): demo");
   const r = await w.route();
   assert.equal(r.code, 99);
   assert.match(r.err, / contracts\/demo\.md;/);
@@ -160,7 +160,7 @@ test("a project's own contracts/ folder, and a card that deletes the old contrac
   let r = await w.route();
   assert.equal(r.code, 0, r.err);
   git(w.clone, ["rm", "-q", "contracts/old.md"]);
-  git(w.clone, ["commit", "-q", "-m", "feat(#1): drop the old contracts"]);
+  git(w.clone, ["commit", "-q", "-m", "feat(c1): drop the old contracts"]);
   r = await w.guard();
   assert.equal(r.code, 0, r.err);
 });

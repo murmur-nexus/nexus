@@ -21,7 +21,7 @@ move = "Plan"
 at = "Plan"
 outcome = "success"
 summary = "committed contract and proof"
-commit = "plan(#{number}): demo contract"
+commit = "plan({card_id}): demo contract"
 patch = "plan-demo.diff"
 write = { ".transit/contract.md" = "contract-demo-plan.md" }
 deliverables = [ { kind = "plan", uri = ".transit/contract.md" }, { kind = "contract", uri = ".transit/contract.md" } ]
@@ -34,7 +34,7 @@ event = "contract-sealed-or-split-done"
 at = "Build"
 outcome = "success"
 summary = "committed the code and a looser contract"
-commit = "feat(#{number}): demo flag"
+commit = "feat({card_id}): demo flag"
 patch = "build-demo-clean.diff"
 write = { ".transit/gate.md" = "gate-pass.md", ".transit/contract.md" = "contract-demo-looser.md" }
 deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = ".transit/contract.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
