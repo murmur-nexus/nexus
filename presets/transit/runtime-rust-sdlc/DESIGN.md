@@ -323,7 +323,7 @@ Intake ─▶ Plan ────────────────────�
             │              ├─── refused (2) ─ Guard (script: hash, tests) ◀─────────┘
             │              │                  │
             │              │                  ▼
-            └─── criterion ─┴─── failed ───── Verify (capsule: runs main and result) ── cannot tell ─▶ stall
+            └─── criterion ─┴─── failed ───── Verify (capsule: runs main and result) ── needs a person ─▶ stall
                                               │
                                               ▼
                                       Ship ─▶ Observe ─▶ Done

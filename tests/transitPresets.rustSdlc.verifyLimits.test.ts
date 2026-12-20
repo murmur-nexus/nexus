@@ -93,13 +93,15 @@ function limits(board: string): string {
   return text.slice(start, end);
 }
 
-function verifierAllows(set: string): string[] {
-  const manifest = parseYaml(fs.readFileSync(path.join(boards.local, "capsules", set, "verifier", "murmur.yaml"), "utf8")) as {
+function allows(set: string, capsule: "planner" | "verifier"): string[] {
+  const manifest = parseYaml(fs.readFileSync(path.join(boards.local, "capsules", set, capsule, "murmur.yaml"), "utf8")) as {
     capabilities: { shell: { allow: unknown[] } };
   };
   // Unquoted, `true` and `false` are YAML booleans.
   return manifest.capabilities.shell.allow.map(String);
 }
+
+const verifierAllows = (set: string) => allows(set, "verifier");
 
 const backticked = (text: string) => [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
 
@@ -120,6 +122,37 @@ test("the program list in planner.md is the one the verifier manifests allow", (
   assert.deepEqual(listed, verifierAllows("set2-http").sort());
   // The HTTP provider refuses dotted tool names, so only set1-process has these two linkers.
   assert.deepEqual(listed, verifierAllows("set1-process").filter((p) => p !== "ld.bfd" && p !== "ld.lld").sort());
+});
+
+test("planner.md names every program Verify has and Plan does not", () => {
+  const sentence = /Verify has ((?:`[^`]+`(?:, | and )?)+) and you do not, so no `keep` criterion may use them/.exec(flat(limits(boards.local)));
+  assert.ok(sentence, "no sentence says which programs Plan cannot try");
+  const named = backticked(sentence[1]).sort();
+  for (const set of ["set1-process", "set2-http"]) {
+    const planner = new Set(allows(set, "planner"));
+    assert.deepEqual(named, verifierAllows(set).filter((p) => !planner.has(p)).sort(), set);
+  }
+});
+
+test("the copy Plan tries a keep criterion in is trunk, also after a return with Build's commits", () => {
+  const command = backticked(limits(boards.local)).find((c) => c.includes("git archive"));
+  assert.ok(command, "planner.md gives no command for a plain copy of trunk");
+  const repo = freshDir("nexus-verify-limits-repo-");
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+  const commit = (text: string) => {
+    fs.writeFileSync(path.join(repo, "usage.txt"), text);
+    git("add", "usage.txt");
+    git("commit", "-q", "-m", text);
+  };
+  git("init", "-q", "-b", "main");
+  commit("trunk");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "-q", "-b", "transit/card");
+  commit("the change");
+  const copy = execFileSync("bash", ["-c", `${command} && printf %s "$d"`], { cwd: repo, encoding: "utf8" });
+  assert.deepEqual(fs.readdirSync(copy), ["usage.txt"]);
+  assert.equal(fs.readFileSync(path.join(copy, "usage.txt"), "utf8"), "trunk");
 });
 
 test("Verify got no git and no diff", () => {
