@@ -1,5 +1,6 @@
 site_name: nexus
 site_description: A terminal for Murmur capsules, and Transit, the board that moves work through them.
+site_url: https://docs.murmur.nexus/nexus/
 repo_url: https://github.com/murmur-nexus/nexus
 repo_name: nexus
 docs_dir: content
@@ -51,6 +52,12 @@ hooks:
   # index on the latest murmur-artifacts release lists. Fetches the index, so
   # the build needs network access, and fails without it.
   - hooks/artifact_versions.py
+  # Writes llms.txt, llms-full.txt and a markdown twin of every page.
+  - hooks/llms_txt.py
+
+extra:
+  # The header logo leads to the portal that lists every project's docs.
+  homepage: https://docs.murmur.nexus/
 
 markdown_extensions:
   - admonition
