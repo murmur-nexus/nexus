@@ -3205,7 +3205,7 @@ of it without a terminal needs only `--yes`.
 
 | Needed | Why `retry` reruns the stage without it |
 |---|---|
-| The stage runs one capsule | `mur` cannot continue a team, and a script keeps no session |
+| The stage, or each track the card runs there, is one capsule | `mur` cannot continue a team, and a script keeps no session |
 | The stopped run started a session, under the card's own conversation | There is no session, or its conversation is one that cards at the stage shared |
 | The capsule's manifest sets `lifecycle.conversation: threaded` | `its capsule keeps no conversation (<manifest> does not set lifecycle.conversation: threaded), so session <ses> cannot be continued`. `mur` is not asked |
 | `mur` saved the conversation | `mur has no conversation <ctx>, which session <ses> ran under: the run was killed or failed before mur saved one, its capsule did not set lifecycle.conversation: threaded when it ran, or the conversation was removed since` |
@@ -3214,7 +3214,8 @@ When nexus cannot read the setting, as for an installed capsule, `mur`'s answer 
 cannot be asked, `retry` refuses and changes nothing.
 
 The card has one conversation at each stage, or at each track. A `rerun`, and a card that comes back to the
-stage, run under that same conversation, so a threaded capsule also sees its earlier turns there.
+stage, run under that same conversation, so a threaded capsule also sees its earlier turns there, and
+that run uses more input tokens. After a `rerun` those turns can describe work the `rerun` removed.
 
 A stage with tracks that all run continues only when every track's run can. The first track that cannot
 is the one the line names.
@@ -3224,7 +3225,8 @@ With `inference.transport: process` the harness, such as Claude Code, holds the 
 `E-RUN-036`, and every later retry and rerun fails the same way. To start over:
 
 1. Delete the `harness-session.json` the error names.
-2. Run `nexus transit retry <n>`. It reruns the stage.
+2. Run `nexus transit retry <n>`. It reruns the stage, which removes this visit's work; add `--dry-run`
+   first to see what goes.
 
 #### Previewing a retry
 
