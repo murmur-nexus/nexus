@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { COMMIT_REF_PATTERN, type BoardEvent, type BoardService, type Card } from "../board/index.js";
 import type { CardRef } from "../cards/index.js";
 import { commandActor } from "../actor.js";
-import { checkReason, openExistingBoard, parseCardRef, UsageError, writeUsageError, type TransitCliIo } from "../command.js";
+import { checkReason, openExistingBoard, parseCardRef, UsageError, writeUsageError, type InterventionSlot, type TransitCliIo } from "../command.js";
 import { TRANSIT_USAGE, type InterventionCommand } from "../usage.js";
 import { refuse, writeJson } from "../json.js";
 import { PresetLoadError, formatIssue, loadPreset, type Preset } from "../preset/index.js";
@@ -60,8 +60,8 @@ const PRESET_REQUIRED = new Set<string>(["shell", "retry", "rerun", "delete", "m
 const YES_COMMANDS = new Set<string>(["retry", "rerun", "stop", "archive", "delete", "mv", "restart"]);
 /** Commands that take `--from-main`: start the stage over from the tip of the workspace's start point. */
 const FROM_MAIN_COMMANDS = new Set<string>(["retry", "rerun"]);
-/** Commands that take `--dry-run`: plan, print what would be dropped and kept, and change nothing. */
-const DRY_RUN_COMMANDS = new Set<string>(["retry"]);
+/** Commands that take `--dry-run`: plan, print the plan (for `retry`, also what it would drop and keep), and change nothing. */
+const DRY_RUN_COMMANDS = new Set<string>(["retry", "mv"]);
 /** Commands that change the board, and so take `--reason`. */
 const REASON_COMMANDS = new Set<string>([...YES_COMMANDS, "park", "resolve"]);
 /** Commands that print one JSON document with `--json`; `logs --json` prints one per event. */
@@ -696,19 +696,25 @@ async function runIntervention(
     else refuse(io, outcome.code, text);
     return 1;
   }
+  const ended = (how: InterventionSlot["outcome"]): number => {
+    if (io.intervention !== undefined) io.intervention.outcome = how;
+    return 0;
+  };
   if (outcome.kind === "nothing") {
     line(io.stdout, outcome.line);
-    return 0;
+    return ended("nothing");
   }
   const { plan } = outcome;
   for (const warning of plan.warnings) line(io.stderr, warning);
   if (opts.dryRun === true) {
-    // The block the real run prints before it asks, printed even when it would not ask; then what goes, and nothing acts.
+    // The block the real run prints before it asks, printed even when it would not ask; then what a retry drops, and nothing acts.
     for (const text of formatPlan(plan)) line(io.stdout, text);
-    line(io.stdout, `drops: ${formatDrops(plannedDrops(plan))}`);
-    line(io.stdout, `conversation: ${conversationText(plan)}`);
+    if (ctx.command === "retry") {
+      line(io.stdout, `drops: ${formatDrops(plannedDrops(plan))}`);
+      line(io.stdout, `conversation: ${conversationText(plan)}`);
+    }
     line(io.stdout, "dry run: nothing was changed");
-    return 0;
+    return ended("dry-run");
   }
   if (isDestructive(plan) || plan.reverses.length > 0) for (const text of formatPlan(plan)) line(io.stdout, text);
   const interactive = io.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true);
@@ -721,7 +727,7 @@ async function runIntervention(
   const result = await executePlan(ctx, plan);
   if (result.done) {
     for (const text of result.lines) line(io.stdout, text);
-    return 0;
+    return ended("done");
   }
   for (const stop of result.stops) for (const text of stop.lines) line(io.stdout, text);
   for (const text of result.lines) line(io.stderr, text);
