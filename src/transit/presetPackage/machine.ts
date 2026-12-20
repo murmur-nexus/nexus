@@ -1,7 +1,9 @@
 // Machine values and machine files. A value of a `type: path` parameter (a machine
 // parameter) belongs to one machine: the tracked preset file keeps its placeholder, every
 // other file holding one is a machine file, and `.preset-install.local.json` keeps the
-// values, the package folder and the machine files' hashes. Install keeps the machine
+// values, the package folder, the machine files' hashes and the hash of each placed file
+// git ignores (`ignoredByGit`), which the committed record cannot vouch for on this
+// machine because git does not carry the file itself. Install keeps the machine
 // files and that record out of git through the repository's own exclude file
 // (`.git/info/exclude`), never a tracked `.gitignore`, and never runs `git rm` itself.
 
@@ -43,15 +45,31 @@ export interface MachineExclude {
 
 type GitRun = { ok: true; out: string } | { ok: false; notRepo: boolean; why: string };
 
-function git(dir: string, args: readonly string[]): GitRun {
+/** Runs git in `dir`, with `input` on its stdin when given. Never throws. */
+function git(dir: string, args: readonly string[], input?: string): GitRun {
   try {
-    return { ok: true, out: execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 }) };
+    return { ok: true, out: execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], timeout: 10_000, input }) };
   } catch (err) {
     const e = err as NodeJS.ErrnoException & { stderr?: string | Buffer };
     const stderr = e.stderr === undefined ? "" : String(e.stderr);
     const why = stderr.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? e.message;
     return { ok: false, notRepo: /not a git repository/i.test(stderr), why };
   }
+}
+
+/**
+ * Which of `rels` (relative to `.nexus/transit/` in `projectDir`) git ignores. A file git
+ * tracks is never one, even when an ignore pattern matches it: `check-ignore` without
+ * `--no-index` leaves tracked files out. No repository, or a git that fails or times out,
+ * gives an empty set, which leaves every file judged as before. `-z` works only with
+ * `--stdin`, and `check-ignore` exits 1 when it ignores none of them, which is an empty set
+ * too.
+ */
+export function ignoredByGit(projectDir: string, rels: readonly string[]): Set<string> {
+  if (rels.length === 0) return new Set();
+  const prefix = ".nexus/transit/";
+  const run = git(projectDir, ["check-ignore", "-z", "--stdin"], rels.map((r) => `${prefix}${r}\0`).join(""));
+  return new Set(run.ok ? run.out.split("\0").filter((p) => p !== "").map((p) => p.slice(prefix.length)) : []);
 }
 
 /** The paths, relative to `.nexus/transit/`, that never belong in git: the machine record and each machine file. */

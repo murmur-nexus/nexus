@@ -42,7 +42,8 @@
     "test:doltlite": "tsx --test --test-concurrency=1 tests/doltlite/*.test.ts",
     "pack-release": "node scripts/pack-release.mjs",
     "precheck:docs": "node scripts/sync-sdk.mjs",
-    "check:docs": "tsx scripts/docs-check.mjs"
+    "check:docs": "tsx scripts/docs-check.mjs",
+    "check:presets": "node scripts/check-presets.mjs"
   },
   "dependencies": {
     "@dolthub/doltlite": "0.51.4",

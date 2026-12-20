@@ -28,7 +28,10 @@ export interface MachineInstallRecord {
   home: string | null;
   /** The machine parameters' values, by name. */
   values: Record<string, ParameterValue>;
-  /** sha256 of each machine file as the install last wrote it, by path relative to `.nexus/transit/`. */
+  /**
+   * sha256 of each machine file, and of each placed file git ignores, as the install on this
+   * machine last wrote it, by path relative to `.nexus/transit/`.
+   */
   files: Record<string, string>;
 }
 

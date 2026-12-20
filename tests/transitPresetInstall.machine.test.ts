@@ -473,3 +473,163 @@ test("a transport switch removes the old set's unchanged machine files, leaves a
   for (const rel of [...setA, ...setB]) assert.ok(exclude.includes(`/.nexus/transit/${rel}`), rel);
   assert.equal(git(project, "status", "--porcelain", "--untracked-files=all").includes("capsules/"), false);
 });
+
+// 2267e750: a file git ignores is not carried by git, while its hash in the committed record is.
+// After one clone upgrades and another pulls, the second has the new hash and the old file. The
+// install also records an ignored file's hash in .preset-install.local.json, and refreshes a file
+// that still matches what this machine's last install wrote; a file a person edited is still kept.
+const DEMO_PRESET = `version: 2
+name: demo
+stages:
+  - { name: Backlog, executor: null, advance_on: manual }
+  - { name: Done, executor: null, advance_on: manual }
+`;
+
+/** A package `demo` at `version`, with a CHANGELOG.md and README.md naming it, plus `files`. */
+function demoPackage(version: string, files: Record<string, string> = {}, manifestExtra = ""): string {
+  const dir = freshDir(`demo-${version}`);
+  const all: Record<string, string> = {
+    "package.yaml": `format: 1\nname: demo\nversion: "${version}"\n${manifestExtra}`,
+    "preset.yaml": DEMO_PRESET,
+    "CHANGELOG.md": `changes ${version}\n`,
+    "README.md": `readme ${version}\n`,
+    ...files,
+  };
+  for (const [rel, text] of Object.entries(all)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  }
+  return dir;
+}
+
+async function put(pkg: string, project: string, home: string): Promise<string[]> {
+  const r = await cli(["preset", "install", pkg, "--project", project, "--yes"], home);
+  assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+  return section(r.out, "files");
+}
+
+/**
+ * Two clones of a project whose .gitignore holds `ignore`: `a` installs `first` and commits, `b`
+ * clones and installs it under HOME_B, `a` installs `next` and commits, `b` pulls.
+ */
+async function pulledUpgrade(name: string, first: string, next: string, ignore = "/.nexus/transit/CHANGELOG.md*\n"): Promise<{ a: string; b: string }> {
+  const a = gitProject(`${name}-a`);
+  fs.writeFileSync(path.join(a, ".gitignore"), ignore);
+  await put(first, a, HOME_A);
+  git(a, "add", "-A");
+  git(a, "commit", "-q", "-m", "one");
+  const b = path.join(freshDir(`${name}-b`), "proj");
+  execFileSync("git", ["clone", "-q", a, b]);
+  await put(first, b, HOME_B);
+  await put(next, a, HOME_A);
+  git(a, "add", "-A");
+  git(a, "commit", "-q", "-m", "two");
+  git(b, "pull", "-q", "--ff-only");
+  return { a, b };
+}
+
+const LOCAL_KEYS = ["presetInstallLocal", "package", "source", "home", "values", "files"];
+
+test("an ignored changelog is refreshed after a pull, and the committed record keeps its shape", async () => {
+  const { a, b } = await pulledUpgrade("ignored", demoPackage("0.1.0"), demoPackage("0.2.0"));
+  const local = readJson(transit(b, MACHINE_INSTALL_RECORD));
+  assert.deepEqual(Object.keys(local), LOCAL_KEYS);
+  assert.deepEqual(Object.keys(local.files), ["CHANGELOG.md"], "the first install on b recorded the ignored file's hash");
+  const committed = fs.readFileSync(transit(b, INSTALL_RECORD), "utf8");
+
+  const files = await put(demoPackage("0.2.0"), b, HOME_B);
+  assert.ok(files.includes("  refreshed CHANGELOG.md"), files.join("\n"));
+  assert.equal(fs.readFileSync(transit(b, "CHANGELOG.md"), "utf8"), "changes 0.2.0\n");
+  assert.equal(fs.existsSync(transit(b, "CHANGELOG.md.new")), false);
+  assert.equal(git(b, "status", "--porcelain"), "");
+  assert.equal(fs.readFileSync(transit(b, INSTALL_RECORD), "utf8"), committed, "the committed record is as a wrote it");
+  assert.deepEqual(fs.readFileSync(transit(b, INSTALL_RECORD)), fs.readFileSync(transit(a, INSTALL_RECORD)));
+  const after = readJson(transit(b, MACHINE_INSTALL_RECORD));
+  assert.deepEqual(Object.keys(after), LOCAL_KEYS);
+  assert.deepEqual(after.files, { "CHANGELOG.md": readJson(transit(b, INSTALL_RECORD)).files["CHANGELOG.md"] });
+
+  // verify prints what it printed before: the refreshed file is the same as recorded.
+  const v = await cli(["preset", "verify", "--project", b, "--json"], HOME_B);
+  assert.equal(v.code, 0, v.out);
+});
+
+test("an ignored file a person edited is kept, and stays kept on the next install", async () => {
+  const { b } = await pulledUpgrade("ignored-edit", demoPackage("0.1.0"), demoPackage("0.2.0"));
+  fs.appendFileSync(transit(b, "CHANGELOG.md"), "mine\n");
+  const hashBefore = readJson(transit(b, MACHINE_INSTALL_RECORD)).files["CHANGELOG.md"];
+  for (let i = 0; i < 2; i++) {
+    const files = await put(demoPackage("0.2.0"), b, HOME_B);
+    assert.ok(files.some((l) => l.startsWith("  kept      CHANGELOG.md (changed since the last install)")), files.join("\n"));
+    assert.equal(fs.readFileSync(transit(b, "CHANGELOG.md"), "utf8"), "changes 0.1.0\nmine\n");
+    assert.equal(fs.readFileSync(transit(b, "CHANGELOG.md.new"), "utf8"), "changes 0.2.0\n");
+    assert.equal(readJson(transit(b, MACHINE_INSTALL_RECORD)).files["CHANGELOG.md"], hashBefore, "a kept file keeps its earlier local hash");
+  }
+});
+
+test("a file git does not ignore, put back to the bytes an earlier install wrote, is kept", async () => {
+  const { b } = await pulledUpgrade("not-ignored", demoPackage("0.1.0"), demoPackage("0.2.0"));
+  assert.deepEqual(Object.keys(readJson(transit(b, MACHINE_INSTALL_RECORD)).files), ["CHANGELOG.md"]);
+  await put(demoPackage("0.2.0"), b, HOME_B);
+  fs.writeFileSync(transit(b, "README.md"), "readme 0.1.0\n");
+  const files = await put(demoPackage("0.2.0"), b, HOME_B);
+  assert.ok(files.some((l) => l.startsWith("  kept      README.md (changed since the last install)")), files.join("\n"));
+  assert.equal(fs.readFileSync(transit(b, "README.md"), "utf8"), "readme 0.1.0\n");
+});
+
+test("a local record with no hash for an ignored file keeps it; deleting the file lets the next install write it", async () => {
+  const { b } = await pulledUpgrade("no-local-hash", demoPackage("0.1.0"), demoPackage("0.2.0"));
+  const local = readJson(transit(b, MACHINE_INSTALL_RECORD));
+  fs.writeFileSync(transit(b, MACHINE_INSTALL_RECORD), `${JSON.stringify({ ...local, files: {} })}\n`);
+  const kept = await put(demoPackage("0.2.0"), b, HOME_B);
+  assert.ok(kept.some((l) => l.startsWith("  kept      CHANGELOG.md (changed since the last install)")), kept.join("\n"));
+  assert.deepEqual(readJson(transit(b, MACHINE_INSTALL_RECORD)).files, {});
+
+  fs.rmSync(transit(b, "CHANGELOG.md"));
+  const wrote = await put(demoPackage("0.2.0"), b, HOME_B);
+  assert.ok(wrote.includes("  wrote     CHANGELOG.md"), wrote.join("\n"));
+  assert.equal(fs.readFileSync(transit(b, "CHANGELOG.md"), "utf8"), "changes 0.2.0\n");
+  const hash = `sha256:${createHash("sha256").update("changes 0.2.0\n").digest("hex")}`;
+  assert.deepEqual(readJson(transit(b, MACHINE_INSTALL_RECORD)).files, { "CHANGELOG.md": hash });
+});
+
+test("a file that matches an ignore pattern but that git tracks gets no hash in the local record", async () => {
+  const project = gitProject("forced");
+  fs.writeFileSync(path.join(project, ".gitignore"), "/.nexus/transit/CHANGELOG.md*\n");
+  await put(demoPackage("0.1.0"), project, HOME_A);
+  assert.deepEqual(Object.keys(readJson(transit(project, MACHINE_INSTALL_RECORD)).files), ["CHANGELOG.md"]);
+  git(project, "add", "-A");
+  git(project, "add", "-f", ".nexus/transit/CHANGELOG.md");
+  git(project, "commit", "-q", "-m", "board");
+  const files = await put(demoPackage("0.1.0"), project, HOME_A);
+  assert.ok(files.includes("  unchanged CHANGELOG.md"), files.join("\n"));
+  assert.deepEqual(readJson(transit(project, MACHINE_INSTALL_RECORD)).files, {});
+  assert.equal(git(project, "status", "--porcelain"), "");
+});
+
+test("an ignored file conditional_files leaves out after a pull is removed as this machine wrote it, left when edited", async () => {
+  const notes = (v: string) => ({ "notes.md": `notes ${v}\n` });
+  const leavesOut = `parameters:
+  - name: mode
+    type: text
+    pattern: '^(a|b)$'
+    question: "Which mode?"
+    default: b
+conditional_files:
+  - path: notes.md
+    when: { mode: a }
+`;
+  const ignore = "/.nexus/transit/notes.md*\n";
+  for (const edited of [false, true]) {
+    const { b } = await pulledUpgrade(`left-out-${edited}`, demoPackage("0.1.0", notes("0.1.0")), demoPackage("0.2.0", notes("0.2.0")), ignore);
+    if (edited) fs.appendFileSync(transit(b, "notes.md"), "mine\n");
+    const files = await put(demoPackage("0.3.0", notes("0.3.0"), leavesOut), b, HOME_B);
+    if (edited) {
+      assert.ok(files.includes("  left      notes.md (placed only when mode is a; changed since the last install, so it stays on disk, no longer recorded)"), files.join("\n"));
+      assert.equal(fs.readFileSync(transit(b, "notes.md"), "utf8"), "notes 0.1.0\nmine\n");
+    } else {
+      assert.ok(files.includes("  removed   notes.md (placed only when mode is a; deleted: it was as the last install wrote it)"), files.join("\n"));
+      assert.equal(fs.existsSync(transit(b, "notes.md")), false);
+    }
+    assert.deepEqual(readJson(transit(b, MACHINE_INSTALL_RECORD)).files, {});
+  }
+});
