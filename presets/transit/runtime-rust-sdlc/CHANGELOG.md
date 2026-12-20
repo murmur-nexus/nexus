@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0
+
+- **Verify leaves no build output behind.** Its cargo target folders are removed when its run ends: passed, rejected, failed, blocked or stopped at its deadline. They were in the session's `tmp/` folder under `mur`'s records and in the card's work folder, and nothing ever removed them. `verification.md`, the trace and the logs stay, and a retry works as before. Verify sets the new stage key `remove_build_output` for this.
+- **The regression comparison removes its folder.** `~/.cache/rsdlc/regress-<key>` goes when Guard ends, and when Ship's re-check ends, also when either is stopped. Guard and Ship's re-check now compile the comparison from nothing each time, so they take longer than when an earlier build was there.
+- **Observe also removes `regress-*` folders more than 7 days old,** which older versions left in `~/.cache/rsdlc`.
+- **README.md, "Build output", lists what is removed and what is kept.**
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files. Nexus 0.3.0 and older refuse the preset, because they do not know `remove_build_output`. Build output that earlier runs left in `mur`'s records is not removed; you can delete those `tmp/` folders by hand.
+
 ## 0.17.1
 
 - **README.md says how to size a new project.** "Size a new project" goes from one measured card to the limits `nexus transit capacity` suggests, and gives the limits Murmur uses for a large workspace. No default changes.

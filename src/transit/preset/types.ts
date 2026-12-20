@@ -377,6 +377,13 @@ export interface Stage {
    */
   rebaseOnStart: boolean;
   /**
+   * `remove_build_output`: when a run of this stage ends, the cargo target
+   * folders it left in its sessions' `tmp/` and `home/` and in its tmpdir
+   * workspace are removed, before its result is written
+   * (src/transit/run/buildOutput.ts). Default false.
+   */
+  removeBuildOutput: boolean;
+  /**
    * `touches_from`: a deliverable kind this stage produces whose file, after a
    * successful run, replaces the card's touch declaration (src/transit/touches.ts).
    * Null when unset.

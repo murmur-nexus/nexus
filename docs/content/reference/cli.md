@@ -595,7 +595,7 @@ value or writes a file, also with `--no-install`. When one is too low, missing o
 refuses and exits 1:
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.17.1 needs mur 0.16.0 or later and this one is 0.15.0.
+nexus transit preset install: runtime-rust-sdlc 0.18.0 needs mur 0.16.0 or later and this one is 0.15.0.
 nothing was written
 ```
 
@@ -688,7 +688,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.17.1 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.18.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -1032,7 +1032,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
 
 ```json
 {"schema":1,
- "package":{"name":"runtime-rust-sdlc","version":"0.17.1"},
+ "package":{"name":"runtime-rust-sdlc","version":"0.18.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.15.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],

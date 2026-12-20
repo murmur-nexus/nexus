@@ -104,7 +104,7 @@ Work rests on current main at three points. Clones start from origin's trunk on 
 | G3 | `confirm_check` knows `workspace` but not the project directory | A script cannot find the board folder from there | Derive it from `$workspace`: `<parent>/<repo>-clones/<card>` becomes `<parent>/<repo>`. `RSDLC_PROJECT` overrides it |
 | G4 | A contained capsule cannot run cargo: HOME is redirected, the toolchain is invisible, `cc` cannot exec `collect2`, `unshare -U` is refused | Build and Review cannot compile or test | A grant recipe in the manifests (`scripts/stack.sh` holds the rest of the Rust recipe). Host paths are package parameters (`rustup_home`, `cargo_home`, `vendor_dir`) filled in at install; the daemon is started with the toolchain variables. OS-isolation proofs (`ns_`) run on the host at Ship |
 | G5 | Host paths cannot be templated in a manifest | The manifests name the rustup folder in the installer's home by its absolute path | Closed in 0.2.0: the manifests name the parameter `rustup_home` and the others, filled in by `nexus transit preset install`. Since 0.10.1 those manifests are machine files (see README.md, "Machine files") |
-| G6 | A capsule writes only inside its clone | No shared Cargo target dir for capsules; a cold clone builds every dependency | For capsules: few dependencies, or vendor them. Host scripts keep one target dir per clone in `~/.cache/rsdlc`. A single shared dir is unsafe: the binary under test lives in it, and two clones overwrote each other's binary (found in testing, see report). Sharing compiled dependencies across clones safely needs a build cache such as `sccache`, which Transit cannot provision |
+| G6 | A capsule writes only inside its clone | No shared Cargo target dir for capsules; a cold clone builds every dependency | For capsules: few dependencies, or vendor them. Host scripts keep one target dir per clone in `~/.cache/rsdlc`. The regression comparison has a folder of its own there, removed when the script that made it ends (section 0.18.0). A single shared dir is unsafe: the binary under test lives in it, and two clones overwrote each other's binary (found in testing, see report). Sharing compiled dependencies across clones safely needs a build cache such as `sccache`, which Transit cannot provision |
 | G7 | No network for a capsule except the model | A card cannot add a crate | Add dependencies by hand before the card starts |
 | G8 | A script stage's confirm_check and apply see env but no card-field typing for long text; `nexus transit add --field` needs fields declared | Minor | Fields are declared in `card_fields` |
 | G9 | `nexus transit load` warns "produces: nothing in the preset commits these deliverables" for every stage whose files stay in the clone | Four warnings on every tick | Deliberate: evidence must not reach main. No key silences it |
@@ -298,7 +298,7 @@ Trade-offs. Two returns is a guess: round 12 shows Plan's output varies run to r
 
 Round 13, card 10: the request allowed the tests to pass or to say why not, Plan wrote a proof that accepted either, and the merged change made five passing tests fail in a checkout under `/tmp`. The gate and CI never run there.
 
-`regress.sh` runs at Verify after the remove-the-code check. The tests it runs are chosen by the diff and the claims (unit tests of touched modules, touched test files, claimed test files), not by Plan's thresholds. Both sides run with plain `cargo test` in a fresh copy of the tree with `--target-dir`, so a test sees no build folder the situation does not have. A test that fails only on the result is run again before it counts. A refusal exits 99 and returns the card to Build.
+`regress.sh` runs at Verify after the remove-the-code check. The tests it runs are chosen by the diff and the claims (unit tests of touched modules, touched test files, claimed test files), not by Plan's thresholds. Both sides run with plain `cargo test` in a fresh copy of the tree with `--target-dir`, so a test sees no build folder the situation does not have. The copies and both target folders are in one folder per clone, removed when `regress.sh`, or the Guard that started it, ends (section 0.18.0). A test that fails only on the result is run again before it counts. A refusal exits 99 and returns the card to Build.
 
 What it depends on, and so where it is weak: the **situation comes from Plan**, as `situation()` in `checks.sh`. Nothing else in a contract records an environment in a form a script can reuse, and a card field would be new machinery. If Plan does not write the function, nothing is compared and the log says so. Route does not require it: a required function that is usually `"$@"` would be one more format to flake on. It also compares only the files the change or a claim touches; a regression in another module is CI's to find.
 
@@ -473,6 +473,23 @@ A card's number starts at 1 on every board, and GitHub reads `#1` as issue 1 of 
 The last 8 characters, because an ID starts with a timestamp. A briefing gives a capsule the card's number and not its ID, so Plan and Build read the ID from their branch, `transit/<card id>`. A card's pull request is found by that branch, never by its title.
 
 Known limits. A capsule may still write another subject: no script rewrites or refuses it. GitHub ends a squash commit's subject with the pull request's own number. A `#12` in a card's title stays in the title and the subjects.
+
+## 0.18.0: no build output left behind
+
+A Verify capsule builds in folders such as `/tmp/tgt-main`. Its `/tmp` is the `tmp/` folder of its session's records on the host, and nothing removed that. The regression comparison kept three target folders per clone for ever. Together they filled a disk.
+
+| Decision | Why |
+|---|---|
+| Nexus removes Verify's build output, through the stage key `remove_build_output` | Only Nexus knows where a session's records are and when the run has ended, also after a deadline or a restart. A capsule that is stopped cleans nothing |
+| A folder counts as build output when it holds `CACHEDIR.TAG`, `.rustc_info.json` or `.cargo-lock` | Cargo writes `CACHEDIR.TAG` only into a target folder it made itself, so one marker is not enough |
+| `rs_regress_own` in `scripts/lib.sh` has the script that starts first remove the comparison's folder | Guard builds the programs for Verify in the same target folders after `regress.sh` is done. In Ship, `regress.sh` starts first and cleans up itself |
+| After a stop, the folder is renamed and a job in a process group of its own removes it | Nexus kills the script's group 5 seconds after the stop, and a large folder takes longer than that |
+| What is reused stays: the README lists it | Removing it would make each card compile every dependency again |
+
+Known limits:
+
+- When a child of the script ignores SIGTERM for 5 seconds, the script is killed before it can clean up. The next comparison of that clone removes the folder, or Observe does after 7 days.
+- A card stopped with `nexus transit stop`, or moved while Verify runs, keeps the target folders of its work folder until Verify runs again, because another run may be using them. Those of its session go.
 
 ## 11. Validation
 

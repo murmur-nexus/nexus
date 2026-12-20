@@ -29,6 +29,7 @@ import {
   type ContentTx,
   type Deliverable,
   type DeliverableContent,
+  type Lease,
   type MachineCapsuleBudget,
   type Report,
   type ReportOutcome,
@@ -112,7 +113,7 @@ import {
 } from "./launcher.js";
 import { ACTIVE_KINDS, type ReconcileStop, type TickEntry, type TickReport } from "./report.js";
 import { joinSummary, latestTrackResults, resolveJoin } from "./join.js";
-import { checkPostConditions } from "./postConditions.js";
+import { checkPostConditions, resolveDeliverableUri } from "./postConditions.js";
 import { deliverableWorkspacePath, recordDeliverableContent } from "./deliverableContent.js";
 import { defaultProbes, preflightStallReason, runPreflight, type PreflightCache, type PreflightProbeFn } from "./preflight.js";
 import { sdkReportReader, type ReportLocation, type ReportRead, type RunReportReader } from "./reports.js";
@@ -155,6 +156,8 @@ import { selectCandidates, trackBelongsTo, type Candidate, type RunMode, type Ru
 import { readSelectInput } from "./selectInput.js";
 import type { StageReadinessView } from "../readiness/types.js";
 import { boardRunsCost } from "../trace/boardCost.js";
+import { loadCardRunRecords } from "../trace/runs.js";
+import { sweepBuildOutput, type SweepInput } from "./buildOutput.js";
 import { CAPPED_EVENT, CapFileError, createCapGate, type CapGate } from "./cap.js";
 import { EVERY_RUN_SOURCE, STAGE_ENTRY_DIRTY_LIMIT, STAGE_ENTRY_EVENT, stageEntryOf } from "./stageEntry.js";
 import {
@@ -189,7 +192,8 @@ import { errorMessage } from "../../util.js";
 // A run's end is judged by its capsule's task report, read by the session id
 // transit launched (verdict.ts); a script
 // stage's `apply` runs on the host through script.ts and is judged by its exit
-// status. A card moves forward into a stage, or is claimed there,
+// status. A `remove_build_output` stage's run has its build output removed
+// (buildOutput.ts) once it is judged and before its result is written. A card moves forward into a stage, or is claimed there,
 // only when admission (spec §7C) lets it; otherwise it reports one reason.
 // The engine reaches board state only through the BoardService, and every
 // content write after a claim goes through `writeFenced`, so a run that has lost
@@ -201,6 +205,8 @@ export const DEFAULT_TIMEOUT_SECS = 300;
 export const LEASE_GRACE_MS = 60_000;
 /** How long reconcile holds a revived lease while it stalls the card. */
 export const RECONCILE_TTL_MS = 60_000;
+/** How long a run's lease is extended for while its build output is removed. */
+export const SWEEP_LEASE_MS = 30 * 60_000;
 /** Bound on the A2A send of a single capsule's briefing. */
 export const DOOR_SEND_TIMEOUT_MS = 30_000;
 
@@ -244,6 +250,8 @@ export interface TickEngineOptions {
   checks?: ConfirmCheckRunner;
   /** Runs a card's effect measure after a successful run of the `measure_effect` stage. Default `hostConfirmCheckRunner()`. */
   measures?: ConfirmCheckRunner;
+  /** Removes an ended run's build output, for a `remove_build_output` stage. Default `sweepBuildOutput`. */
+  sweep?: typeof sweepBuildOutput;
   /**
    * Reads the host for the memory and CPU admission rules (ADR 0018). Null (the
    * default) leaves them off: admission is by count alone, as before them.
@@ -363,6 +371,12 @@ interface Flight {
    * judgement read before it started.
    */
   measuring?: PendingMeasure;
+  /**
+   * The removal of its build output once started, which the reap does not wait
+   * for either: the result is written on a later pass, from what was read before
+   * the removal, and a write that is retried does not remove again.
+   */
+  sweeping?: PendingSweep;
 }
 
 /** What a run's reap read before its result write. */
@@ -385,6 +399,16 @@ interface PendingMeasure {
   profileNotes: TickEntry[];
 }
 
+/** A removal of build output in progress: `done` never rejects, and resolves once `problems` is set. The rest is what the pass that started it had read. */
+interface PendingSweep {
+  done: Promise<void>;
+  problems: string[] | null;
+  judged: RunJudgement;
+  profileNotes: TickEntry[];
+  contents: DeliverableContent[];
+  choice: TrackChoice | null;
+}
+
 /** Where a stall, route or advance is written from: the card's stage and track, and what made the move. */
 interface MoveFrom {
   run: RunToken;
@@ -396,6 +420,11 @@ interface MoveFrom {
   cols: RunColumns;
   /** The report whose outcome made the move, if one did. */
   reportId: string | null;
+}
+
+/** What an ended run still waits for before its result is written; undefined when nothing is pending. */
+function pendingWork(flight: Flight): Promise<void> | undefined {
+  return flight.sweeping?.done ?? flight.measuring?.done;
 }
 
 type RunColumns =
@@ -535,6 +564,17 @@ function launchFailure(err: unknown): string {
   return firstErrorLine(text.split("\n")) ?? text.split("\n")[0];
 }
 
+/** The file `uri` names as a one-element list, or none when it names no local file. */
+function localPath(uri: string, workspace: string | null): string[] {
+  const resolved = resolveDeliverableUri(uri, workspace);
+  return "path" in resolved ? [resolved.path] : [];
+}
+
+function sweepWarning(stage: string, number: number | null, runId: string | null, problem: string): TickEntry {
+  const card = number === null ? "" : `card ${number}: `;
+  return { kind: "warning", stage, message: `${card}build output of run ${runId ?? "(not recorded)"} was left behind: ${problem}` };
+}
+
 /** What `reports.extra.report` records of a read. */
 function readRecord(read: ReportRead, sessionId: string): Record<string, unknown> {
   switch (read.state) {
@@ -634,6 +674,7 @@ class Engine implements TickEngine {
   private readonly stops: RunStopDeps;
   private readonly checks: ConfirmCheckRunner;
   private readonly measures: ConfirmCheckRunner;
+  private readonly sweep: typeof sweepBuildOutput;
   private readonly clock: () => number;
   private readonly schedule = new CheckSchedule();
   private readonly flights = new Map<string, Flight>();
@@ -690,6 +731,7 @@ class Engine implements TickEngine {
     this.stops = runStops(opts.murBinary, opts.stops);
     this.checks = opts.checks ?? hostConfirmCheckRunner();
     this.measures = opts.measures ?? hostConfirmCheckRunner();
+    this.sweep = opts.sweep ?? sweepBuildOutput;
     this.clock = opts.clock ?? Date.now;
     this.holders = new WorkspaceHolders((spec) => this.providerFor(spec));
     this.host = opts.host ?? null;
@@ -746,8 +788,8 @@ class Engine implements TickEngine {
   whenAnyRunEnds(): Promise<void> {
     const flights = [...this.flights.values()];
     if (flights.length === 0) return new Promise<void>(() => undefined);
-    // An ended run whose effect is being measured is ready again once its measure settles.
-    return Promise.race(flights.map((f) => f.measuring?.done ?? f.launched.ended.then(() => undefined)));
+    // An ended run whose effect is being measured, or whose build output is being removed, is ready again once that settles.
+    return Promise.race(flights.map((f) => pendingWork(f) ?? f.launched.ended.then(() => undefined)));
   }
 
   stopDispatching(): void {
@@ -768,10 +810,12 @@ class Engine implements TickEngine {
     await Promise.all([...this.flights.values()].map((f) => f.launched.ended));
     await this.resolveIdentity();
     const entries = await this.reap();
-    // A run whose effect that reap began measuring writes its result once the measure settles (it may have already).
-    const measuring = [...this.flights.values()].flatMap((f) => (f.measuring === undefined ? [] : [f.measuring.done]));
-    if (measuring.length > 0) {
-      await Promise.all(measuring);
+    // A run whose effect that reap began measuring, or whose build output it began removing, writes its result
+    // once that settles (it may have already). One run can have both, one after the other.
+    for (;;) {
+      const pending = [...this.flights.values()].flatMap((f) => pendingWork(f) ?? []);
+      if (pending.length === 0) break;
+      await Promise.all(pending);
       entries.push(...(await this.reap()));
     }
     this.settleSampler();
@@ -820,7 +864,8 @@ class Engine implements TickEngine {
    * stop did; the reason says which it was. A card that no longer reads as its
    * run left it (not idle in the lease's stage: a stall written before a
    * release that never came, or a person's write since) is left as it was and
-   * only its lease is released (`stalled: false`).
+   * only its lease is released (`stalled: false`). On a `remove_build_output`
+   * stage, the stopped run's build output is removed before that.
    */
   private async reconcile(): Promise<TickEntry[]> {
     const mine = (await this.board.listLeases()).filter(
@@ -854,6 +899,19 @@ class Engine implements TickEngine {
     );
 
     const entries: TickEntry[] = [];
+    // The stage is the current preset's: the preset the run was dispatched under went with its driver.
+    const sweeps = held.map((lease) => this.preset.stages.find((s) => s.removeBuildOutput && s.name === parseAddress(lease.track).stage));
+    if (sweeps.some((stage) => stage !== undefined)) {
+      // All at once, so every lease has to outlast the longest removal.
+      const left = await Promise.all(
+        held.map(async (lease, i) => {
+          const run: RunToken = { cardId: lease.cardId, track: lease.track, daemonId: this.daemonId, fence: lease.fence };
+          const owned = (await this.board.heartbeat(run, SWEEP_LEASE_MS)).held;
+          return sweeps[i] === undefined ? [] : this.sweepReconciled(lease, sweeps[i], stops[i]!, owned);
+        }),
+      );
+      entries.push(...left.flat());
+    }
     for (const [i, lease] of held.entries()) {
       const run: RunToken = { cardId: lease.cardId, track: lease.track, daemonId: this.daemonId, fence: lease.fence };
       if (!(await this.board.heartbeat(run, RECONCILE_TTL_MS)).held) continue;
@@ -900,6 +958,36 @@ class Engine implements TickEngine {
       }
     }
     return entries;
+  }
+
+  /**
+   * Removes the build output of a run a previous driver left in flight, with the
+   * sessions its start event recorded. Nothing while the run may still be going.
+   * The entries are warnings about what is left behind. Never rejects.
+   */
+  private async sweepReconciled(lease: Lease, stage: Stage, stop: RunStopResult | null, owned: boolean): Promise<TickEntry[]> {
+    const runId = runIdText(lease);
+    const { cardId } = lease;
+    let number: number | null = null;
+    let problems: string[];
+    try {
+      number = (await this.board.findCard({ cardId }))?.number ?? null;
+      if (stop === null || !stop.ended) {
+        problems = ["the run could not be stopped, so nothing was removed"];
+      } else {
+        const record = (await loadCardRunRecords(this.board, { cardId })).find((r) => r.runId === runId);
+        // A driver that died right after the launch recorded the run on its lease and wrote no start event.
+        const unrecorded = lease.sessionId === null ? [] : [{ sessionId: lease.sessionId, recordsDir: null }];
+        const sessions = lease.scriptId !== null ? [] : (record?.sessions ?? unrecorded);
+        const spec = providerAt(stage, parseAddress(lease.track).track);
+        const workspace = owned && spec.type === "tmpdir" ? await this.holders.workspacePath(spec, cardId, lease.track) : null;
+        problems = await this.sweepProblems({ sessions, workspace, keep: await this.attachedFiles(this.preset, cardId) });
+        if (lease.formationId !== null && sessions.length === 0) problems.push("the sessions of the team were not recorded");
+      }
+    } catch (err) {
+      problems = [message(err)];
+    }
+    return problems.map((problem) => sweepWarning(stage.name, number, runId, problem));
   }
 
   // ── Reap ────────────────────────────────────────────────────────────────
@@ -1039,9 +1127,10 @@ class Engine implements TickEngine {
     const { run, stage, track, visit, mode } = flight;
     const id = runIdText(flight.launched.runId)!;
     const card = { cardId: flight.cardId, number: flight.number, stage: stage.name };
-    // While its effect is measured, the run is judged once: a later pass writes what the first read.
-    const profileNotes = flight.measuring?.profileNotes ?? (await this.recordProfile(flight, end, id));
-    const judged = flight.measuring?.judged ?? (await this.judge(flight, id, end));
+    // While its effect is measured or its build output removed, the run is judged once: a later pass writes what the first read.
+    const earlier = flight.sweeping ?? flight.measuring;
+    const profileNotes = earlier?.profileNotes ?? (await this.recordProfile(flight, end, id));
+    const judged = earlier?.judged ?? (await this.judge(flight, id, end));
     const { read, verdict, attachments, scriptDeliverables, touches } = judged;
     // Committed (commit_deliverables) and pushed (push: stage) before the
     // content rows are read, so the rows name the new commit. Neither changes
@@ -1071,12 +1160,12 @@ class Engine implements TickEngine {
     }
     const effect = flight.effect ?? null;
     // What each attached file holds, read before the write: the write's callback is synchronous.
-    const contents = await this.deliverableContents(flight, attachments);
+    const contents = flight.sweeping?.contents ?? (await this.deliverableContents(flight, attachments));
     // A to_chosen exit's choice, read before the write for the same reason. A
     // fan_out's exits are its join's, never chosen (validate.ts refuses them).
-    let choice: TrackChoice | null = null;
+    let choice: TrackChoice | null = flight.sweeping?.choice ?? null;
     const exit = mode === "fan_out" ? undefined : exitFor({ stage, track }, outcome);
-    if (exit?.kind === "chosen") {
+    if (exit?.kind === "chosen" && flight.sweeping === undefined) {
       choice = await readTrackChoice({
         exit,
         outcome,
@@ -1085,6 +1174,12 @@ class Engine implements TickEngine {
         workspace: flight.workspace,
         summary,
       });
+    }
+    // Last before the write: every file of the run has been read, and no other
+    // run of the card can start in the workspace until the lease is released.
+    if (stage.removeBuildOutput) {
+      flight.sweeping ??= await this.startSweep(flight, { judged, profileNotes, contents, choice });
+      if (flight.sweeping.problems === null) return [];
     }
     const entries: TickEntry[] = [
       {
@@ -1107,6 +1202,7 @@ class Engine implements TickEngine {
       },
       ...profileNotes,
       ...published,
+      ...(flight.sweeping?.problems ?? []).map((problem) => sweepWarning(stage.name, flight.number, id, problem)),
     ];
     const cols = runColumns(flight.launched.runId);
     // Read before the write: admission decides a forward move inside it, from these.
@@ -1305,6 +1401,42 @@ class Engine implements TickEngine {
       },
     );
     return pending;
+  }
+
+  /**
+   * Starts removing the build output an ended run left: from its sessions, and
+   * from its workspace when that is a tmpdir and the run still holds its lease,
+   * which is first extended to cover the removal. A run that lost its lease is
+   * fenced out by the result write, and another run may be using the workspace.
+   */
+  private async startSweep(flight: Flight, read: Omit<PendingSweep, "done" | "problems">): Promise<PendingSweep> {
+    const { stage, workspace } = flight;
+    const attached = read.judged.attachments.deliverables.flatMap((d) => localPath(d.uri, workspace));
+    const keep = [...attached, ...(await this.attachedFiles(flight.preset, flight.cardId))];
+    const { held } = await this.board.heartbeat(flight.run, SWEEP_LEASE_MS);
+    const own = held && providerAt(stage, flight.track?.name ?? null).type === "tmpdir";
+    const pending: PendingSweep = { ...read, done: Promise.resolve(), problems: null };
+    pending.done = this.sweepProblems({ sessions: flight.launched.sessions, workspace: own ? workspace : null, keep }).then((problems) => {
+      pending.problems = problems;
+    });
+    return pending;
+  }
+
+  /** Runs the removal and gives its problems. Never rejects: a removal never changes what becomes of the run. */
+  private async sweepProblems(input: SweepInput): Promise<string[]> {
+    try {
+      return (await this.sweep(input)).problems;
+    } catch (err) {
+      return [message(err)];
+    }
+  }
+
+  /** The local files the card's earlier runs attached: admission asks whether they are still there, so a removal keeps them. */
+  private async attachedFiles(preset: Preset, cardId: string): Promise<string[]> {
+    const deliverables = await this.board.listDeliverables(cardId);
+    if (deliverables.length === 0) return [];
+    const workspaces = await cardWorkspacePaths(preset, cardId, (spec, card, at) => this.holders.workspacePath(spec, card, at));
+    return deliverables.flatMap((d) => localPath(d.uri, workspaces.get(d.producedBy) ?? null));
   }
 
   /** Inside the run's result write: the `effect` deliverable and the `effect-*` event, which raises needs_human unless the effect was met. */
