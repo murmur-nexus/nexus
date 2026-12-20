@@ -47,12 +47,12 @@ test("a card with no commit type ships as a chore", async () => {
 
 test("no #<number> reaches the pull request's body or the merge message, and the rest of the text stays", async () => {
   const w = world("form-body", { card: CARD });
-  write(path.join(w.clone, ".transit", "pr-body.md"), "## Findings\n\n#3 is done\ncard #1, (#2) #4 #5; fixes #12.\n`#[ignore]` a&#39;b x.md#7\n");
+  write(path.join(w.clone, ".transit", "pr-body.md"), "## Findings\n\n#3 is done\ncard #1, (#2) #4 #5; fixes #12, #3/#4, _#5_, ##6.\n`#[ignore]` a&#39;b x.md#7 r#1 owner/repo#16\n");
   w.github.update(passed);
   const r = await w.ship();
   assert.equal(r.code, 0, r.err);
   const pr = w.github.state().prs[0];
-  const body = "## Findings\n\n3 is done\ncard # 1, (# 2) # 4 # 5; fixes # 12.\n`#[ignore]` a&#39;b x.md#7\n";
+  const body = "## Findings\n\n3 is done\ncard # 1, (# 2) # 4 # 5; fixes # 12, # 3/# 4, _# 5_, ## 6.\n`#[ignore]` a&#39;b x.md#7 r#1 owner/repo#16\n";
   assert.equal(pr.merged, true);
   assert.equal(pr.body, body);
   assert.equal(pr.merge_message, `${body}\n\n${CO_AUTHOR}\n`);

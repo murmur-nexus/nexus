@@ -147,6 +147,19 @@ The board pushes its commits unsigned, also when your git config signs them. On 
 rules require signed commits on every branch, GitHub blocks the merge and the card stops for a
 person.
 
+The board names its work after the card. A check on titles or commit subjects in the project's CI has
+to accept these forms:
+
+| On GitHub | Form | Example |
+|---|---|---|
+| Pull request title | `<commit type>: <card title>` | `feat: Print the version` |
+| Commit subject | `<commit type>(<last 8 characters of the card ID>): <card title>` | `feat(8a29a045): Print the version` |
+| Subject of a commit Plan makes | `plan(<last 8 characters of the card ID>): <card title>` | `plan(8a29a045): Print the version` |
+
+The commit type is the card's `commit_type`, or `chore` when it is empty. In the text of a pull
+request and its merge message, `fixes #12` becomes `fixes # 12`, so a merge closes no issue: close it
+yourself.
+
 A second board on another owner's repository needs its own token. Give that board its own variable
 with `--credential`; later installs of that board keep it:
 
