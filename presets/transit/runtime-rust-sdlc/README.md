@@ -1,4 +1,4 @@
-# runtime-rust-sdlc 0.17.0
+# runtime-rust-sdlc 0.17.1
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -43,6 +43,39 @@ The install asks for each setting and lists what is left to do, the GitHub token
 included. `board.sh start` names anything missing before it starts. It also starts each program the
 tests need inside the Build, Review and Verify capsules, and compiles the trunk's tests offline. The
 first compile can take as long as a full build; later ones compile only what changed.
+
+## Size a new project
+
+Each capsule has a memory limit and a CPU limit. A run that needs more memory than its limit is
+killed, and one that needs more CPU gets slower. Let one card measure the project:
+
+1. Install with the defaults, and run one card through the board.
+2. Run `nexus transit capacity --project <project>`. Under `suggested limits` it shows what each
+   stage used at its peak, and suggests a limit for each.
+3. Run the command on its `apply` line, and commit what changed.
+
+The stage then starts again with no measured run, because the capsule's manifest changed. Until 3 runs
+are measured, the scheduler expects the new CPU limit, and the memory that `expected_memory` in
+`preset.yaml` gives the stage.
+
+| To | Do it after |
+|---|---|
+| Raise a limit | One run |
+| Lower a limit | Several cards of different sizes |
+
+A memory peak includes cached files, so a build can reach a small limit without needing more.
+
+For a large workspace, start with larger limits. Murmur uses these for Build, Review and Verify:
+
+```sh
+nexus transit preset install <this folder> --project <project> \
+  --set build_cpu_percent=600 --set build_memory_bytes=10737418240 \
+  --set review_cpu_percent=600 --set review_memory_bytes=10737418240 \
+  --set verify_cpu_percent=600 --set verify_memory_bytes=10737418240
+```
+
+`capacity` does not size Route, which is a script. A cold build of a large workspace needs
+`--set route_timeout_secs=3600`.
 
 ## Extra programs
 

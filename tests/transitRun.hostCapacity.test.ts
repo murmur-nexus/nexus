@@ -54,6 +54,8 @@ interface DriverSpec {
   top?: Record<string, unknown>;
   /** The machine budget's `--max-capsules`; null for none. */
   maxCapsules?: number | null;
+  /** How often the engine samples a run; default the engine's own. */
+  sampleEveryMs?: number;
 }
 
 async function driver(spec: DriverSpec): Promise<Driver> {
@@ -88,6 +90,7 @@ async function driver(spec: DriverSpec): Promise<Driver> {
     clock,
     host,
     cgroups,
+    ...(spec.sampleEveryMs === undefined ? {} : { sampleEveryMs: spec.sampleEveryMs }),
   });
   return {
     board,
@@ -214,6 +217,31 @@ test("learns: after three measured runs end, the fourth claim expects their 90th
   }
 });
 
+test("a run sampled twice is recorded with the most cores it used between the samples; one sampled once has none", async () => {
+  const d = await driver({ manifest: manifest({ memory: GiB }), cards: 2, work: { concurrency: 1 }, sampleEveryMs: 5 });
+  const at = (cpuUsec: number): CgroupSample => ({ measured: true, memoryCurrentBytes: 1e9, memoryPeakBytes: 1e9, cpuUsec, units: ["/x"], wholeScopes: [] });
+  try {
+    let sampled = 0;
+    d.samples.set(5000, at(1_000_000));
+    await d.engine.tick();
+    // 15 CPU seconds over the next 10 s, read by the engine's own timer.
+    const later = at(16_000_000);
+    d.samples.set(5000, { ...later, get cpuUsec() { sampled++; return 16_000_000; } } as CgroupSample);
+    d.clock.set(T0 + 10_000);
+    while (sampled === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    d.clock.set(T0 + 100_000);
+    d.launcher.end(0, { endedAt: d.clock() });
+    d.samples.set(5001, at(2_000_000));
+    await d.engine.tick();
+    d.launcher.end(1, { endedAt: d.clock() });
+    await d.engine.tick();
+    const profiles = await d.board.listAllRunProfiles();
+    assert.deepEqual(Object.fromEntries(profiles.map((p) => [p.runId.slice(-1), p.peakCoresMilli])), { 1: 1500, 2: null });
+  } finally {
+    await d.close();
+  }
+});
+
 test("a run with no sample is recorded unmeasured with the reader's reason; a run Transit stopped is not recorded", async () => {
   const d = await driver({ manifest: manifest({ memory: GiB }), cards: 2 });
   try {
@@ -222,7 +250,7 @@ test("a run with no sample is recorded unmeasured with the reader's reason; a ru
     d.launcher.end(1, { endedAt: d.clock(), stoppedByTransit: "stop", exitCode: 143 });
     await d.engine.tick();
     const profiles = await d.board.listAllRunProfiles();
-    assert.deepEqual(profiles.map((p) => [p.runId, p.unmeasured, p.wholeScope]), [["ses_" + "1".padStart(32, "0"), "no sample planted", null]]);
+    assert.deepEqual(profiles.map((p) => [p.runId, p.unmeasured, p.wholeScope, p.peakCoresMilli]), [["ses_" + "1".padStart(32, "0"), "no sample planted", null, null]]);
   } finally {
     await d.close();
   }

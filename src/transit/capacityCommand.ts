@@ -2,11 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { type BoardService } from "./board/index.js";
+import { type BoardService, type RunProfile } from "./board/index.js";
+import { suggestionLines } from "./capacitySuggestions.js";
 import { CAPACITY_WAITING_HEADER, capacityWaitingLine } from "./statusView.js";
 import { TRANSIT_USAGE } from "./usage.js";
 import { UsageError, hostProbeFor, machineRunningFor, openExistingBoard, writeUsageError, type TransitCliIo } from "./command.js";
-import { PresetLoadError, formatIssue, loadPreset, type Executor, type Preset, type Stage } from "./preset/index.js";
+import { PresetLoadError, formatIssue, loadPreset, type Executor, type Preset, type RosterExecutor, type Stage } from "./preset/index.js";
+import { defaultPresetLibrary, limitSource } from "./presetPackage/index.js";
 import {
   HOST_FACTS_ENV,
   PROFILE_MIN_RUNS,
@@ -61,22 +63,42 @@ function seconds(ms: number): string {
 /** What a whole Murmur scope holds besides the run's own process tree. */
 const HELPERS = "the supervisor's helper processes";
 
-async function profileLines(board: BoardService, preset: Preset): Promise<string[]> {
-  const lines: string[] = [];
+/** A stage address with the newest rows its present capsule recorded there; `capsule` is null for a script. */
+interface AddressProfiles {
+  stage: Stage;
+  address: string;
+  capsule: { executor: RosterExecutor; key: string; profiles: RunProfile[] } | null;
+}
+
+async function addressProfiles(board: BoardService, preset: Preset): Promise<AddressProfiles[]> {
+  const out: AddressProfiles[] = [];
   for (const { stage, address, executor } of addresses(preset)) {
     if (executor.type === "script") {
+      out.push({ stage, address, capsule: null });
+      continue;
+    }
+    const key = capsuleKeyOf(executor.roster);
+    const profiles = await board.listRunProfiles({ address, capsuleKey: key, limit: PROFILE_WINDOW });
+    out.push({ stage, address, capsule: { executor, key, profiles } });
+  }
+  return out;
+}
+
+function profileLines(stages: readonly AddressProfiles[]): string[] {
+  const lines: string[] = [];
+  for (const { stage, address, capsule } of stages) {
+    if (capsule === null) {
       lines.push(`  ${address}  a script: it holds no capsule, and memory, CPU and spacing never hold it`);
       continue;
     }
+    const { executor, key: capsuleKey, profiles } = capsule;
     let capsules = 1;
     try {
       capsules = reservationFor(executor);
     } catch {
       // The tick claims with 1 and stalls the card on the unreadable roster.
     }
-    const capsuleKey = capsuleKeyOf(executor.roster);
     const caps = capsOf(executor.roster, capsules);
-    const profiles = await board.listRunProfiles({ address, capsuleKey, limit: PROFILE_WINDOW });
     const demand = expectedDemand({
       caps,
       profiles,
@@ -184,10 +206,12 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
     const probe = hostProbeFor(io);
     const out: string[] = ["host"];
     const limits = preset.capacity;
+    let vcpus: number | null = null;
     if (probe === null) {
       out.push("  host rules are off for this command");
     } else {
       const facts = probe.read();
+      vcpus = facts.vcpus;
       if (facts.source !== "measured") out.push(`  host facts from ${HOST_FACTS_ENV} ${facts.source.file}, not measured`);
       const reserve = `reserve ${limits.memoryReserveText} (capacity.memory_reserve)`;
       out.push(
@@ -208,7 +232,18 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
     const machineRunning = machineRunningFor(io, now);
     const running = machineRunning ?? boardRunning(await board.liveLeases());
     out.push("", "running", ...(await runningLines(board, running, now)));
-    out.push("", "profiles", ...(await profileLines(board, preset)));
+    const stages = await addressProfiles(board, preset);
+    out.push("", "profiles", ...profileLines(stages));
+    out.push(
+      "",
+      "suggested limits",
+      ...suggestionLines({
+        projectDir,
+        addresses: stages.flatMap(({ address, capsule }) => (capsule === null ? [] : [{ address, roster: capsule.executor.roster, profiles: capsule.profiles }])),
+        vcpus,
+        limits: limitSource(path.join(projectDir, ".nexus", "transit"), { library: io.presetLibrary ?? defaultPresetLibrary() }),
+      }),
+    );
     const waiting = (await capacityWaits({ board, preset, host: probe, running: machineRunning })).map(capacityWaitingLine);
     out.push("", CAPACITY_WAITING_HEADER, ...(waiting.length === 0 ? ["  (none)"] : waiting.map((w) => `  ${w}`)));
     io.stdout.write(out.map((l) => `${l}\n`).join(""));

@@ -16,6 +16,8 @@ import { errorMessage } from "../../util.js";
 export const SAMPLE_EVERY_MS = 5000;
 /** The ramp ends at the first sample whose memory.current reached this fraction of the run's peak. */
 export const RAMP_FRACTION = 0.9;
+/** Two samples closer together than this give no cores reading. */
+export const PEAK_CORES_MIN_INTERVAL_MS = 1000;
 
 /** What a run used, as its samples saw it. */
 export interface RunUsage {
@@ -33,6 +35,8 @@ export interface RunUsage {
   unmeasured: string | null;
   /** Whether a measured sample counted the run as its whole Murmur scope (non-empty `wholeScopes`); null when never measured. */
   wholeScope: boolean | null;
+  /** The most cores used between two samples of the same cgroups; null when no two samples gave a reading. */
+  peakCores: number | null;
   samples: number;
 }
 
@@ -50,6 +54,9 @@ interface Tracked {
   unmeasured: string | null;
   /** Some measured sample had a non-empty `wholeScopes`. */
   wholeScope: boolean;
+  peakCores: number | null;
+  /** The measured sample the next cores reading counts from. */
+  coresFrom: { at: number; cpuUsec: number; units: readonly string[] } | null;
   samples: number;
 }
 
@@ -60,6 +67,24 @@ export interface RunSamplerOptions {
   everyMs?: number;
   /** Called after each sample of a run. */
   onSample?: (key: string, usage: RunUsage) => void;
+}
+
+/** Takes a cores reading from a measured sample at `at`, when it is one the baseline can be compared with. */
+function readCores(t: Tracked, at: number, sample: { cpuUsec: number; units: readonly string[] }): void {
+  const from = t.coresFrom;
+  // Other cgroups have other counters: what lies between the two is not this run's use.
+  if (from !== null && sameUnits(from.units, sample.units)) {
+    const ms = at - from.at;
+    if (ms < PEAK_CORES_MIN_INTERVAL_MS) return;
+    const usec = sample.cpuUsec - from.cpuUsec;
+    if (usec >= 0) t.peakCores = Math.max(t.peakCores ?? 0, usec / (ms * 1000));
+  }
+  t.coresFrom = { at, cpuUsec: sample.cpuUsec, units: sample.units };
+}
+
+/** Both lists are sorted. */
+function sameUnits(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((unit, i) => unit === b[i]);
 }
 
 function usageOf(t: Tracked): RunUsage {
@@ -77,6 +102,7 @@ function usageOf(t: Tracked): RunUsage {
     rampMs,
     unmeasured: t.unmeasured,
     wholeScope: t.measured ? t.wholeScope : null,
+    peakCores: t.peakCores,
     samples: t.samples,
   };
 }
@@ -109,6 +135,8 @@ export class RunSampler {
       spoiled: false,
       unmeasured: null,
       wholeScope: false,
+      peakCores: null,
+      coresFrom: null,
       samples: 0,
     };
     this.runs.set(key, tracked);
@@ -169,8 +197,10 @@ export class RunSampler {
       if (sample.memoryCurrentBytes > top) t.rises.push({ at, current: sample.memoryCurrentBytes });
       t.current = sample.memoryCurrentBytes;
       if (sample.wholeScopes.length > 0) t.wholeScope = true;
+      readCores(t, at, sample);
     } else {
       t.unmeasured = sample.reason;
+      t.coresFrom = null;
       if (t.measured) t.spoiled = true;
     }
     this.onSample?.(key, usageOf(t));

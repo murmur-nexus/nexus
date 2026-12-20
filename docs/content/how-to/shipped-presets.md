@@ -82,6 +82,9 @@ Both manifest sets are installed, so switching the set that runs changes only `p
 nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set transport=set2-http
 ```
 
+After one card has run, [`nexus transit capacity`](../reference/cli.md#suggested-limits) suggests each
+capsule's CPU and memory from what it used, with the `--set` that applies them.
+
 The install makes the cargo, vendor and verify folders when they are absent. The rustup folder must
 exist and hold `toolchains/`.
 
