@@ -376,6 +376,62 @@ test("S6: what mur says of an unknown driver's harness stands alone, and fails t
   assert.deepEqual(unnamedProbe, { ok: false, reason: `${file}: ${out.message}` });
 });
 
+// A driver declared with `source:`. Every mur that serves `doctor --json` refuses a scope on a
+// `source:` entry, so the driver has a bare name, which is never one transit knows a login for.
+const LOCAL_SOURCE_YAML =
+  "name: local/build\nversion: 0.1.0\n" +
+  "artifacts:\n  - name: driver-claude-code\n    runtime: driver\n    local_source: true\n    source: ./driver\n" +
+  "inference:\n  transport: process\n  driver:\n    artifact: driver-claude-code\n";
+const LOCAL_SOURCE_UNCHECKED: DoctorFinding = {
+  severity: "warning",
+  code: "nexus-login-unchecked",
+  block: "login",
+  subject: "driver-claude-code",
+  message: "transit knows no login for driver-claude-code, so it is not checked",
+  fix: "check that the harness driver-claude-code drives is logged in as the user transit runs as",
+};
+/** What a mur that recognizes `source:` only on skill and tool entries says of any `source:` driver. */
+const MUR_NO_SOURCE_DRIVER: DoctorFinding = {
+  severity: "error",
+  code: "E-MAN-003",
+  block: "project",
+  subject: null,
+  message:
+    "murmur.yaml: invalid artifact declaration at index 0: artifact 'driver-claude-code' declares 'source:' on 'runtime: driver'; " +
+    "'source:' is recognized only on 'runtime: skill' and 'runtime: tool' entries",
+  fix: "",
+};
+
+test("local source driver: when mur reports nothing, the stage is ready with a warning naming the driver and the probe is unchecked", async () => {
+  const p = board("build", "verify");
+  const file = path.join(p.folders.build, "murmur.yaml");
+  fs.writeFileSync(file, LOCAL_SOURCE_YAML);
+  const [run, report, local, installed] = await Promise.all([nexus(["doctor", "--project", p.dir]), check(p), probe(p, "build"), probe(p, "verify")]);
+  assert.equal(run.code, 0, run.err);
+  assert.ok(run.out.includes(block("Build  ready  manifest build/murmur.yaml", LOCAL_SOURCE_UNCHECKED)), run.out);
+  // The same silence about an installed driver means mur checked it and found it logged in.
+  assert.deepEqual(
+    report.addresses.map((a) => [a.address, a.verdict, a.errors, a.warnings]),
+    [
+      ["Build", "ready", [], [LOCAL_SOURCE_UNCHECKED]],
+      ["Verify", "ready", [], []],
+    ],
+  );
+  assert.deepEqual(local, { ok: "unchecked", why: `${file} declares driver-claude-code, a driver whose login transit does not know` });
+  assert.deepEqual(installed, { ok: true });
+});
+
+test("local source driver: when mur refuses the manifest itself, transit adds its warning and no error", async () => {
+  const p = board("build");
+  const file = path.join(p.folders.build, "murmur.yaml");
+  fs.writeFileSync(file, LOCAL_SOURCE_YAML);
+  stub!.setDoctor(p.folders.build, doctorSays(MUR_NO_SOURCE_DRIVER));
+  const [report, probed] = await Promise.all([check(p), probe(p, "build")]);
+  const [build] = report.addresses;
+  assert.deepEqual([build.verdict, build.errors, build.warnings], ["refused", [MUR_NO_SOURCE_DRIVER], [LOCAL_SOURCE_UNCHECKED]]);
+  assert.deepEqual(probed, { ok: "unchecked", why: `${file} declares driver-claude-code, a driver whose login transit does not know` });
+});
+
 // ── S7: mur could not say ───────────────────────────────────────────────────
 
 test("S7: a login mur could not check leaves Build ready with mur's warning once, and the probe unchecked", async () => {
