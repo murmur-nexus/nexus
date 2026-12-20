@@ -10,10 +10,13 @@ import { openBoard } from "../src/transit/board/index.js";
 import { BOARD_TOOL_GROUPS } from "../src/transit/boardTool/verbs.js";
 import { runTransitCli } from "../src/transit/cli.js";
 import { LIFT_PREFIX, personLifts, withLift } from "../src/transit/lift.js";
+import type { NeedsJson } from "../src/transit/needs.js";
 import { OPERATOR_VERBS } from "../src/transit/operator/grant.js";
+import { MISSING_ARTIFACT_FINDING } from "./fixtures/murDoctorJson.js";
 import { boardCounts, run, runJson, serve, type Served } from "./support/boardTool.js";
 import { NO_EFFECTS } from "./support/intervene.js";
-import { makeRunProject, seedCards } from "./support/transitRun.js";
+import { buildReviewProject, HOST } from "./support/readiness.js";
+import { dmn, makeRunProject, seedCards } from "./support/transitRun.js";
 
 const servers: Served[] = [];
 after(async () => {
@@ -77,6 +80,26 @@ test("S5: needs is a read verb in every read grant; it answers needs --json and 
   assert.ok(help.ok);
   const verbs = (help.result as { verbs: { verb: string }[] }).verbs.map((v) => v.verb);
   assert.equal(verbs.indexOf("needs"), verbs.indexOf("status") + 1);
+});
+
+test("an unready stage is in needs's answer as needs --json gives it", async () => {
+  const p = buildReviewProject();
+  const board = await openBoard({ projectDir: p.dir });
+  try {
+    await seedCards(board, [{ title: "one", stage: "Review" }]);
+    await board.recordStageReadiness(
+      [{ address: "Review", stage: "Review", track: null, host: HOST, verdict: "refused", capsule: "manifest review/murmur.yaml", errors: [MISSING_ARTIFACT_FINDING], warnings: 0, reason: null }],
+      dmn(1),
+    );
+  } finally {
+    await board.close();
+  }
+  const s = await served(p.dir, p.presetFile);
+  const answer = await s.call({ board: p.dir, verbs: ["read"] }, { verb: "needs" });
+  assert.ok(answer.ok, JSON.stringify(answer));
+  assert.deepEqual(answer.result, await runJson(p.dir, ["needs", "--json"]));
+  const [need] = (answer.result as NeedsJson).needs;
+  assert.deepEqual([need.kind, need.card, need.unready?.stages.map((at) => [at.address, at.cards.map((c) => c.number)])], ["unready", null, [["Review", [1]]]]);
 });
 
 test("S5: not-granted ends with the command a person runs; the first line and the code are unchanged", async () => {

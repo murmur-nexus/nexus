@@ -216,7 +216,7 @@ test("S9: the instructions carry every rule and name", () => {
 test("3b81edc6 S8: the instructions open with the end-of-reply rule, worded for a grant with and without needs", () => {
   const withNeeds = buildOperatorInstructions(values("anthropic"));
   const rule =
-    "**End every reply with what needs the person.** Call `needs` and end your\nreply with each item it lists, one per line with its commands, or with the\nsingle line `nothing needs you` when it lists none.";
+    "**End every reply with what needs the person.** Call `needs` and end your\nreply with each item it lists, one per line with its commands, or with the\nsingle line `nothing needs you` when it lists none. An `unready` item names\nstages, not a card: give its stages, its `why` and its `unready.fixes`.";
   assert.ok(withNeeds.startsWith(`# ops: Transit board operator\n\n${rule}\n\nYou operate the Transit board at`), withNeeds.slice(0, 400));
   assert.ok(withNeeds.includes("- `status`, `needs`, `ls`,"), "the read line names needs");
   assert.ok(!withNeeds.includes("end your reply with that"), "step 6 no longer ends the reply with the question");

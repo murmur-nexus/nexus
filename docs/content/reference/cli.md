@@ -514,7 +514,8 @@ track) is `ready`. Script stages and stages that run nothing are never held.
 capsule you fix releases its cards without a restart. A `run` whose only cards are held ends as
 quiet.
 
-[`why <card>`](#why-a-card-is-not-moving) names what holds a card. The board's
+[`needs`](#what-needs-you) lists every stage that is not ready, with mur's fix and the cards it holds, and
+[`why <card>`](#why-a-card-is-not-moving) names what holds one card. The board's
 [log](#the-boards-log) records each change of verdict, with the host:
 
 ```console
@@ -524,7 +525,7 @@ quiet.
 
 | Entry | Written when |
 |---|---|
-| `stage-readiness` | A stage or track's verdict, capsule or list of errors differs from the newest entry for it from this host |
+| `stage-readiness` | A stage or track's verdict, capsule or list of errors differs from the newest entry for it, or that entry is from another host |
 | `preset-content-recorded` | A driver takes up a preset whose content differs from the newest entry for this host. The digest covers the preset file, its briefing templates, and the manifests and `roster.yaml` files it binds |
 
 ##### What stops every stage
@@ -545,6 +546,8 @@ At start, the command exits 1, and nothing is dispatched or written to the board
   refusal goes to stderr once;
 - nothing new is claimed or launched, script stages included. Runs already in flight end and are
   judged;
+- the board records each capsule stage and track as `unchecked`, once, with the refusal as the reason,
+  so [`needs`](#what-needs-you) lists them;
 - the daemon checks again whenever the preset file changes, and at least once a minute;
 - once a check passes, it prints `resumed    the mur check passed`, and dispatches again.
 
@@ -1776,7 +1779,7 @@ Each verb prints one JSON object, with these keys in this order:
 | `project` | The board's folder on the target |
 | `repo` | The project the folder is a clone of, as `--repo` gave it, or `null` |
 | `host` | The target host's name |
-| `state` | `ready`, `needs-person` (when `handOver` is not empty) or `archived` |
+| `state` | `ready`, `needs-person` (when `handOver` is not empty) or `archived`. It does not count what `needsYou` lists, so it stays `ready` with a stalled card or an `unready` stage |
 | `preset` | `{name, version}` |
 | `parameters` | `[{name, source}]`, where each value came from: `set`, `recorded`, `default-from` or `default`. When this board's first provision cloned the repository, a `recorded` entry also has `value`, the value committed there: `{"name":"transport","source":"recorded","value":"set2-http"}`. The user name and password of a URL in it are hidden. A `path`, a value from any other source and a value recorded in a folder that was already there have no `value` |
 | `changes` | What this run did, in order; `[]` when nothing |
@@ -1788,7 +1791,7 @@ Each verb prints one JSON object, with these keys in this order:
 | `hostCheck` | `provision`: the result of the preset's [`host_check`](#checking-the-host-host_check). `status`: the last one. `null` from `teardown`, and when the preset names none |
 | `handOver` | What a person must do: `[{kind, code, subject, why, command, runOn}]` |
 | `stages` | `status`: `[{stage, cards, idle, running, awaiting, stalled}]` in preset order, archived cards left out. Otherwise `null` |
-| `needsYou` | `status`: the `needsYou` of [`status --json`](#status-json). Otherwise `null` |
+| `needsYou` | `status`: the `needsYou` of [`status --json`](#status-json), [`unready`](#stages-that-cannot-start) stages included. Otherwise `null` |
 | `spend` | `status`: `{inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, runs, sessions, counted, notCounted}`, as [`cost`](#what-runs-cost) adds them up. Otherwise `null` |
 | `lastProvision` | `status`: `{at, readiness, handOver}` as the last `provision` found them. Otherwise `null` |
 
@@ -1869,8 +1872,8 @@ instead of the text, for a script or a capsule to read. See
 
 #### What needs you
 
-`nexus transit needs` lists every place on the board where only a person moves a card on, oldest
-first. `status` opens with the same list, and the board tool's [`needs` verb](#verbs) answers it to a capsule. Each item is a header
+`nexus transit needs` lists every place on the board where only a person moves a card on, and every
+stage whose [capsule cannot start](#stages-that-cannot-start), oldest first. `status` opens with the same list, and the board tool's [`needs` verb](#verbs) answers it to a capsule. Each item is a header
 line, one line saying why it waits, and one `$` line per command that moves it on, in the order to
 consider them. Under each command of a card item, a line says what that command keeps and what it
 drops:
@@ -1909,6 +1912,7 @@ board's project folder; none carries `--project`.
 | `confirm` | A card awaiting its stage's confirming event, or one whose stage no longer confirms | `event <name> --card <n>` when the stage names one, then the forward `mv` |
 | `manual` | A card waiting to be moved on by hand: a run moved it to a stage that runs nothing, its stage finished with `advance_on: manual`, or a capsule created it in a first stage that runs nothing | The forward `mv` |
 | `protected` | A `manual` card whose forward move enters, leaves or passes a stage an operator's grant protects. `why` names the stage and the operators | The forward `mv`, which only a person may run |
+| `unready` | One or more stages or tracks whose capsule the drivers found `refused` or `unchecked`, with every card waiting there. See [Stages that cannot start](#stages-that-cannot-start) | `nexus transit doctor`, which checks again and changes nothing |
 
 - **What each command keeps and drops:** see [the table below](#what-each-command-keeps-and-drops).
 - **Preset commands:** a stage's [`unblock`](preset.md#unblock-commands) lists the board's own commands before the ones in the table, and its `hide` removes table entries; a failing `confirm_check`'s item also takes the check's `on_failure`.
@@ -1917,10 +1921,34 @@ board's project folder; none carries `--project`.
 - **`restart` on a stalled card:** see [below](#restart-on-a-stalled-card).
 - **Protected stages:** the `protect` lists of every operator folder's grant, `.nexus/transit/operators/<name>/murmur.yaml`, whoever asks. A board with no operator folder has no `protected` items.
 - **Not listed:** parked and archived cards, running cards, a card awaiting an event that has already arrived, and cards a person put in the first stage.
-- **No preset:** when the preset is missing or does not load, the list still holds needs-a-person items and resolved stalled cards, and ends with `some waits were not computed: <why>` in place of any waiting cards. It never says `nothing needs you` then. `needs` still exits 0. A stalled card then shows `not offered: the forward mv: <why>`, as it does when the preset lacks the card's stage. Pass the board's preset with `--preset` to have the forward move named; on a board [`prove --keep`](#proving-a-preset) left, that is the file in `<path>/preset/`.
+- **No preset:** when the preset is missing or does not load, the list still holds needs-a-person items and resolved stalled cards, and ends with `some waits were not computed: <why>` in place of any waiting cards and `unready` stages. It never says `nothing needs you` then. `needs` still exits 0. A stalled card then shows `not offered: the forward mv: <why>`, as it does when the preset lacks the card's stage. Pass the board's preset with `--preset` to have the forward move named; on a board [`prove --keep`](#proving-a-preset) left, that is the file in `<path>/preset/`.
 
 `needs` exits 0 whether or not anything is listed, 1 with no board in the project (it creates
 none), and 2 on a usage error. `needs --json` prints the [same list as JSON](#needs-json).
+
+##### Stages that cannot start
+
+A stage whose capsule is not [ready](#which-capsules-can-start-on-this-host) claims no card. The list
+shows it as an `unready` item, about stages instead of one card:
+
+```console
+$ nexus transit needs
+needs you
+stage Plan  unready  since 2026-12-19 09:00 UTC
+    refused on host-a: E-RUN-008 murmur/tool-git@0.3.0 — missing
+    Fix: mur install murmur/tool-git@0.3.0
+    Plan  manifest plan/murmur.yaml  holds card 1
+    $ nexus transit doctor
+      checks every capsule again from this shell and changes nothing on the board; the item goes once a driver's next check finds the capsule ready (a running daemon checks at least once a minute)
+```
+
+Under the reason come mur's fixes, one `Fix:` line each, then one line per stage or track with its
+capsule and the cards it holds.
+
+- **One item per cause:** errors from one host with the same code and subject are one item, which names every stage they stop. With no subject, the message has to match too. One missing key that stops five capsules is one item; two missing keys are two. An `unchecked` capsule's cause is the reason it was not checked, and it has no `Fix:` line.
+- **Held cards:** the cards a driver would claim there if the capsule were ready. A stage with no card waiting is listed as `holds no card`.
+- **Where it comes from:** the newest verdict a `tick`, `run` or `daemon` recorded for the stage, whichever host it ran on. `needs` runs no `mur`, so a board no driver has checked lists no `unready` item. A verdict for a capsule the stage no longer runs is left out.
+- **When it goes:** once a driver's check finds the capsule ready. A running daemon checks at least once a minute, without a restart. With no daemon running, the next `tick` or `run` does it.
 
 ##### `restart` on a stalled card
 
@@ -2749,7 +2777,7 @@ These fields are stable; a new field may be added, and renaming or removing one 
 |---|---|
 | Times | Integer epoch milliseconds |
 | Strings | The stored values, neither cut nor cleaned. JSON escapes control characters, so none reaches a terminal raw |
-| Absent values | `null`. Every key listed here is always present |
+| Absent values | `null`. Every key listed here is always present, except `unready` on a [need](#needs-json) of another kind |
 | `--help --json` | Prints the usage text and exits 0 |
 | `deliverables --show` | Not with `--json`: the bytes are not JSON (a usage error) |
 | `logs --json` | One stored event per line; `-f` keeps streaming. Its refusals are error documents, as below |
@@ -2813,19 +2841,29 @@ the same order, and the same document `status --json` holds as `needsYou` and th
 
 | Key | Holds |
 |---|---|
-| `needs` | Every point where only a person moves a card on, each a `NeedJson`. `[]` when nothing does |
-| `notComputed` | Why some waits were not worked out (the preset is missing or does not load), or `null`. With a value, waiting cards and cards a capsule created are missing from `needs` |
+| `needs` | Every point where only a person moves a card on, and every cause that stops a capsule stage, each a `NeedJson`. `[]` when there is none |
+| `notComputed` | Why some waits were not worked out (the preset is missing or does not load), or `null`. With a value, waiting cards, cards a capsule created and `unready` stages are missing from `needs` |
 
 | `NeedJson` key | Holds |
 |---|---|
-| `kind` | `stalled`, `needs-person`, `effect`, `confirm`, `manual` or `protected`; see [What needs you](#what-needs-you) |
-| `card` | `CardJson` |
-| `eventId` | The `evt_` id of the open needs-a-person item's latest raise; `null` when the item is not one (waiting cards, resolved stalled cards, cards a capsule created) |
-| `since` | When it started waiting: an item's opening, a waiting card's entry or wait, a resolved card's resolve, a created card's creation |
+| `kind` | `stalled`, `needs-person`, `effect`, `confirm`, `manual`, `protected` or `unready`; see [What needs you](#what-needs-you) |
+| `card` | `CardJson`, or `null` on an `unready` need, which names stages |
+| `eventId` | The `evt_` id of the open needs-a-person item's latest raise; `null` when the item is not one (waiting cards, resolved stalled cards, cards a capsule created, `unready` stages) |
+| `since` | When it started waiting: an item's opening, a waiting card's entry or wait, a resolved card's resolve, a created card's creation, the earliest `checkedAt` of an `unready` need's stages |
 | `why` | One line saying why it waits, cleaned of control characters, no newline |
 | `commands` | One or more complete `nexus transit …` command lines that move it on, in the order to consider them; none holds a placeholder, and a stage name with a space is single-quoted for a POSIX shell (`nexus transit mv 4 'In Review'`) |
-| `effects` | One per command, in the same order: the line saying what it keeps and drops ([the table](#what-each-command-keeps-and-drops)) |
+| `effects` | One per command, in the same order: the line saying what it keeps and drops ([the table](#what-each-command-keeps-and-drops)), or what it does on an `unready` need |
 | `notOffered` | `[{what, why}]`: on a `stalled` item, each forward `mv` the list leaves out because `mv` would refuse it (`what` the command, `why` the line `mv` refuses with), or one `{what: "the forward mv", why}` when the preset was not read or lacks the card's stage. `[]` on every other item |
+| `unready` | What stops the stages, below. Only on a need of kind `unready`; every other need has no such key |
+
+| `unready` key | Holds |
+|---|---|
+| `verdict` | `refused` or `unchecked` |
+| `host` | The host the driver checked on |
+| `code`, `block`, `subject` | Mur's, from the first stage's error. `subject` is `null` when mur names none. All three are `null` when the capsule is `unchecked`, or `refused` with no error named |
+| `message` | Mur's message for the first stage, or why the capsule was not checked |
+| `fixes` | Each distinct fix mur or nexus gives, as text for a person; `[]` when there is none |
+| `stages` | `[{address, stage, track, capsule, checkedAt, cards}]` in preset order: `address` is the stage or `Stage.track`, `track` is `null` at a stage without tracks, `checkedAt` is when the verdict was recorded, and `cards` is the `CardJson` of each card held there, by number |
 
 Order: `since` ascending, then `kind` in the order above, then card number.
 

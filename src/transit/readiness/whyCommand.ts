@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 
 import { isFinished } from "../admission/index.js";
 import { formatWait } from "../admission/format.js";
-import type { BoardService, Card, ReadinessFinding, StageReadinessRecord } from "../board/index.js";
+import type { BoardService, Card, ReadinessFinding } from "../board/index.js";
 import type { CardRef } from "../cards/index.js";
 import {
   hostProbeFor,
@@ -31,7 +31,7 @@ import { explainAdmission } from "../run/admit.js";
 import { latestTrackResults } from "../run/join.js";
 import { utcMinute } from "../run/progress.js";
 import { findWaiting, waitingDetail } from "../waiting.js";
-import { boundCapsules } from "./capsules.js";
+import { unreadyAddresses, type UnreadyAddress } from "./unready.js";
 
 const PREFIX = "nexus transit why";
 
@@ -77,24 +77,13 @@ async function nextAddresses(board: BoardService, card: Card, stage: Stage): Pro
   return work.tracks.filter((t) => t.executor.type === "roster" && !live.has(t.address) && !results.has(t.name)).map((t) => t.address);
 }
 
-/** The newest record of each of `addresses` across hosts, kept when it is for the capsule the preset binds there and is not ready. */
-function holdsAt(records: readonly StageReadinessRecord[], addresses: readonly string[], labels: ReadonlyMap<string, string>): WhyHold[] {
-  const holds: WhyHold[] = [];
-  for (const address of addresses) {
-    let newest: StageReadinessRecord | null = null;
-    for (const r of records) if (r.address === address && (newest === null || r.eventId > newest.eventId)) newest = r;
-    if (newest === null || newest.verdict === "ready" || newest.capsule !== labels.get(address)) continue;
-    holds.push({
-      address,
-      capsule: newest.capsule,
-      host: newest.host,
-      verdict: newest.verdict,
-      checkedAt: newest.at,
-      errors: newest.errors,
-      reason: newest.reason,
-    });
-  }
-  return holds;
+/** `why`'s holds at `addresses`, in their order: the ones not ready. */
+function holdsAt(unready: readonly UnreadyAddress[], addresses: readonly string[]): WhyHold[] {
+  const at = new Map(unready.map((u) => [u.address, u]));
+  return addresses.flatMap((address) => {
+    const u = at.get(address);
+    return u === undefined ? [] : [{ address, capsule: u.capsule, host: u.host, verdict: u.verdict, checkedAt: u.checkedAt, errors: u.errors, reason: u.reason }];
+  });
 }
 
 /** The reason that holds `card`, the first that applies in `why`'s order. */
@@ -114,9 +103,7 @@ async function whyReason(opts: { board: BoardService; preset: Preset; card: Card
   if (idleWithWork) {
     const addresses = await nextAddresses(board, card, stage);
     if (addresses.length > 0) {
-      const labels = new Map<string, string>();
-      for (const capsule of boundCapsules(preset, opts.projectDir)) for (const at of capsule.addresses) labels.set(at.address, capsule.label);
-      const holds = holdsAt(await board.stageReadiness(), addresses, labels);
+      const holds = holdsAt(unreadyAddresses(await board.stageReadiness(), preset, opts.projectDir), addresses);
       if (holds.length > 0) return { kind: "unready", holds };
     }
   }

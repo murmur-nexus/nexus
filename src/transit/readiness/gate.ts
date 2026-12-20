@@ -6,10 +6,11 @@
 // A mur that cannot run capsule stages at all pauses the daemon: it dispatches nothing
 // new, and runs in flight still end and are judged. While paused it checks again when
 // the preset file's bytes change and at least every READINESS_RECHECK_MS, and resumes on
-// its own once a check is not refused. The pause is said on stdout and recorded nowhere
-// else; the verdicts from before it are kept.
+// its own once a check is not refused. The pause is said on stdout, and the board records
+// each capsule stage as unchecked with the refusal as its reason; the verdicts the engine
+// asks for are still the ones from before it.
 
-import type { BoardService, StageReadinessRecord } from "../board/index.js";
+import type { BoardService } from "../board/index.js";
 import type { Preset, PresetIssue } from "../preset/index.js";
 import type { TickEngine } from "../run/engine.js";
 import { applyPresetCheck, type PresetReloader } from "../run/presetReload.js";
@@ -19,6 +20,7 @@ import { presetContentDigest } from "./contentHash.js";
 import { addressBlock, holdOf, stageLine } from "./format.js";
 import { readinessChanges, readinessInput, readinessSignature } from "./record.js";
 import type { ReadinessHold, StageReadinessView } from "./types.js";
+import { newestByAddress } from "./unready.js";
 import { line } from "../../util.js";
 
 /** How often a daemon checks readiness when nothing else asked it to. */
@@ -105,6 +107,22 @@ export function createReadinessGate(opts: ReadinessGateOptions): ReadinessGate {
     },
   };
 
+  /** Writes the verdicts the board does not hold yet, compared with each address's newest record from any host. */
+  async function recordChanges(addresses: readonly AddressReadiness[]): Promise<void> {
+    const changes = readinessChanges(newestByAddress(await board.stageReadiness()), { addresses: [...addresses] }, host);
+    if (changes.length > 0) await board.recordStageReadiness(changes, daemonId);
+  }
+
+  /** Records every capsule stage as unchecked because the mur itself was refused; `verdicts` stays as it is. */
+  async function recordRefusal(lines: readonly string[]): Promise<void> {
+    const reason = (lines.length > 1 ? lines.slice(1) : lines).join(" ");
+    await recordChanges(
+      boundCapsules(preset, projectDir).flatMap((capsule) =>
+        capsule.addresses.map((at): AddressReadiness => ({ ...at, capsule, verdict: "unchecked", errors: [], warnings: [], reason })),
+      ),
+    );
+  }
+
   /** Records, prints and takes up a checked result. `first`: print only what is not ready. */
   async function apply(report: Checked, first: boolean): Promise<void> {
     const before = verdicts;
@@ -112,9 +130,7 @@ export function createReadinessGate(opts: ReadinessGateOptions): ReadinessGate {
     const recordContent = tookUp || first;
     tookUp = false;
 
-    const previous = new Map<string, StageReadinessRecord>((await board.stageReadiness({ host })).map((r) => [r.address, r]));
-    const changes = readinessChanges(previous, report, host);
-    if (changes.length > 0) await board.recordStageReadiness(changes, daemonId);
+    await recordChanges(report.addresses);
     if (recordContent) {
       const content = presetContentDigest(preset, projectDir);
       const latest = await board.latestPresetContent(host);
@@ -180,6 +196,7 @@ export function createReadinessGate(opts: ReadinessGateOptions): ReadinessGate {
       } else {
         refuse(result.lines);
       }
+      await recordRefusal(result.lines);
       return;
     }
     if (paused) {
