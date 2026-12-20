@@ -1550,11 +1550,12 @@ nexus transit target set build-box --board app --set transport=set2-http --reaso
 What it does:
 
 1. Installs the board's own preset version again from the target's library, with the named values
-   changed and every other value kept. A value the package refuses is refused with `preset`, and
-   nothing is written.
+   changed and every other value kept. It refuses with `preset`, and writes nothing, when the
+   package does not take a value, or when the library now holds another version of the package.
 2. Records the change in the board's log, as you, such as
    `changed the setting transport with nexus transit target set`.
-3. Runs the artifact install of each capsule the preset binds.
+3. When step 1 changed a value or a file, runs the artifact install of each capsule the preset
+   binds.
 4. Goes on as a [repeat `provision`](#what-provision-does): scopes, credentials, readiness,
    `host_check`, and starting a daemon that stopped.
 
@@ -1614,17 +1615,17 @@ The document's `card` holds the result:
 
 #### Running a failed install again
 
-A repeat `provision`, or a `set`, runs the install again for each capsule whose install command failed the last
-time it ran, in preset order, such as one refused with `E-REG-006` for an anonymous
-registry request. It never installs again a capsule whose install finished. Each install it runs
-again is listed under `retried`:
+A repeat `provision`, or a `set`, runs the install again for each capsule whose install command failed
+the last time it ran, in preset order, such as one refused with `E-REG-006` for an anonymous
+registry request. A capsule whose install finished is installed again only when `set`
+[changes a setting](#changing-a-setting). Each failed install it runs again is listed under `retried`:
 
 | The install | `changes` | `retried` entry | `handOver` |
 |---|---|---|---|
 | Finishes | `pinned the artifacts of <capsule> (<install command>) on retry` | `"result": "done"` | Nothing for it; the board is `ready` once nothing else is handed over |
 | Fails again | Nothing | `"result": "failed"`, with the [error line](#install-error-line) in `detail` | The same `install` item as the first run, or the `scope` item when mur refused a scope (`E-REG-018`) |
 
-Two kinds of capsule never get an install run again:
+Two kinds of capsule are not tried again this way:
 
 - A capsule no install command can run for, such as a manifest not named `murmur.yaml`. Its
   `install` item, with `command: null`, is listed again on every run.
@@ -1784,8 +1785,8 @@ A daemon that exited before step 1 ended, or was gone at step 2, gives `"daemon"
 line the daemon wrote to its log, such as
 `the daemon (pid 51234) exited before it took the board: <last line>; what it said is in <log>`.
 
-On Linux, `provision`, `status` and `teardown` also read the running daemon's control group and
-print it as `daemon.group`:
+On Linux, every verb also reads the running daemon's control group and
+prints it as `daemon.group`:
 
 | Key | Value |
 |---|---|
