@@ -333,7 +333,8 @@ function endOfReplyRule(v: Pick<OperatorValues, "grant">): string {
   return v.grant.verbs.includes("needs")
     ? `**End every reply with what needs the person.** Call \`needs\` and end your
 reply with each item it lists, one per line with its commands, or with the
-single line \`${NOTHING_NEEDS_YOU}\` when it lists none.`
+single line \`${NOTHING_NEEDS_YOU}\` when it lists none. An \`unready\` item names
+stages, not a card: give its stages, its \`why\` and its \`unready.fixes\`.`
     : `**End every reply with what needs the person.** Your grant does not hold
 \`needs\`, so you cannot read that list; end every reply by saying so in one line.`;
 }

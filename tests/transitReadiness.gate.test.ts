@@ -6,6 +6,7 @@ import fs from "node:fs";
 import { PassThrough } from "node:stream";
 
 import { openBoard, type BoardService } from "../src/transit/board/index.js";
+import { formatNeeds, readNeeds } from "../src/transit/needs.js";
 import type { Preset } from "../src/transit/preset/index.js";
 import { createReadinessGate, READINESS_RECHECK_MS, type ReadinessReport } from "../src/transit/readiness/index.js";
 import { createTickEngine, presetDigest, presetReloader, type TickEngine, type TickReport } from "../src/transit/run/index.js";
@@ -88,6 +89,11 @@ const allReady = (preset: Preset, p: ReadinessProject) => reportFor(preset, p.di
 
 function entries(report: TickReport, kind: string): { number?: number; stage?: string }[] {
   return report.entries.filter((e) => e.kind === kind) as { number?: number; stage?: string }[];
+}
+
+/** The needs list as text. */
+async function listed(s: Pick<Setup, "board" | "p">): Promise<string> {
+  return formatNeeds(await readNeeds(s.board, { projectDir: s.p.dir, presetFile: s.p.presetFile, now: T0 }));
 }
 
 async function events(board: BoardService, kind: string) {
@@ -252,12 +258,13 @@ test("preset-content-recorded is written once per digest per host", async () => 
   }
 });
 
-test("S6: a mur that goes away pauses the daemon and its return resumes it", async () => {
+test("S6: a mur that goes away pauses the daemon, is recorded once per stage, and its return resumes it", async () => {
   const murGone = (): ReadinessReport => ({ kind: "mur-refused", lines: ["nexus transit daemon: the mur it would run cannot run this preset's capsule stages; nothing was dispatched", "There is no mur on $PATH."] });
   const s = await setup([murGone, murGone, allReady]);
   try {
     await s.gate.start(allReady(s.preset, s.p));
     const before = (await events(s.board, "stage-readiness")).length;
+    assert.equal(await listed(s), "nothing needs you\n");
 
     s.clock.now += READINESS_RECHECK_MS;
     await s.gate.beforeTick();
@@ -266,6 +273,16 @@ test("S6: a mur that goes away pauses the daemon and its return resumes it", asy
     assert.equal(s.seen.err.split("There is no mur on $PATH.").length, 2);
     const held = await s.engine.tick();
     assert.equal(entries(held, "dispatched").length, 0, "nothing is dispatched while paused");
+    assert.equal(entries(held, "unready").length, 0, "the engine still answers from the verdicts before the pause");
+    const written = (await events(s.board, "stage-readiness")).slice(before);
+    assert.deepEqual(
+      (await s.board.stageReadiness()).map((r) => [r.address, r.verdict, r.host, r.capsule, r.reason, r.errors, r.warnings]),
+      ["build", "review"].map((c) => [c === "build" ? "Build" : "Review", "unchecked", HOST, `manifest ${c}/murmur.yaml`, "There is no mur on $PATH.", [], 0]),
+    );
+    assert.equal(written.length, 2, "each capsule stage is recorded once");
+    const list = await listed(s);
+    assert.ok(list.includes("stages Build, Review  unready  "), list);
+    assert.ok(list.includes(`    unchecked on ${HOST}: There is no mur on $PATH.\n`), list);
 
     s.clock.now += READINESS_RECHECK_MS - 1;
     await s.gate.beforeTick();
@@ -274,14 +291,65 @@ test("S6: a mur that goes away pauses the daemon and its return resumes it", asy
     await s.gate.beforeTick();
     assert.equal(s.checks.length, 2);
     assert.equal(s.seen.err.split("There is no mur on $PATH.").length, 2, "the same refusal is printed once");
-    assert.equal((await events(s.board, "stage-readiness")).length, before, "a pause writes no readiness event");
+    assert.equal((await events(s.board, "stage-readiness")).length, before + 2, "the second refusal records nothing");
 
     s.clock.now += READINESS_RECHECK_MS;
     await s.gate.beforeTick();
     assert.equal(s.gate.paused(), false);
-    assert.ok(s.seen.out.includes("resumed    the mur check passed\n"), s.seen.out);
+    assert.equal(s.seen.out, "paused     the mur check failed; nothing is dispatched until it passes\nresumed    the mur check passed\n", "nothing else is printed");
+    assert.deepEqual((await s.board.stageReadiness()).map((r) => [r.address, r.verdict]), [
+      ["Build", "ready"],
+      ["Review", "ready"],
+    ]);
+    assert.equal(await listed(s), "nothing needs you\n");
     const resumed = await s.engine.tick();
     assert.deepEqual(entries(resumed, "dispatched").map((e) => e.stage).sort(), ["Build", "Review"]);
+  } finally {
+    await s.board.close();
+  }
+});
+
+test("a refusal of one line is the whole reason", async () => {
+  const s = await setup([() => ({ kind: "mur-refused", lines: ["no mur"] })]);
+  try {
+    await s.gate.start(allReady(s.preset, s.p));
+    s.clock.now += READINESS_RECHECK_MS;
+    await s.gate.beforeTick();
+    assert.deepEqual((await s.board.stageReadiness()).map((r) => r.reason), ["no mur", "no mur"]);
+  } finally {
+    await s.board.close();
+  }
+});
+
+test("a board driven on another host and back holds the verdict of the host that drove it last", async () => {
+  const s = await setup([allReady], { daemon: false });
+  const start = async (host: string, verdicts: Parameters<typeof reportFor>[2]) => {
+    const gate = createReadinessGate({
+      board: s.board,
+      preset: s.preset,
+      projectDir: s.p.dir,
+      file: s.p.presetFile,
+      reloader: null,
+      reloads: { usePreset: () => undefined },
+      engine: { holdDispatching: () => undefined },
+      io: io().io,
+      host,
+      daemonId: DAEMON,
+      rerun: "nexus transit tick",
+    });
+    await gate.start(reportFor(s.preset, s.p.dir, verdicts, host));
+    return (await events(s.board, "stage-readiness")).length;
+  };
+  try {
+    assert.equal(await start(HOST, { Review: REFUSED }), 2);
+    assert.ok((await listed(s)).includes(`refused on ${HOST}: `));
+    assert.equal(await start("host-b", {}), 4);
+    assert.equal(await listed(s), "nothing needs you\n");
+    assert.equal(await start(HOST, { Review: REFUSED }), 6, "host-a's word is written again");
+    const list = await listed(s);
+    assert.match(list, /^needs you\nstage Review {2}unready /);
+    assert.ok(list.includes(`    refused on ${HOST}: E-RUN-008 `), list);
+    assert.equal(await start(HOST, { Review: REFUSED }), 6, "the same verdicts from the same host are not");
   } finally {
     await s.board.close();
   }

@@ -10,10 +10,13 @@ import path from "node:path";
 
 import { openBoard } from "../src/transit/board/index.js";
 import { boardPaths } from "../src/transit/board/paths.js";
+import { boundCapsules } from "../src/transit/readiness/index.js";
+import { MISSING_ARTIFACT_FINDING } from "./fixtures/murDoctorJson.js";
 import { cli } from "./support/intervene.js";
+import { installMurStub } from "./support/murStub.js";
 import { doltLog } from "./support/transitBoard.js";
-import { seedCards } from "./support/transitRun.js";
-import { fakeDaemon, makeTargetLibrary, runTarget } from "./support/targetLibrary.js";
+import { dmn, loadTestPreset, seedCards } from "./support/transitRun.js";
+import { capsulePackage, fakeDaemon, makeTargetLibrary, runTarget, writePackage } from "./support/targetLibrary.js";
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-target-status-")));
 const MACHINE_DIR = path.join(TMP, "machine");
@@ -112,6 +115,42 @@ test("status reports stages, what needs a person, spend, and the daemon and oper
   daemon.stop(PROJECT);
   const dead = await runTarget(["status", "local", "--board", "st-1"], io);
   assert.deepEqual(dead.doc.daemon, { running: false, pid: null, env: null, group: null });
+});
+
+test("a refused capsule stage is in needsYou and leaves state alone", async () => {
+  writePackage(LIBRARY, "agent", capsulePackage("agent", []));
+  const stub = installMurStub();
+  try {
+    const provisioned = await runTarget(["provision", "local", "--board", "st-2", "--preset", "agent"], { ...io, presetInstall: { run: async () => ({ exit: 0, stdout: "", stderr: "" }) } });
+    assert.equal(provisioned.code, 0, provisioned.out + provisioned.err);
+    assert.equal(provisioned.doc.state, "ready", JSON.stringify(provisioned.doc.handOver));
+    const project = path.join(MACHINE_DIR, "boards", "st-2");
+    const status = async () => (await runTarget(["status", "local", "--board", "st-2"], io)).doc;
+    const before = await status();
+    assert.deepEqual(before.needsYou, { needs: [], notComputed: null });
+
+    const board = await openBoard({ projectDir: project, mustExist: true, clock: () => T });
+    try {
+      await seedCards(board, [{ title: "at Work", stage: "Work" }]);
+      const preset = await loadTestPreset(path.join(project, ".nexus", "transit", "preset.yaml"));
+      const [capsule] = boundCapsules(preset, project);
+      await board.recordStageReadiness(
+        [{ address: "Work", stage: "Work", track: null, host: "host-st", verdict: "refused", capsule: capsule.label, errors: [MISSING_ARTIFACT_FINDING], warnings: 0, reason: null }],
+        dmn(1),
+      );
+    } finally {
+      await board.close();
+    }
+    const calls = stub.calls().length;
+    const doc = await status();
+    assert.equal(doc.state, "ready");
+    assert.deepEqual(doc.needsYou.needs.map((n: any) => [n.kind, n.card, n.unready.stages.map((s: any) => [s.address, s.cards.length])]), [["unready", null, [["Work", 1]]]]);
+    const needs = await cli(TMP, ["needs", "--json", "--project", project], { now: () => NOW });
+    assert.deepEqual(doc.needsYou, JSON.parse(needs.out));
+    assert.equal(stub.calls().length, calls, "status and needs ran no mur");
+  } finally {
+    stub.restore();
+  }
 });
 
 test("status of an unknown id refuses with no-board", async () => {

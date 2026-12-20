@@ -2,7 +2,8 @@
 // `mur doctor --json` there. Code outside src/transit/readiness/ imports from here,
 // except the run folder, which the gate here loads: its engine imports ./types.js, and its
 // preflight probes ./capsules.js, ./doctorJson.js and ./logins.js, none of which load it
-// back. The commands (doctorCommand.ts, whyCommand.ts) are loaded on demand by the CLI.
+// back. The needs list (../needs.ts) imports ./unready.js, so reading it never loads the
+// gate. The commands (doctorCommand.ts, whyCommand.ts) are loaded on demand by the CLI.
 
 export {
   DOCTOR_JSON_KEY,

@@ -1,7 +1,7 @@
 // Which readiness verdicts the board does not hold yet. An address's record is written
-// when its verdict, its capsule or its list of errors differs from the newest record
-// for the same host and address, or when there is none. A warning or an unchecked
-// reason that changes alone is not a change.
+// when its verdict, its capsule or its list of errors differs from the address's newest
+// record, when that record is from another host, or when there is none. A warning or an
+// unchecked reason that changes alone is not a change.
 
 import type { ReadinessFinding, StageReadinessInput, StageReadinessRecord } from "../board/index.js";
 import type { AddressReadiness, ReadinessReport } from "./check.js";
@@ -30,11 +30,12 @@ export function readinessInput(a: AddressReadiness, host: string): StageReadines
 
 /**
  * The records to write for `report`: one for each address whose signature differs from
- * `previous`'s record of it (the newest of `host`, keyed by address), or that has none. Pure.
+ * `previous`'s record of it (the newest of any host, keyed by address), whose record there
+ * is from another host, or that has none. Pure.
  */
 export function readinessChanges(
   previous: ReadonlyMap<string, StageReadinessRecord>,
-  report: Extract<ReadinessReport, { kind: "checked" }>,
+  report: Pick<Extract<ReadinessReport, { kind: "checked" }>, "addresses">,
   host: string,
 ): StageReadinessInput[] {
   const out: StageReadinessInput[] = [];

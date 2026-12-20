@@ -6,15 +6,20 @@ import { cleanText } from "../cleanText.js";
 import type { AddressReadiness, ReadinessReport } from "./check.js";
 import type { ReadinessHold } from "./types.js";
 
+/** What a refused capsule's reason says when mur's document names no error. */
+export const REFUSED_NO_ERROR = "mur doctor refused it and named no error";
+/** What an unchecked capsule's reason says when none was recorded. */
+export const UNCHECKED_NO_REASON = "not checked";
+
 type Checked = Extract<ReadinessReport, { kind: "checked" }>;
 
 /** `<code> <message>` of the first error for refused; the reason for unchecked; empty for ready. */
 export function holdReason(a: Pick<AddressReadiness, "verdict" | "errors" | "reason">): string {
   if (a.verdict === "refused") {
     const first = a.errors[0];
-    return first === undefined ? "mur doctor refused it and named no error" : cleanText(`${first.code} ${first.message}`);
+    return first === undefined ? REFUSED_NO_ERROR : cleanText(`${first.code} ${first.message}`);
   }
-  if (a.verdict === "unchecked") return cleanText(a.reason ?? "not checked");
+  if (a.verdict === "unchecked") return cleanText(a.reason ?? UNCHECKED_NO_REASON);
   return "";
 }
 

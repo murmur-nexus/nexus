@@ -69,7 +69,7 @@ misses a required output. It also waits at a stage that runs nothing, such as an
 
 | Command | Does |
 |---|---|
-| `nexus transit needs` | Lists everything that waits on you: stalled cards, cards waiting at a stage that moves on by hand or for an outside event, and items a capsule raised for a person, each with why and the commands that move it on. `status` opens with the same list ([What needs you](../reference/cli.md#what-needs-you)) |
+| `nexus transit needs` | Lists everything that waits on you: stalled cards, cards waiting at a stage that moves on by hand or for an outside event, and items a capsule raised for a person, each with why and the commands that move it on. Also lists each stage whose capsule cannot start, with mur's fix and the cards it holds. `status` opens with the same list ([What needs you](../reference/cli.md#what-needs-you)) |
 | `nexus transit resolve <card>` | Ends the card's needs-a-person item. A stalled card stays stalled: nothing runs it until you retry, move, park or restart it ([what next](../reference/cli.md#a-resolved-card-that-stays-stalled)) |
 | `nexus transit retry <card>` | Continues the stopped run's session |
 | `nexus transit rerun <card>` | Removes the stage's work and runs it from the start. In a git workspace it keeps every earlier stage's commits, and the uncommitted files the card entered the stage with ([what a rerun resets](../reference/cli.md#what-mv-rerun-and-delete-do-to-the-cards-workspace)) |
