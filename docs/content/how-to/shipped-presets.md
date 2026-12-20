@@ -97,6 +97,8 @@ Verify capsules may then run them. `cargo-nextest` needs no entry:
 nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set extra_programs=python3,cmake
 ```
 
+When a program is a script, name its interpreter too, such as `python3` for a Python script.
+
 `--set extra_programs=` empties the list. These cannot be extra programs:
 
 | Program | Why |

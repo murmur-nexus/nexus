@@ -48,6 +48,7 @@ do not get them.
 | To | Do |
 |---|---|
 | Allow programs | Install again with `--set extra_programs=python3,cmake` |
+| Allow a script, such as one that starts with `#!/usr/bin/python3` | Name its interpreter too: `--set extra_programs=<script>,python3` |
 | Allow none | Install again with `--set extra_programs=` |
 | Run `cargo-nextest` | Nothing: Plan, Build, Review and Verify may run it already |
 | Allow a name such as `g++` or `python3.12` | Not possible: a name holds only letters, digits, `_` and `-` |
