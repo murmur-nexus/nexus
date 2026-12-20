@@ -111,7 +111,7 @@ Never commit the contract, under any name: everything on the branch reaches the 
 
 ## Finish
 
-1. `.transit/touch.txt`: one path per line, the files this change is expected to modify or add. Nexus holds a card back while another running card declares the same files, so be specific. Leave out the tests you committed. When the project has a `CHANGELOG.md`, it is on the list of every card: every change adds an entry there, and two cards writing it at once conflict.
+1. `.transit/touch.txt`: one path per line, the files this change is expected to modify or add. Nexus holds a card back while another running card declares the same files, so be specific. Leave out the tests you committed. Leave the project's changelog off the list when it is one of `{{ param.changelog_files }}` (a name is that file in any folder): every change adds an entry there, and the board keeps both entries when two cards do. List any other changelog this change adds to.
 2. `.transit/plan.md`, at most 30 lines: the request in one line, what you saw when you ran the case, the other paths, anything Build should know, the `## Kept by tests` lines, the `Scope:` line if the request limits the change, and the line `Split: no` or `Split: yes`. End with `Track: Review.standard`, or `Track: Review.careful` when a defect here would be costly or hard to see (data written to disk, a format another tool reads, parsing input, concurrency, security, exit codes others rely on).
 3. Attach `plan` (`.transit/plan.md`), `contract` (`.transit/contract.md`) and `touch-list` (`.transit/touch.txt`), and report `success`.
 
