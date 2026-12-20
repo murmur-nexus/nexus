@@ -1646,7 +1646,8 @@ A folder counts as a cargo target folder when it holds `CACHEDIR.TAG`, `.rustc_i
 | The work folder, `/tmp` and home folder of each capsule those sessions delegated to | Removed |
 | The card's workspace, when it is a `tmpdir` | Removed, unless the run lost its hold on the card, for example through `nexus transit stop` |
 | The card's workspace, when it is a `git-clone` | Stay |
-| The host's own `/tmp`, on a host where `mur` gives a session no `/tmp` of its own, such as macOS | Stay. Have the capsule build under `$TMPDIR`, which is always the session's own folder |
+| The host's own `/tmp`, on a host where `mur` gives a session no `/tmp` of its own, such as macOS | Stay. Have the capsule build under `$TMPDIR`, which is the session's own folder there |
+| The host's own `/tmp` and your home folder, which a capsule that runs unconfined uses | Stay. Have the capsule build in a `tmpdir` workspace |
 
 The trace, the logs, every other file and the files a run attached stay, also when an attached file
 is inside a target folder. What cannot be removed is a `warning` line and changes no result.
