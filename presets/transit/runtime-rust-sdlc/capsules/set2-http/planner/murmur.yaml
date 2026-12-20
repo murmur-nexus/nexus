@@ -81,6 +81,7 @@ lifecycle:
   shell_grace_secs: 45              # on http only this moves a long command to the background and offers background-command
   shell_stall_secs: 600
   shell_stall_stop_secs: 1800
+  conversation: threaded
 
 inference:
   transport: http

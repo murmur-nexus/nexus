@@ -491,6 +491,22 @@ Known limits:
 - When a child of the script ignores SIGTERM for 5 seconds, the script is killed before it can clean up. The next comparison of that clone removes the folder, or Observe does after 7 days.
 - A card stopped with `nexus transit stop`, or moved while Verify runs, keeps the target folders of its work folder until Verify runs again, because another run may be using them. Those of its session go.
 
+## 0.19.0: a stage keeps its conversation
+
+The manifests did not set `lifecycle.conversation`, and Murmur's default is `stateless`. On `transport: process` `mur` then saves no conversation, so a retry a minute after a stall had nothing to continue.
+
+| Decision | Why |
+|---|---|
+| All five capsules of both sets are `threaded` | A stalled run has read the code and tried things. A retry that continues it does not pay for that twice. `nexus transit resume` needs the setting too |
+| Review stays independent of Build | Nexus gives each card its own conversation at each stage, so Review never sees Build's. The tracks `standard` and `careful` have separate conversations as well |
+| Review compares commits, and Verify copies and runs everything again | A card that comes back to a stage continues that stage's conversation, and what a judge saw of an earlier commit says nothing about this one |
+
+Known limits:
+
+- A later visit sends the earlier turns again, so it uses more input tokens than a first one.
+- A run killed with SIGKILL, or one that failed before any output, leaves no conversation. Its retry runs the stage from the start and says so.
+- On `set1-process`, Claude Code holds the conversation and `mur` only its session id. When Claude Code has lost it, the run fails with `E-RUN-036`, and so does every later retry and rerun. Delete the `harness-session.json` the error names, then `nexus transit retry <n>`, which runs the stage from the start.
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.

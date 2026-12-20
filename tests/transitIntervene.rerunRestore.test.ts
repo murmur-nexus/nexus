@@ -18,7 +18,7 @@ import { fakeLauncher, type FakeLauncher } from "./support/fakeLauncher.js";
 import { makeRepo, type TestRepo } from "./support/gitRepo.js";
 import { cli, machineWith, patchPreset, plantEntry, produce, snapshot, stopCapsuleReporting } from "./support/intervene.js";
 import { NO_REPORT_STORE, PASSING_PREFLIGHT } from "./support/reportStore.js";
-import { dmn, loadTestPreset, makeRunProject, seedCards, type RunProject } from "./support/transitRun.js";
+import { dmn, loadTestPreset, makeRunProject, seedCards, THREADED_AGENT_MANIFEST, type RunProject } from "./support/transitRun.js";
 
 const made: string[] = [];
 after(() => {
@@ -42,7 +42,7 @@ async function world(name: string): Promise<World> {
   fs.writeFileSync(path.join(repo.dir, ".gitignore"), "*.log\n");
   repo.git(["add", ".gitignore"]);
   repo.git(["commit", "-qm", "ignore logs"]);
-  const p = makeRunProject({ stages: [{ name: "Design" }, { name: "Work" }, { name: "Review" }], deliverableKinds: ["specification"] });
+  const p = makeRunProject({ stages: [{ name: "Design" }, { name: "Work" }, { name: "Review" }], deliverableKinds: ["specification"], manifest: THREADED_AGENT_MANIFEST });
   made.push(p.dir, p.workspaceRoot);
   const spec = { type: "git-clone", config: { repo: repo.dir } };
   patchPreset(p.presetFile, (_stages, preset) => {

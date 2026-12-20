@@ -18,7 +18,7 @@ import { NO_REPORT_STORE, PASSING_PREFLIGHT } from "./support/reportStore.js";
 import { dmn, loadTestPreset } from "./support/transitRun.js";
 import { makeRepo, type TestRepo } from "./support/gitRepo.js";
 import { plantLease } from "./support/transitBoard.js";
-import { makeRunProject, seedCards, type RunProject } from "./support/transitRun.js";
+import { makeRunProject, seedCards, THREADED_AGENT_MANIFEST, type RunProject } from "./support/transitRun.js";
 
 const made: string[] = [];
 after(() => {
@@ -47,7 +47,7 @@ async function world(name: string, opts: { fanOut?: boolean; madeIn?: string } =
   fs.writeFileSync(path.join(repo.dir, ".gitignore"), "*.log\n");
   repo.git(["add", ".gitignore"]);
   repo.git(["commit", "-qm", "ignore logs"]);
-  const p = makeRunProject({ stages: [{ name: "Design" }, { name: "Work" }, { name: "Review" }], deliverableKinds: ["specification"] });
+  const p = makeRunProject({ stages: [{ name: "Design" }, { name: "Work" }, { name: "Review" }], deliverableKinds: ["specification"], manifest: THREADED_AGENT_MANIFEST });
   made.push(p.dir, p.workspaceRoot);
   const spec = { type: "git-clone", config: { repo: repo.dir } };
   patchPreset(p.presetFile, (stages, preset) => {
@@ -291,7 +291,7 @@ test("a visit dispatched before entry points were recorded refuses rerun and ret
     assert.equal(retry.code, 1);
     assert.ok(
       retry.err.includes(
-        `nexus transit retry: card 1 cannot be continued (mur no longer has conversation ${contextId}, which session ses_gone ran under) and cannot be rerun: ${why}\n`,
+        `nexus transit retry: card 1 cannot be continued (mur has no conversation ${contextId}, which session ses_gone ran under: the run was killed or failed before mur saved one, its capsule did not set lifecycle.conversation: threaded when it ran, or the conversation was removed since) and cannot be rerun: ${why}\n`,
       ),
       retry.err,
     );

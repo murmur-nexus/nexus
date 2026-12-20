@@ -45,6 +45,7 @@ export {
   manifestInference,
   manifestInferenceSettings,
   manifestReportKinds,
+  readManifestConversation,
   isReportTool,
   type ManifestInference,
   type ManifestInferenceSettings,

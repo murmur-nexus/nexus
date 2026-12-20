@@ -15,7 +15,7 @@ import { createWorkspaceProvider, type WorkspaceContext, type WorkspaceHandle } 
 import { cli, patchPreset, plantClaim, plantEntry, produce, snapshot } from "./support/intervene.js";
 import { makeRepo, type TestRepo } from "./support/gitRepo.js";
 import { plantLease } from "./support/transitBoard.js";
-import { dmn, makeRunProject, seedCards, type RunProject } from "./support/transitRun.js";
+import { dmn, makeRunProject, seedCards, THREADED_AGENT_MANIFEST, type RunProject } from "./support/transitRun.js";
 
 const made: string[] = [];
 after(() => {
@@ -37,7 +37,7 @@ interface World {
 async function world(name: string): Promise<World> {
   const repo = makeRepo(name);
   made.push(repo.parent);
-  const p = makeRunProject({ stages: [{ name: "Design" }, { name: "Work" }, { name: "Review" }], deliverableKinds: ["specification"] });
+  const p = makeRunProject({ stages: [{ name: "Design" }, { name: "Work" }, { name: "Review" }], deliverableKinds: ["specification"], manifest: THREADED_AGENT_MANIFEST });
   made.push(p.dir, p.workspaceRoot);
   const spec = { type: "git-clone", config: { repo: repo.dir } };
   patchPreset(p.presetFile, (_stages, preset) => {
@@ -113,6 +113,11 @@ async function state(w: World): Promise<unknown> {
   };
 }
 
+/** Why a retry cannot continue ses_gone when mur answers that it has no conversation. */
+function noConversation(w: World): string {
+  return `mur has no conversation ${w.contextId}, which session ses_gone ran under: the run was killed or failed before mur saved one, its capsule did not set lifecycle.conversation: threaded when it ran, or the conversation was removed since`;
+}
+
 function goneDeps(w: World) {
   const getConversation = async () => {
     throw new SessionNotFoundError(w.contextId);
@@ -145,8 +150,8 @@ test("S1, S2: retry --dry-run prints retry's plan block, what it drops and why t
   try {
     const { design } = await designThenWork(w, true);
     const interventions = goneDeps(w);
-    const warning = `warning: retry cannot continue card 1: mur no longer has conversation ${w.contextId}, which session ses_gone ran under. It reruns "Work" from the start instead.\n`;
-    const conversation = `conversation: not continued: mur no longer has conversation ${w.contextId}, which session ses_gone ran under`;
+    const warning = `warning: retry cannot continue card 1: ${noConversation(w)}. It reruns "Work" from the start instead.\n`;
+    const conversation = `conversation: not continued: ${noConversation(w)}`;
 
     const asked = await cli(w.p.dir, ["retry", "1"], { interventions });
     assert.equal(asked.code, 1);
@@ -242,7 +247,7 @@ test("S4: a card whose clone holds no commit since it entered Work drops nothing
   try {
     const { design } = await designThenWork(w, false);
     const interventions = goneDeps(w);
-    const conversation = `conversation: not continued: mur no longer has conversation ${w.contextId}, which session ses_gone ran under`;
+    const conversation = `conversation: not continued: ${noConversation(w)}`;
 
     const before = await state(w);
     const dry = await cli(w.p.dir, ["retry", "1", "--dry-run"], { interventions });

@@ -6,7 +6,7 @@ import type { AttachTarget, CapsuleRecord } from "../../capsuleRegistry.js";
 import { resolveResume } from "../../resumeResolution.js";
 import type { ResolveResumeArgs, ResumeOutcome } from "../../resumeResolution.js";
 import type { Card, Report } from "../board/index.js";
-import { manifestConversation, parseAddress, type Executor, type Preset } from "../preset/index.js";
+import { parseAddress, readManifestConversation, type Executor, type Preset } from "../preset/index.js";
 import { transitContextId } from "../run/contextId.js";
 import type { InferenceOverride } from "../../manifestOverlay.js";
 import { prepareInferenceManifest, type PreparedInferenceManifest } from "../run/modelManifest.js";
@@ -181,7 +181,7 @@ export function checkCardResume(
 
   // A stateless capsule's tasks append to no conversation (murmur's default when the
   // manifest sets none), so nothing can continue its run.
-  if (readConversation(manifestPath, deps.readManifest) === "stateless") {
+  if (readManifestConversation(manifestPath, deps.readManifest) === "stateless") {
     return refused(
       `card ${n} cannot be resumed at ${run.address}: its capsule keeps no conversation ` +
         `(${manifestPath} does not set lifecycle.conversation: threaded); nexus transit retry ${n} runs the stage again`,
@@ -195,17 +195,6 @@ export function checkCardResume(
   }
 
   return { kind: "resumable", run, sessionId, manifestPath, workdir: run.workspace ?? input.projectDir };
-}
-
-/** The manifest's `lifecycle.conversation`; `unknown` when it cannot be read. */
-function readConversation(manifestPath: string, read?: (file: string) => string): "threaded" | "stateless" | "unknown" {
-  let text: string;
-  try {
-    text = (read ?? ((file: string) => fs.readFileSync(file, "utf8")))(manifestPath);
-  } catch {
-    return "unknown";
-  }
-  return manifestConversation(text);
 }
 
 /**

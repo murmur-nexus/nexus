@@ -1467,8 +1467,12 @@ stage's last run was a team (`mur run --roster` takes neither `--context` nor `-
 stage runs a script (which keeps no session), when none of the card's runs at the stage started a
 session, when the session ran under a conversation other than the card's own (the one every card
 at the address shared before card 39107e5a, which the run's `card-claimed` event records as its
-`contextId`), or when mur answers that it no longer has the conversation (`SessionNotFoundError`).
-Any other failure to ask mur refuses and changes nothing.
+`contextId`), when the stage's capsule manifest does not set `lifecycle.conversation: threaded`
+(175b713a), or when mur answers that it has no such conversation (`SessionNotFoundError`). The
+manifest is read before mur is asked: on `transport: process` mur saves nothing for such a capsule,
+and on `http` it keeps a record the next run does not start from. A manifest whose setting nexus
+cannot read leaves it to mur. `SessionNotFoundError` does not say that mur ever had the conversation,
+so the reason lists what may have happened. Any other failure to ask mur refuses and changes nothing.
 
 **The commands as built (fcbde9e4).** Every command takes `--project <dir>`; those that read the
 preset take `--preset <file>`. A command that removes something prints exactly what it removes,

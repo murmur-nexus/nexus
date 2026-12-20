@@ -59,8 +59,10 @@ Reasons:
   given up: under `inference.transport: process` a context holds one harness session, the last
   run's, and the harness keys conversations by directory, while every card runs in its own
   workspace. A context shared by every card at an address made a threaded capsule's second card
-  fail `E-RUN-036`, and made `retry` and `resume` continue another card's session. No shipped preset
-  declares `lifecycle.conversation: threaded`, so nothing is lost.
+  fail `E-RUN-036`, and made `retry` and `resume` continue another card's session. The agent
+  capsules of `runtime-rust-sdlc` declare `lifecycle.conversation: threaded` since 0.19.0 (card
+  175b713a), so a retry or a revisit there continues the card's own conversation at that address.
+  The `research` preset's capsules do not, and start every run from the briefing.
 
 What reopening standing tracks would take: a lease bound to a task on a standing door rather than to
 a process, per-task cancel and fencing on that door, and a preset field that says which a stage is.

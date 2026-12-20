@@ -12,7 +12,7 @@ import { fakeLauncher, type FakeLauncher } from "./fakeLauncher.js";
 import { machineWith, stopCapsuleReporting } from "./intervene.js";
 import { NO_REPORT_STORE } from "./reportStore.js";
 import { fakeClock, type FakeClock } from "./transitBoard.js";
-import { dmn, loadTestPreset, makeRunProject, seedCards, type RunProject } from "./transitRun.js";
+import { dmn, loadTestPreset, makeRunProject, seedCards, THREADED_AGENT_MANIFEST, type RunProject } from "./transitRun.js";
 
 export const DEAD_T0 = 1_800_000_000_000;
 
@@ -61,7 +61,7 @@ export interface DeadDaemonBoard {
  */
 export async function reconciledNotReleased(): Promise<DeadDaemonBoard> {
   const clock = fakeClock(DEAD_T0);
-  const project = makeRunProject({ stages: [{ name: "Build" }, { name: "Check" }] });
+  const project = makeRunProject({ stages: [{ name: "Build" }, { name: "Check" }], manifest: THREADED_AGENT_MANIFEST });
   const board = await openBoard({ projectDir: project.dir, clock });
   const preset = await loadTestPreset(project.presetFile);
   const [card] = await seedCards(board, [{ title: "In flight", stage: "Build" }]);
