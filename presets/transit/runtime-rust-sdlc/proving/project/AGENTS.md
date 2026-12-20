@@ -13,7 +13,7 @@ tally is a command line tool. The main evidence is an end to end test that runs 
 
 | Path | Owner | Others |
 |---|---|---|
-| `contracts/*.md`, `tests/e2e_*.rs`, `tests/common/`, `tests/golden/`, `tests/fixtures/` | Plan | read only |
+| `tests/e2e_*.rs`, `tests/common/`, `tests/golden/`, `tests/fixtures/` | Plan | read only |
 | `tests/regress_*.rs` | Review | read only |
 | everything else (`src/`, `Cargo.toml`, `docs/`) | Build | |
 

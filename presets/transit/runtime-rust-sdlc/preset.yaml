@@ -1,4 +1,4 @@
-# runtime-rust-sdlc 0.15.0. Overview: README.md. Design: DESIGN.md. Settings: package.yaml.
+# runtime-rust-sdlc 0.16.0. Overview: README.md. Design: DESIGN.md. Settings: package.yaml.
 version: 2
 name: "Rust SDLC: plan, build, review, verify, ship"
 description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship merges; Observe checks main."
@@ -61,8 +61,8 @@ deliverable_kinds:
 
 # Deliverables live in the clone's git-ignored .transit/; each stage commits what must reach git.
 uncommitted_deliverables:
-  - { kind: plan, reason: "written to .transit/plan.md; the contract file is what Plan commits" }
-  - { kind: contract, reason: "the contract file is committed by Plan itself" }
+  - { kind: plan, reason: "written to .transit/plan.md; Plan commits only tests" }
+  - { kind: contract, reason: "kept in .transit/contract.md and on the board; it never reaches the remote" }
   - { kind: touch-list, reason: "a board file in .transit/ that only holds locks" }
   - { kind: seal, reason: "a board file in .transit/ written by the Route script" }
   - { kind: split, reason: "a board file in .transit/; the child cards are the record" }
@@ -112,9 +112,10 @@ stages:
         write the children under .transit/split/ and say Split: yes in plan.md (Route creates the cards).
         List the source files you expect to touch in .transit/touch.txt and attach it as touch-list: Nexus holds the card
         before Build while another card declares the same ones. End plan.md with Track: Review.standard or Review.careful.
-        Otherwise write contracts/<slug>.md with the outcome criteria (what to run or observe, and the pass condition
-        with its threshold), commit, and attach plan and contract. Every new and keep criterion must be one the Verify
-        stage can run, as your instructions list; run each keep criterion on trunk first.
+        Otherwise write .transit/contract.md with the outcome criteria (what to run or observe, and the pass condition
+        with its threshold) and never commit it. Every new and keep criterion must be one the Verify stage can run, as
+        your instructions list; run each keep criterion on trunk first. Commit a test for each lasting keep criterion
+        that no test covers. Attach plan and contract.
         Notes below, if any, are findings from a later stage: answer each.
       timeout_secs: 1800
     advance_on: executor_success

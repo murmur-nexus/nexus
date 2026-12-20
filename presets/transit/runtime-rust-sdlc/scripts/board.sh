@@ -23,7 +23,7 @@ board_env() {   # the board's settings and toolchain. Sets here, the board folde
 cmd_start() (
   board_env
   mode="${1:-daemon}"
-  [ -z "${RSDLC_VERIFY_DIR:-}" ] || mkdir -p "$RSDLC_VERIFY_DIR/bundles" "$RSDLC_VERIFY_DIR/work"
+  [ -z "${RSDLC_VERIFY_DIR:-}" ] || mkdir -p "$RSDLC_VERIFY_DIR/bundles" "$RSDLC_VERIFY_DIR/work" "$RSDLC_VERIFY_DIR/contracts"
   bash "$here/scripts/preflight.sh" || exit 1
   case "$mode" in
     daemon) exec nexus transit daemon --project "$project" "${@:2}" ;;

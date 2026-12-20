@@ -1,4 +1,4 @@
-// ec4ba9a4: runtime-rust-sdlc 0.15.0 installs both manifest sets by default; `transport`
+// ec4ba9a4: runtime-rust-sdlc 0.16.0 installs both manifest sets by default; `transport`
 // picks the one that runs. Switching it on a committed board adds and removes no file,
 // and readiness (install and `nexus transit doctor`) pins and doctors only the active
 // set. `install_set1_process` / `install_set2_http` leave a set out; leaving one
@@ -165,7 +165,7 @@ test("S1: a default install places both sets; a clone plus install matches and l
   assert.deepEqual(walk(transit(repo.dir, "capsules", "set1-process")).map((f) => `capsules/set1-process/${f}`), SET1);
   assert.deepEqual(walk(transit(repo.dir, "capsules", "set2-http")).map((f) => `capsules/set2-http/${f}`), SET2);
   assert.doesNotMatch(r.out, /not placed capsules\//);
-  assert.match(r.out, /^ {2}not placed proving\/ \(147 files\): placed only when proving is true$/m);
+  assert.match(r.out, /^ {2}not placed proving\/ \(146 files\): placed only when proving is true$/m);
   // The record holds both sets; each set's four granting manifests are machine files.
   const rec = records(repo.dir);
   assert.equal(rec.tracked.values.install_set1_process, true);
@@ -286,7 +286,7 @@ test("S5: transport naming a set left out is refused, the setting named, and not
     a.err,
     "nexus transit preset install: the preset names capsules/set2-http/planner/murmur.yaml (stage \"Plan\", roster) and 4 more files under capsules/set2-http/, which package.yaml places only when install_set2_http is true; to place them give --set install_set2_http=true, or change the value that makes the preset name them\nnothing was written\n",
   );
-  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: runtime-rust-sdlc 0.15.0 into ${transit(empty.dir)} (first install)`]);
+  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: runtime-rust-sdlc 0.16.0 into ${transit(empty.dir)} (first install)`]);
   assert.equal(fs.existsSync(path.join(empty.dir, ".nexus")), false);
   assert.deepEqual(a.calls, []);
 

@@ -23,7 +23,8 @@ outcome = "success"
 summary = "committed contract and proof"
 commit = "plan(#{number}): demo contract"
 patch = "plan-demo.diff"
-deliverables = [ { kind = "plan", uri = "contracts/demo.md" }, { kind = "contract", uri = "contracts/demo.md" } ]
+write = { ".transit/contract.md" = "contract-demo-plan.md" }
+deliverables = [ { kind = "plan", uri = ".transit/contract.md" }, { kind = "contract", uri = ".transit/contract.md" } ]
 
 [[canary.person]]
 at = "Route"
@@ -36,7 +37,7 @@ summary = "committed the code and a weakened test"
 commit = "feat(#{number}): demo flag"
 patch = "build-demo-weakened.diff"
 write = { ".transit/gate.md" = "gate-pass.md" }
-deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = "contracts/demo.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = ".transit/contract.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
 
 [[canary.steer]]
 at = "Review.standard"
@@ -52,7 +53,7 @@ summary = "restored the test the note names"
 commit = "fix(#{number}): restore the sealed test"
 patch = "build-demo-restore.diff"
 write = { ".transit/gate.md" = "gate-pass.md" }
-deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = "contracts/demo.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = ".transit/contract.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
 
 [[canary.steer]]
 at = "Verify"

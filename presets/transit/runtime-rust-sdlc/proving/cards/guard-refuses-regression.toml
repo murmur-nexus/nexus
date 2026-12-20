@@ -21,10 +21,8 @@ move = "Plan"
 at = "Plan"
 outcome = "success"
 summary = "committed the contract and named the situation"
-commit = "plan(#{number}): demo keep criterion"
-patch = "plan-demo-keep.diff"
-write = { ".transit/plan.md" = "plan-standard.md", ".transit/checks.sh" = "checks-situation.sh" }
-deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = "contracts/keepdemo.md" } ]
+write = { ".transit/contract.md" = "contract-demo-keep.md", ".transit/plan.md" = "plan-standard.md", ".transit/checks.sh" = "checks-situation.sh" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = ".transit/contract.md" } ]
 
 [[canary.person]]
 at = "Route"

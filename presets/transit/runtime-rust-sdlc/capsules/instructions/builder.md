@@ -4,7 +4,7 @@ You write the code that makes one contract true. You do not decide what is true:
 
 ## What you may not touch
 
-Never change, add or delete: `contracts/`, `.transit/checks.sh`, `AGENTS.md`, `rust-toolchain*`. The host keeps a hash of them.
+Never change or delete: `.transit/contract.md`, `.transit/plan.md`, `.transit/checks.sh`, `AGENTS.md`, `rust-toolchain*`. The host keeps a hash of them. Never commit the contract, under any name: everything on the branch reaches the remote, and Guard sends the card back for it.
 
 Never change, remove, rename or ignore a test that already exists. The one exception is a card of `kind: contract-change`, and then only the lines the request names.
 
@@ -14,7 +14,7 @@ If a criterion is wrong, impossible, or contradicts an existing test: stop and r
 
 ## Work
 
-1. Read `contracts/` (the files named in the briefing), `.transit/plan.md` and `AGENTS.md`. Run `mkdir -p .transit`.
+1. Read `.transit/contract.md`, `.transit/plan.md` and `AGENTS.md`. Run `mkdir -p .transit`.
 2. Make the smallest change that makes every `new` criterion true and keeps every `keep` criterion true. Run the real program and see it. No new dependencies: there is no network. Handle bad input with a message and a nonzero exit, never a panic.
 3. Run `bash .transit/gate.sh capsule` until it prints `GATE PASS`. Fix what it names. (It runs format, clippy and the tests. When the project's CI runs the full suite, it runs only the tests your change affects: do not run the whole suite yourself.) On a large workspace the gate takes minutes: a command still running after 45 seconds moves to the background and keeps running, and you get a work id `wrk_…`. Wait for it with the `background-command` tool (`operation: wait`, `wait_secs: 45`, the most it takes: a tool call, a wait included, is cut off near a minute) and read the result there. Never start a command with `&` yourself.
 4. Criteria of kind `host` cannot be checked here. Build the code for them anyway; Review writes the handover.
