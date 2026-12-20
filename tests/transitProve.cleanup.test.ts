@@ -8,6 +8,7 @@ import path from "node:path";
 
 import type { RunLauncher } from "../src/transit/run/index.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
+import { holdTimeouts } from "./support/heldTimeout.js";
 import { makeReportStore } from "./support/reportStore.js";
 import { FOUR_STAGES, freshDir, listAll, makeProveFixture, prove, removeMade, restoreTmp, section, useEmptyTmp } from "./support/prove.js";
 
@@ -37,7 +38,7 @@ at = "Review"
 outcome = "success"
 `;
 
-test("--live --deadline 1 stops a judge that never ends: its canary is inconclusive with the deadline problem, exit 1, nothing left", async () => {
+test("--live --deadline 1 stops a judge that never ends: its canary is inconclusive with the deadline problem, exit 1, nothing left", async (t) => {
   const tmp = useEmptyTmp();
   const fake = fakeLauncher();
   const launcher: RunLauncher = { launchSingle: (req) => fake.launchSingle(req), launchFormation: (req) => fake.launchFormation(req) };
@@ -58,10 +59,22 @@ outcome = "success"
 `,
     },
   });
-  const started = Date.now();
-  const run = await prove(fx.dir, [".", "--live", "--deadline", "1"], { proveLauncher: launcher, proveReports: store.reader });
+  // Prove's 1 s deadline and its loop's 1 s pause are both held. The first pause after the
+  // judge started means its pass is over, so the judge is in flight: only then does the
+  // deadline, the first timeout of the two, pass.
+  let judging!: () => void;
+  const judgeInFlight = new Promise<void>((resolve) => (judging = resolve));
+  const timeouts = holdTimeouts(t, 1000, () => {
+    if (fake.launches.length > 0) judging();
+  });
+  const running = prove(fx.dir, [".", "--live", "--deadline", "1"], { proveLauncher: launcher, proveReports: store.reader });
+  const early = await Promise.race([judgeInFlight, running]);
+  assert.equal(early, undefined, early === undefined ? "" : early.out + early.err);
+  assert.equal(fake.launches[0].stopped, false, "the judge runs until the deadline");
+  timeouts.fire(0);
+  assert.equal(fake.launches[0].stopped, true, "the first 1 s timeout prove asked for is its deadline");
+  const run = await running;
   assert.equal(run.code, 1, run.out + run.err);
-  assert.ok(Date.now() - started < 20_000, "the deadline ended the run");
   assert.equal(fake.launches.length, 1);
   assert.equal(fake.launches[0].stopped, true, "the live run was stopped");
   const rows = section(run.out, "canaries");
