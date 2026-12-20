@@ -1,9 +1,11 @@
 // What a `target` verb is asked to do, from its flags or, on the receiving side of a
 // command target, from one JSON request on stdin. Every caller value is checked here
 // and travels only as data: none becomes a command, an argv word or a path outside
-// `<boards_dir>/<board>`.
+// `<boards_dir>/<board>`. A card, a stage or a reason reaches a board command run in this
+// process only as `--name=value` or after `--`, so none is read as a flag there.
 
 import { PACKAGE_NAME, PACKAGE_VERSION } from "../presetPackage/manifest.js";
+import { parseCardRef } from "../command.js";
 import type { TargetVerb } from "./document.js";
 import { parseRepo } from "./project.js";
 import { isRecord } from "../../util.js";
@@ -11,7 +13,12 @@ import { isRecord } from "../../util.js";
 /** A board id: what the caller names the board, and its folder under `boards_dir`. */
 const BOARD_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** A `--set` parameter name, as a package declares it. */
-const SET_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+export const SET_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+/** The longest `by` a request may carry, in characters. */
+export const MAX_ACTOR = 200;
+/** The longest stage address (`<stage>[.<track>]`) `mv` takes, in characters. */
+const MAX_STAGE = 200;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 export interface TargetRequest {
   board: string;
@@ -24,11 +31,28 @@ export interface TargetRequest {
   maxTokens?: number | null;
   /** `--repo`: the project the board folder is a clone of, a git url or an absolute or `~/` path, as given. */
   repo?: string;
+  /** The card `mv` or `retry` acts on: its number, `crd_` id or legacy id, as given. */
+  card?: string;
+  /** `mv`: the `<stage>[.<track>]` the card goes to, as given. */
+  to?: string;
+  yes?: boolean;
+  dryRun?: boolean;
+  fromMain?: boolean;
+  /** `--reason`: why, kept on everything the verb writes to the board. */
+  reason?: string;
+  /**
+   * Who asked, filled in by the calling nexus: the actor on the far side. A claim by a caller
+   * that may already run nexus there, like `TransitCliIo.actor`, not a proof.
+   */
+  by?: string;
 }
 
 /** The keys each verb takes. */
 const REQUEST_KEYS: Record<TargetVerb, readonly (keyof TargetRequest)[]> = {
   provision: ["board", "preset", "set", "operator", "maxCards", "maxTokens", "repo"],
+  set: ["board", "set", "reason", "by"],
+  mv: ["board", "card", "to", "yes", "dryRun", "reason", "by"],
+  retry: ["board", "card", "yes", "dryRun", "fromMain", "reason", "by"],
   status: ["board"],
   teardown: ["board"],
 };
@@ -63,6 +87,23 @@ export function parsePresetRef(text: string): { name: string; version: string | 
   if (!PACKAGE_NAME.test(name)) return { problem: `--preset: ${JSON.stringify(name)} is not a package name` };
   if (version !== null && !PACKAGE_VERSION.test(version)) return { problem: `--preset: the version must be MAJOR.MINOR.PATCH, got ${JSON.stringify(version)}` };
   return { name, version };
+}
+
+/** Why `text` is not one line of at most `max` characters that says something, or null. */
+function lineProblem(what: string, text: string, max: number): string | null {
+  if (text.trim() === "") return `${what} must not be blank`;
+  if (CONTROL.test(text)) return `${what} may not hold a control character or a newline`;
+  return text.length > max ? `${what} may hold at most ${max} characters` : null;
+}
+
+/** Why `text` cannot be who a command acts as (one line of non-blank text, at most MAX_ACTOR characters), or null. */
+export function actorProblem(text: string): string | null {
+  return lineProblem("by", text, MAX_ACTOR);
+}
+
+/** Why `text` cannot be the stage `mv` is given, or null; whether the preset has that stage is the board command's to say. */
+export function stageProblem(text: string): string | null {
+  return lineProblem("the stage", text, MAX_STAGE);
 }
 
 /** `--max-cards`/`--max-tokens`: a positive whole number, or `none` (null). */
@@ -106,6 +147,7 @@ export function parseTargetRequest(json: unknown, verb: TargetVerb): TargetReque
     }
     out.set = set;
   }
+  if (verb === "set" && Object.keys(out.set ?? {}).length === 0) bad("set must name at least one parameter");
   if (doc.operator !== undefined) {
     if (typeof doc.operator !== "boolean") bad("operator must be true or false");
     out.operator = doc.operator as boolean;
@@ -122,6 +164,43 @@ export function parseTargetRequest(json: unknown, verb: TargetVerb): TargetReque
     if ("problem" in repo) bad(repo.problem);
     out.repo = doc.repo as string;
   }
+  for (const key of ["yes", "dryRun", "fromMain"] as const) {
+    if (doc[key] === undefined) continue;
+    if (typeof doc[key] !== "boolean") bad(`${key} must be true or false`);
+    out[key] = doc[key] as boolean;
+  }
+  if (out.dryRun === true && out.fromMain === true) bad("dryRun cannot preview fromMain, which fetches into the workspace to plan");
+  const text = (key: "card" | "to" | "reason" | "by", required: boolean): string | null => {
+    if (doc[key] === undefined) return required ? bad(`${key} is required`) : null;
+    if (typeof doc[key] !== "string") bad(`${key} must be a string`);
+    return doc[key] as string;
+  };
+  const card = text("card", keys.includes("card"));
+  if (card !== null) {
+    try {
+      parseCardRef(`target ${verb}`, card);
+    } catch {
+      bad(`card: ${JSON.stringify(card)} is not a crd_ id, a card number or a legacy id`);
+    }
+    out.card = card;
+  }
+  const to = text("to", keys.includes("to"));
+  if (to !== null) {
+    const problem = stageProblem(to);
+    if (problem !== null) bad(`to: ${problem}`);
+    out.to = to;
+  }
+  const reason = text("reason", false);
+  if (reason !== null) {
+    if (reason.trim() === "") bad("reason must not be blank");
+    out.reason = reason.trim();
+  }
+  const by = text("by", keys.includes("by"));
+  if (by !== null) {
+    const problem = actorProblem(by);
+    if (problem !== null) bad(problem);
+    out.by = by;
+  }
   return out;
 }
 
@@ -133,6 +212,6 @@ export function requestJson(request: TargetRequest): Record<string, unknown> {
   if (request.operator !== undefined) out.operator = request.operator;
   if (request.maxCards !== undefined) out.maxCards = request.maxCards;
   if (request.maxTokens !== undefined) out.maxTokens = request.maxTokens;
-  if (request.repo !== undefined) out.repo = request.repo;
+  for (const key of ["repo", "card", "to", "yes", "dryRun", "fromMain", "reason", "by"] as const) if (request[key] !== undefined) out[key] = request[key];
   return out;
 }

@@ -1398,28 +1398,37 @@ with `nexus transit prove: the judge's verdict is measured; this canary stops he
 nexus transit target provision <target> --board <id> --preset <name>[@<version>] [--set <name>=<value>]...
                                [--operator] [--max-cards <n>|none] [--max-tokens <n>|none]
                                [--repo <git url | path>]
+nexus transit target set       <target> --board <id> --set <name>=<value>... [--reason <text>]
+nexus transit target mv        <target> <card> <stage>[.<track>] --board <id> [--yes] [--dry-run]
+                               [--reason <text>]
+nexus transit target retry     <target> <card> --board <id> [--yes] [--from-main | --dry-run]
+                               [--reason <text>]
 nexus transit target status    <target> --board <id>
 nexus transit target teardown  <target> --board <id>
 ```
 
-`target` makes, reads and removes a board on a named target: this host (`local`) or another host
+`target` makes, steers, reads and removes a board on a named target: this host (`local`) or another host
 reached by a command you set up, such as `ssh`. The caller names a board id and a preset from the
 target's own library, and needs no credential: a remote target uses its own. Each verb prints one
 JSON document on stdout. The board lives in `<boards_dir>/<id>/` on the target, so these commands
 take no `--project`.
 
-| Option | Controls |
-|---|---|
-| `<target>` | A target in [`targets.yaml`](#targets). `local` always exists |
-| `--board <id>` | The board's name, and its folder under `boards_dir`: lowercase letters, digits and `-`, starting with a letter or digit, at most 63 characters |
-| `--preset <name>[@<version>]` | A preset package in the target's library, by its `package.yaml` name. A path is a usage error |
-| `--set <name>=<value>` | A value for one of the package's parameters, as in [`preset install`](#installing-a-preset). Repeatable. `target` never prints or stores a `--set` value |
-| `--operator` | Also start the board's [operator](#operators) |
-| `--max-cards <n>\|none` | How many cards the board may start ([the board cap](#the-board-cap)). `none` removes the limit; left out, the limit stays as it is |
-| `--max-tokens <n>\|none` | How many input and output tokens the board's runs may spend before no new card starts |
-| `--repo <git url \| path>` | The project the board's folder is a clone of. Provision clones it when the folder is absent or empty; see [Cloning the project](#cloning-the-project-repo) |
-
-`status` and `teardown` take only `--board`.
+| Option | Verbs | Controls |
+|---|---|---|
+| `<target>` | all | A target in [`targets.yaml`](#targets). `local` always exists |
+| `--board <id>` | all | The board's name, and its folder under `boards_dir`: lowercase letters, digits and `-`, starting with a letter or digit, at most 63 characters |
+| `<card>` | `mv`, `retry` | The card: its number or its `crd_` id |
+| `<stage>[.<track>]` | `mv` | Where the card goes |
+| `--preset <name>[@<version>]` | `provision` | A preset package in the target's library, by its `package.yaml` name. A path is a usage error |
+| `--set <name>=<value>` | `provision`, `set` | A value for one of the package's parameters, as in [`preset install`](#installing-a-preset). Repeatable; `set` needs at least one. `target` never prints a `--set` value |
+| `--operator` | `provision` | Also start the board's [operator](#operators) |
+| `--max-cards <n>\|none` | `provision` | How many cards the board may start ([the board cap](#the-board-cap)). `none` removes the limit; left out, the limit stays as it is |
+| `--max-tokens <n>\|none` | `provision` | How many input and output tokens the board's runs may spend before no new card starts |
+| `--repo <git url \| path>` | `provision` | The project the board's folder is a clone of. Provision clones it when the folder is absent or empty; see [Cloning the project](#cloning-the-project-repo) |
+| `--yes` | `mv`, `retry` | Agrees to what the command removes. These verbs have no terminal to ask at |
+| `--dry-run` | `mv`, `retry` | Prints the plan and changes nothing |
+| `--from-main` | `retry` | Starts the stage over from the current tip of the workspace's `start_point`, as [`retry --from-main`](#acting-on-a-card) does. Refused with `--dry-run` |
+| `--reason <text>` | `set`, `mv`, `retry` | Why, kept with what the verb writes to [the board's log](#the-boards-log) |
 
 #### Targets
 
@@ -1462,8 +1471,12 @@ unknown key or a value of the wrong type refuses with `bad-target-config`, namin
 A `command` target runs the same verb on the other host's own `local` target, which takes its
 settings from that host's `targets.yaml`:
 
-- The board id, preset, values and limits reach it as one JSON document on its stdin, never as
-  command words.
+- The board id, preset, values, limits, card, stage and reason reach it as one JSON document on its
+  stdin, never as command words.
+- With `set`, `mv` and `retry` the document also names who ran the command, and the board's history
+  there records that name.
+- The other host's nexus must have the verb too. One without it answers `usage`, naming the verbs it
+  has.
 - Its environment holds only `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and `TMPDIR` from yours, plus
   the target's `env`. No key, token or SSH agent socket in your environment reaches it.
 - Its stderr is shown on yours, and its answer is printed with `"route": "command"`.
@@ -1474,7 +1487,9 @@ target, so a request is never passed on a second time.
 #### What provision does
 
 1. Refuses an id that was torn down (`board-archived`), or one that exists with another preset,
-   version or `--set` value (`board-exists`; the message names what differs, never a value).
+   version or `--set` value (`board-exists`; the message names what differs, never a value). When
+   only `--set` values differ, the message gives the [`target set`](#changing-a-setting) command that
+   changes them.
 2. Refuses with `preset` when the target's `mur` or nexus is lower than
    [the package needs](preset.md#the-versions-a-package-needs). Nothing is cloned, made or started.
 3. Creates `<boards_dir>/<id>/`, or with `--repo` [clones the project](#cloning-the-project-repo)
@@ -1523,10 +1538,84 @@ package needs. Otherwise it:
 A preset with a `host_check` runs it on every `provision`, so `changes` always holds its
 `ran the host check` line.
 
+#### Changing a setting: `target set` { #changing-a-setting }
+
+`target set` changes values of the board's preset parameters in place. The cards, their history and
+deliverables, the cap and the preset's version stay as they are:
+
+```bash
+nexus transit target set build-box --board app --set transport=set2-http --reason "set1 is retired"
+```
+
+What it does:
+
+1. Installs the board's own preset version again from the target's library, with the named values
+   changed and every other value kept. A value the package refuses is refused with `preset`, and
+   nothing is written.
+2. Records the change in the board's log, as you, such as
+   `changed the setting transport with nexus transit target set`.
+3. Runs the artifact install of each capsule the preset binds.
+4. Goes on as a [repeat `provision`](#what-provision-does): scopes, credentials, readiness,
+   `host_check`, and starting a daemon that stopped.
+
+A later `provision` takes the new values as the board's own. `set` with the values the board already
+has changes no file and adds no line to the log.
+
+`changes` starts with what `set` changed:
+
+| Line | When |
+|---|---|
+| `changed the setting <name>`, or `changed the settings <name>, <name>` | The value differs from the installed one |
+| `updated the provision record for <name>` | The board's files already had the value, as after a `preset install` by hand, and the record `provision` compares with did not |
+| `updated <files> in <folder>` | Files of the preset were written, refreshed or removed |
+| `pinned the artifacts of <capsule> (<install command>)` | An artifact install finished |
+
+A running daemon is never stopped. When the change takes effect depends on where the setting is
+written:
+
+| The setting is in | It takes effect |
+|---|---|
+| `preset.yaml` | On the daemon's next pass, for every run it starts from then on |
+| A script or another file a run reads | The next time a run reads the file |
+| Only a briefing template | When a daemon starts again. `handOver` holds a `restart` item |
+| A file you edited | Once you merge the new copy beside it, `<file>.new`. `handOver` holds a `file-kept` item |
+| What the board's [`start_command`](#starting-the-daemon-the-boards-own-way) puts in the daemon's environment | When the daemon starts again: a running daemon keeps the environment it started with. Stop it when no card is running, then run `provision` again |
+
+#### Moving and retrying a card: `target mv`, `target retry` { #moving-and-retrying-a-card-on-a-target }
+
+`target mv` and `target retry` run the board's own [`mv` and `retry`](#acting-on-a-card) on the
+target:
+
+```bash
+nexus transit target mv build-box 1 Plan --board app
+nexus transit target retry build-box 1 --board app --dry-run
+```
+
+- **Who acted:** the board's history names you, as `<user> via nexus transit target mv`.
+- **Refusals:** what the board's command refuses is refused in the same words, with exit 1.
+- **Removing work:** a `mv` or `retry` that removes something needs `--yes`. `--dry-run` shows what
+  it would remove.
+- **`reverse` scripts:** a backward `mv` over a stage that sets `reverse_unattended: false` is
+  refused even with `--yes`. Run it at a terminal on the target.
+
+The document's `card` holds the result:
+
+| Key | Value |
+|---|---|
+| `id`, `number` | The card |
+| `stage`, `status` | Where the card is when the command ends |
+| `outcome` | `done`; `nothing` when there was nothing to do; `dry-run` with `--dry-run` |
+| `by` | Who the board's history names |
+| `lines` | What the board's command printed on stdout, one entry per line |
+| `warnings` | What it printed on stderr, one entry per line |
+
+`changes` holds `moved card <n> to <stage>` or `retried card <n> in <stage>` when `outcome` is
+`done`, else nothing.
+
 #### Running a failed install again
 
-A repeat `provision` runs the install again for each capsule whose install command failed the last
-time provision ran it, in preset order, such as one refused with `E-REG-006` for an anonymous
+A repeat `provision`, or a `set`, runs the install again for each capsule whose install command failed the last
+time it ran, in preset order, such as one refused with `E-REG-006` for an anonymous
 registry request. It never installs again a capsule whose install finished. Each install it runs
 again is listed under `retried`:
 
@@ -1783,17 +1872,18 @@ Each verb prints one JSON object, with these keys in this order:
 | `preset` | `{name, version}` |
 | `parameters` | `[{name, source}]`, where each value came from: `set`, `recorded`, `default-from` or `default`. When this board's first provision cloned the repository, a `recorded` entry also has `value`, the value committed there: `{"name":"transport","source":"recorded","value":"set2-http"}`. The user name and password of a URL in it are hidden. A `path`, a value from any other source and a value recorded in a folder that was already there have no `value` |
 | `changes` | What this run did, in order; `[]` when nothing |
-| `retried` | `provision`: each install a repeat run [ran again](#running-a-failed-install-again), in preset order, as `{step, subject, what, result, detail}`: `step` is `install`, `subject` the capsule, `what` the install command, `result` `done` or `failed`, and `detail` the [error line](#install-error-line) when it failed, else `null`. `[]` on a first provision and for every other verb |
+| `retried` | `provision` and `set`: each install a repeat run [ran again](#running-a-failed-install-again), in preset order, as `{step, subject, what, result, detail}`: `step` is `install`, `subject` the capsule, `what` the install command, `result` `done` or `failed`, and `detail` the [error line](#install-error-line) when it failed, else `null`. `[]` on a first provision and for every other verb |
+| `card` | `mv` and `retry`: [the card and what the board's command said](#moving-and-retrying-a-card-on-a-target), as `{id, number, stage, status, outcome, by, lines, warnings}`. Otherwise `null` |
 | `daemon` | `{running, pid, env, group}`. `env` lists the names of the variables the preset's `start_command` set for the running daemon (`[]` without one), or `null` when provision did not start the daemon that runs. `group` is the daemon's [control group](#whether-the-daemon-outlives-provision), or `null` |
 | `operator` | `{requested, state, running, name, door}`; `state` is `not-requested`, `waiting-for-person`, `running`, `failed` or `stopped` |
 | `cap` | `{maxCards, maxTokens, cardsStarted, tokensUsed, held}` |
-| `readiness` | `provision`: `{checked, verdict, failed, warnings, cgroup}`, each check `{capsule, code, block, subject, message, fix}` in mur's words. Otherwise `null` |
-| `hostCheck` | `provision`: the result of the preset's [`host_check`](#checking-the-host-host_check). `status`: the last one. `null` from `teardown`, and when the preset names none |
+| `readiness` | `provision` and `set`: `{checked, verdict, failed, warnings, cgroup}`, each check `{capsule, code, block, subject, message, fix}` in mur's words. Otherwise `null` |
+| `hostCheck` | `provision` and `set`: the result of the preset's [`host_check`](#checking-the-host-host_check). `status`, `mv` and `retry`: the last one. `null` from `teardown`, and when the preset names none |
 | `handOver` | What a person must do: `[{kind, code, subject, why, command, runOn}]` |
 | `stages` | `status`: `[{stage, cards, idle, running, awaiting, stalled}]` in preset order, archived cards left out. Otherwise `null` |
 | `needsYou` | `status`: the `needsYou` of [`status --json`](#status-json), [`unready`](#stages-that-cannot-start) stages included. Otherwise `null` |
 | `spend` | `status`: `{inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, runs, sessions, counted, notCounted}`, as [`cost`](#what-runs-cost) adds them up. Otherwise `null` |
-| `lastProvision` | `status`: `{at, readiness, handOver}` as the last `provision` found them. Otherwise `null` |
+| `lastProvision` | `status`: `{at, readiness, handOver}` as the last `provision` or `set` found them. Otherwise `null` |
 
 | `handOver` kind | What is missing | `command` |
 |---|---|---|
@@ -1802,10 +1892,13 @@ Each verb prints one JSON object, with these keys in this order:
 | `credential` | A credential the preset package declares | The `mur config set -g credentials.<VARIABLE> …` line [`preset install`](#installing-a-preset) prints for it, with any `--set` value shown as `<the --set value>` |
 | `readiness` | A check `mur doctor --json` failed | mur's fix, or `null` when mur gives none |
 | `install` | An artifact install that failed; its `why` holds the [error line](#install-error-line) | The install command, in the capsule's folder |
+| `install` (code `file-kept`) | A changed setting is written in a file a person edited. The file was kept, and the new copy is beside it as `<file>.new`. Merge the two, remove the `.new` copy, then run `provision` again | `diff <file> <file>.new` |
+| `install` (code `file-blocked`) | A changed setting is written in a file that could not be placed; its `why` names what is in the way | `null` |
 | `daemon` | The daemon did not take the board within 10 s, or did not stop within 60 s | `nexus transit daemon --project <dir>`, or `kill <pid>` |
 | `daemon` (code `daemon-exited`) | The daemon provision started [exited](#whether-the-daemon-outlives-provision) before it took the board, or 2 s after | `nexus transit daemon --project <dir>` |
 | `daemon` (code `shared-group`) | The daemon is in the control group of the [systemd service that ran provision](#whether-the-daemon-outlives-provision), and stops when it ends | The `systemd-run --user` line of `daemon.group.command` |
 | `daemon` (code `start-command`) | The preset's `start_command` did not reach `nexus transit daemon` for this board | `cd <folder> && <start_command>` |
+| `daemon` (code `restart`) | The running daemon still briefs capsules with a template's text from before a [changed setting](#changing-a-setting). Stop it when no card is running, then run `provision` or `set` again, which starts another | `kill <pid>` |
 | `clone` | `git clone` of `--repo` failed | `git clone -- <repo> <folder>` |
 | `host-check` (code `host-check`) | The preset's [`host_check`](#checking-the-host-host_check) exited non-zero or was killed | `cd <folder> && <command>` |
 | `host-check` (code `host-check-timeout`) | The preset's `host_check` ran past its `timeout_secs` | `cd <folder> && <command>` |
@@ -1818,18 +1911,20 @@ Each verb prints one JSON object, with these keys in this order:
 
 | `code` | When |
 |---|---|
-| `usage` | An unknown verb or flag, a missing target, `--board` or `--preset`, a bad board id, a path as `--preset`, a limit that is not a positive whole number or `none`, or a `--repo` that is [refused](#cloning-the-project-repo) |
+| `usage` | An unknown verb or flag, a missing target, `--board`, `--preset`, card or stage, `set` without `--set`, `--dry-run` with `--from-main`, a bad board id, a path as `--preset`, a limit that is not a positive whole number or `none`, or a `--repo` that is [refused](#cloning-the-project-repo) |
 | `unknown-target` | No target of that name; the message lists the targets |
 | `bad-target-config` | `targets.yaml` does not parse, or a key in it is unknown or of the wrong type |
 | `bad-request` | The request on stdin is not one the verb takes, or `--request` was given for a `command` target |
-| `board-exists` | The id exists with another preset, version or `--set` value |
-| `board-archived` | The id was torn down |
-| `scope-refused` | The preset needs a registry scope the target's `scopes` does not list |
-| `preset` | The preset package could not be installed, or needs a [later `mur` or nexus](preset.md#the-versions-a-package-needs) than the target has |
+| `board-exists` | `provision`: the id exists with another preset, version or `--set` value. [`target set`](#changing-a-setting) changes a value |
+| `board-archived` | `provision`, `set`, `mv` or `retry` of an id that was torn down |
+| `scope-refused` | The preset, or the preset with the values `set` was given, needs a registry scope the target's `scopes` does not list |
+| `preset` | The preset package could not be installed, refuses a `--set` value, or needs a [later `mur` or nexus](preset.md#the-versions-a-package-needs) than the target has |
 | `other-project` | With `--repo`: the board's folder holds another project, a clone with no `origin`, or no git clone |
-| `no-board` | `status` or `teardown` of an id that was never provisioned |
+| `no-board` | Any verb but `provision` on an id that was never provisioned |
+| `no-card` | `mv` or `retry` of a card the board does not have |
+| `moved-out` | `set`, `mv` or `retry` on a board that was moved out with [`board backup --move`](#backing-up-and-moving-a-board) |
 | `route-failed` | A `command` target printed no JSON document, could not start, or ran past `timeout_secs` |
-| `failed` | Anything else |
+| `failed` | Anything else, including what the board's `mv` or `retry` refuses with no code of its own |
 
 ##### An install's error line { #install-error-line }
 
@@ -3023,7 +3118,7 @@ the preset file the fields were checked against, or `null` when there is no pres
 
 | Command | What it does |
 |---|---|
-| `mv <card> <stage>[.<track>]` | Moves the card. A backward move reverses each stage it passes that produced output, and resets a git workspace to before those stages ran. See [below](#what-mv-rerun-and-delete-do-to-the-cards-workspace) |
+| `mv <card> <stage>[.<track>] [--dry-run]` | Moves the card. With `--dry-run` it prints the plan and changes nothing. A backward move reverses each stage it passes that produced output, and resets a git workspace to before those stages ran. See [below](#what-mv-rerun-and-delete-do-to-the-cards-workspace) |
 | `restart <card> <stage>[.<track>]` | Sends the card back to an earlier stage and starts it over there from the current tip of the workspace's `start_point`, discarding the commits that tip lacks, in one step. See [Sending a card back to start over from the current start point](#sending-a-card-back-to-start-over-from-the-current-start-point) |
 | `retry <card> [--from-main \| --dry-run]` | Continues the stopped run's session; reruns the stage when the session is gone. With `--from-main` it never continues: it reruns the stage as `rerun --from-main` does. With `--dry-run` it prints what it would drop and changes nothing. See [Previewing a retry](#previewing-a-retry) |
 | `rerun <card> [--from-main]` | Removes one visit of the stage's work, and only that stage's; the next pass runs it from the start. See [below](#what-mv-rerun-and-delete-do-to-the-cards-workspace). With `--from-main`, the stage starts over from the current tip of the workspace's `start_point`. See [Starting a stage over from the current start point](#starting-a-stage-over-from-the-current-start-point) |
@@ -3090,6 +3185,17 @@ conversation: not continued: mur no longer has conversation ctx_…, which sessi
 workspace; `retry <card> --from-main` prints its plan and asks before it acts. A card that `retry`
 refuses, such as one a run holds, is refused the same way under `--dry-run`. `--yes` and `--reason`
 are accepted and change nothing.
+
+`nexus transit mv <card> <stage> --dry-run` previews a move the same way: the plan, then
+`dry run: nothing was changed`, with no `drops:` or `conversation:` line.
+
+```text
+$ nexus transit mv 1 Build --dry-run
+card 1 "One" — nexus transit mv will:
+  move the card from Backlog to Build, idle
+It keeps: the title, the epic, 0 field(s), 0 dependencies, and the card's history.
+dry run: nothing was changed
+```
 
 #### What `mv`, `rerun` and `delete` do to the card's workspace
 

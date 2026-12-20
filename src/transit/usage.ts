@@ -36,7 +36,7 @@ export const TRANSIT_USAGE = `
     $ nexus transit archive      <card> [--yes] [--project <dir>] [--preset <file>] [--reason <text>]
     $ nexus transit park         <card> [--project <dir>] [--reason <text>]
     $ nexus transit resolve      <card> [--note <text>] [--project <dir>] [--reason <text>]
-    $ nexus transit mv           <card> <stage>[.<track>] [--yes] [--project <dir>] [--preset <file>] [--reason <text>]
+    $ nexus transit mv           <card> <stage>[.<track>] [--yes] [--dry-run] [--project <dir>] [--preset <file>] [--reason <text>]
     $ nexus transit restart      <card> <stage>[.<track>] [--yes] [--project <dir>] [--preset <file>] [--reason <text>]
     $ nexus transit event        <name> --card <card> [--note <text>] [--project <dir>] [--preset <file>] [--reason <text>]
     $ nexus transit subscribe    <door> --name <name> [--operator] [--events <kind>,...] [--project <dir>]
@@ -50,6 +50,9 @@ export const TRANSIT_USAGE = `
     $ nexus transit preset needs <source> (--project <dir> | --repo <git url | absolute path>) [--set <name>=<value>]... --json
     $ nexus transit prove        <preset> [--set <name>=<value>]... [--live] [--repeat <n>] [--deadline <secs>] [--out <dir>] [--keep] [--json]
     $ nexus transit target provision <target> --board <id> --preset <name>[@<version>] [--set <name>=<value>]... [--operator] [--max-cards <n>|none] [--max-tokens <n>|none] [--repo <git url | absolute path>]
+    $ nexus transit target set       <target> --board <id> --set <name>=<value>... [--reason <text>]
+    $ nexus transit target mv        <target> <card> <stage>[.<track>] --board <id> [--yes] [--dry-run] [--reason <text>]
+    $ nexus transit target retry     <target> <card> --board <id> [--yes] [--from-main | --dry-run] [--reason <text>]
     $ nexus transit target status    <target> --board <id>
     $ nexus transit target teardown  <target> --board <id>
     $ nexus transit board backup  <dir> [--move] [--project <dir>] [--reason <text>]
@@ -165,6 +168,7 @@ export const TRANSIT_USAGE = `
              A shelved workspace's work stays in its shelf.
     delete   Stop the card's runs, remove its workspaces, and delete it; its history stays.
     mv       Move the card to <stage>[.<track>]. A backward move reverses each stage it passes that produced output.
+             --dry-run prints what the move would do, and changes nothing.
     restart  Send the card back to an earlier <stage>[.<track>] and start it over there from the current tip of
              the workspace's start point: reverse each stage it passes, discard and record the commits and
              changes that tip lacks, and leave the card idle for the next tick, all under one lock, so no run
@@ -251,7 +255,7 @@ export const TRANSIT_USAGE = `
              limits the whole run (default 1800). --out <dir> (new or empty) keeps report.md, report.json and
              evidence/; --keep leaves the temporary folder; --json prints the document. Everything else the run
              created is removed. Exit 0 when every canary that ran met its expectation.
-    target   Make, read and remove a board on a named target: local (this host) or one targets.yaml (beside the
+    target   Make, steer, read and remove a board on a named target: local (this host) or one targets.yaml (beside the
              machine file) names, whose command reaches another host's nexus over SSH or the like. provision builds
              <boards_dir>/<id>/ from a preset package in the target's library, starts its daemon, and hands over
              each scope, credential or readiness fix a person must give; status reads it; teardown stops it and
@@ -263,6 +267,10 @@ export const TRANSIT_USAGE = `
              and starts the daemon with the environment it built; the document names its variables (daemon.env).
              When the preset names a host_check, provision runs it in the board folder with the board's environment,
              starts no daemon until it exits 0, and the document carries its result and last lines (hostCheck).
+             set installs the board's own preset again with only the named values changed, then does what a repeat
+             provision does; a live daemon is never stopped, and takes the change up on its next pass. mv and retry
+             run the board's own mv and retry there, as you, with their refusals; --dry-run prints the plan and
+             changes nothing.
     board backup   Write the board to <dir>, a new or empty folder: its content with its whole history, its
                    log, every card's reports, transitions and deliverable records, script logs and deliverables
                    files, the process files under .nexus/transit, and the work in each card's git-clone clone

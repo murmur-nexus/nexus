@@ -8,7 +8,7 @@ import type { StatusJson } from "../statusView.js";
 
 export const TARGET_DOCUMENT_SCHEMA = 1 as const;
 
-export const TARGET_VERBS = ["provision", "status", "teardown"] as const;
+export const TARGET_VERBS = ["provision", "set", "mv", "retry", "status", "teardown"] as const;
 export type TargetVerb = (typeof TARGET_VERBS)[number];
 
 type HandOverKind = "scope" | "credential" | "readiness" | "install" | "daemon" | "clone" | "host-check";
@@ -108,7 +108,7 @@ export interface TargetDaemonGroup {
 }
 
 /**
- * The last run of the preset's `host_check`, as `target provision` ran it. `output`: the
+ * The last run of the preset's `host_check`, as `target provision` or `target set` ran it. `output`: the
  * check's last non-blank stdout and stderr lines (at most 40, each at most 500 characters),
  * `--set` values, credential values and URL passwords replaced; `truncated` when lines were
  * dropped. `log`: the whole raw output, on the target host only. `verdict` `not-run` when
@@ -130,7 +130,7 @@ export interface TargetHostCheck {
 }
 
 /**
- * One install a repeat provision ran again, because it did not finish the last time:
+ * One install a repeat provision or a `set` ran again, because it did not finish the last time:
  * `subject` is the capsule's label, `what` the install command words, `detail` mur's last
  * line when it failed again (else null).
  */
@@ -140,6 +140,22 @@ export interface RetriedStep {
   what: string;
   result: "done" | "failed";
   detail: string | null;
+}
+
+/** The card `mv` and `retry` acted on, as the board holds it when the verb ends, and what the board's own command said. */
+export interface TargetCardJson {
+  /** `crd_…`. */
+  id: string;
+  number: number;
+  stage: string;
+  status: string;
+  outcome: "done" | "nothing" | "dry-run";
+  /** Who the board recorded. */
+  by: string;
+  /** What the board command printed on stdout, by line. */
+  lines: string[];
+  /** And on stderr. */
+  warnings: string[];
 }
 
 /**
@@ -175,8 +191,10 @@ export interface TargetDocument {
   preset: { name: string; version: string | null } | null;
   parameters: TargetParameter[];
   changes: string[];
-  /** What a repeat provision ran again because it did not finish the last time, in preset order; `[]` for every other verb. */
+  /** What a repeat provision, or a `set`, ran again because it did not finish the last time, in preset order; `[]` for every other verb. */
   retried: RetriedStep[];
+  /** The card `mv` or `retry` acted on; null for every other verb. */
+  card: TargetCardJson | null;
   /**
    * `env`: the names of the variables the preset's `start_command` set for the running
    * daemon (`[]` without one), when provision started it; null otherwise. Never a value.

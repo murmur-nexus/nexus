@@ -33,6 +33,11 @@ import type { TargetIo } from "./target/io.js";
 import { TRANSIT_USAGE_HINT } from "./usage.js";
 import { line } from "../util.js";
 
+/** Where `mv`, `retry` and the other interventions record how they ended when they exit 0; null until then. */
+export interface InterventionSlot {
+  outcome: "done" | "nothing" | "dry-run" | null;
+}
+
 export interface TransitCliIo {
   cwd: string;
   stdout: NodeJS.WritableStream;
@@ -68,6 +73,8 @@ export interface TransitCliIo {
   subscriptionDelivery?: Pick<DelivererOptions, "send" | "tokenFor" | "backoffBaseMs">;
   /** Set under `--json`: where a refusal records its code and message (`refuse`). */
   refusal?: RefusalSlot;
+  /** Where an intervention that succeeded records what it came to: `target mv` and `target retry` read it. */
+  intervention?: InterventionSlot;
   /**
    * Who a command that is not a driver acts as, in place of `<user> via nexus transit <command>`:
    * a named caller such as an operator capsule's tool. One line of non-blank text. Drivers ignore it.
@@ -95,7 +102,7 @@ export interface TransitCliIo {
   proveReports?: RunReportReader;
   /** What `prove --live` on a preset package runs each artifact install with, for tests; default `spawnInstallCommand`. Never used without --live or on a plain preset. */
   proveInstall?: PresetInstallIo;
-  /** The seams of `target provision|status|teardown`, for tests: the daemon, readiness, scopes, the operator, a command target's child. */
+  /** The seams of `nexus transit target`, for tests: the daemon, readiness, scopes, the operator, a command target's child. */
   target?: TargetIo;
 }
 

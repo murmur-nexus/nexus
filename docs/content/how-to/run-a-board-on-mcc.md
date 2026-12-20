@@ -194,11 +194,16 @@ The card carries three [fields](../reference/card-files.md):
 | `kind` | `feature` or `fix` for a new request |
 | `commit_type` | The commit type of the change, such as `feat` or `fix` |
 
-A new card waits in Intake for you. Approve it by moving it to Plan:
+A new card waits in Intake for you. Approve it from your own machine by moving it to Plan.
+`mcc board send` named the box `mcc-<box id>` in `~/.nexus/transit/targets.yaml`:
 
 ```bash
-nexus transit mv 1 Plan --project .
+nexus transit target mv mcc-<box id> 1 Plan --board demo
 ```
+
+The nexus on the box must have [`target mv`](../reference/cli.md#moving-and-retrying-a-card-on-a-target)
+too. An older one answers with an error naming the verbs it has; in that case run
+`nexus transit mv 1 Plan --project .` in the board's folder on the box.
 
 From there the card runs on its own: Plan, Route, Build, Review, Guard, Verify, Ship and Observe.
 Ship opens the pull request and merges it unless you set `allow_merge=false`. A small change takes
@@ -222,6 +227,15 @@ that moves each card on:
 ssh board-demo
 nexus transit needs --project ~/.nexus/transit/boards/demo
 ```
+
+Run a `mv` or a `retry` it names from your own machine:
+
+| On the box | From your machine |
+|---|---|
+| `nexus transit mv 1 Plan` | `nexus transit target mv mcc-<box id> 1 Plan --board demo` |
+| `nexus transit retry 1` | `nexus transit target retry mcc-<box id> 1 --board demo` |
+
+A `retry` or `mv` that removes work needs `--yes`. `--dry-run` shows first what it would remove.
 
 ## Step 7 — bring the board home
 
@@ -271,6 +285,7 @@ without its results, run `mcc box release board-demo`; that leaves the target `m
 | Box | Sized by the preset's capsules. small, medium or large. `runtime-rust-sdlc` takes a large box |
 | Lifetime | At most 24 hours, then the box stops itself. It also stops 30 minutes after it loses contact with MCC |
 | Idle box | Released with its disk at the end of a paid hour, unless you ran `mcc box hold board-<id>` or `mcc box keep board-<id>` |
-| Cards | `ssh board-<id>`, then `nexus transit add` and `nexus transit mv <card> Plan --project .` in `~/.nexus/transit/boards/<id>` |
+| Add a card | `ssh board-<id>`, then `nexus transit add … --project .` in `~/.nexus/transit/boards/<id>` |
+| Approve or retry a card | `nexus transit target mv mcc-<box id> <card> Plan --board <id>` and `nexus transit target retry mcc-<box id> <card> --board <id>`, from your machine |
 | Follow | `mcc board status <id> --cards`, and `nexus transit needs` on the box |
 | Bring home | `mcc board home <id>` copies the board into `./mcc-home/<id>/`, checks it and releases the box |

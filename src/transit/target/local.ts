@@ -1,8 +1,9 @@
-// provision, status and teardown on a `local` target: a board under
-// `<boards_dir>/<board>/`, built from a package in the target's preset library, driven by a
+// The verbs on a `local` target: a board under `<boards_dir>/<board>/`, built from a package in the target's preset library, driven by a
 // detached daemon, and described by the record `.nexus/transit/board/target.json`. Board
 // writes go through the board service (ADR 0010): the cap's event in the engine, and here
-// the existing `resolve`, `stop` and `archive` verbs and the board log entry. Nothing here
+// the existing `resolve`, `stop`, `archive`, `mv` and `retry` verbs and the board log entry.
+// `set` installs the board's own package again with the named values changed, then goes the
+// way of a repeat provision; `mv` and `retry` are the board's own commands. Nothing here
 // prints, stores or logs a `--set` value, nor a value of the environment the preset's
 // `start_command` builds (only its names). With `--repo`, the board folder is a `git clone`
 // of the project (./project.ts), and git never runs inside an existing folder except to
@@ -16,28 +17,34 @@ import { buildInfo } from "../../buildInfo.js";
 import { openBoard, type BoardService } from "../board/index.js";
 import { boardPaths } from "../board/paths.js";
 import { toolKeyPath } from "../boardTool/serve.js";
-import { commandHistory, type TransitCliIo } from "../command.js";
+import { commandHistory, openExistingBoard, parseCardRef, type InterventionSlot, type TransitCliIo } from "../command.js";
 import { shellQuote } from "../host/shell.js";
-import { errorDocument, type TransitErrorCode } from "../json.js";
+import { errorDocument, type RefusalSlot, type TransitErrorCode } from "../json.js";
 import { redactUrl } from "../workspace/git.js";
 const DAEMON_LOG_FILE = "daemon.log";
 import { defaultToolPort } from "../operator/render.js";
 import { loadPreset, PresetLoadError, type Preset } from "../preset/index.js";
+import { INSTALL_RECORD, readInstallRecord, readMatchingMachineRecord } from "../presetPackage/files.js";
 import { readPackageSource } from "../presetPackage/readSource.js";
 import { requirementProblems } from "../presetPackage/requires.js";
 import { defaultPresetLibrary } from "../presetPackage/source.js";
+import { valueText, type ParameterValue } from "../presetPackage/values.js";
+import { packageTitle } from "../presetPackage/version.js";
 import { DID_NOT_START, installedCredentials, installPresetPackage, spawnInstallCommand, type PresetInstallArtifact, type PresetInstallCredential, type PresetInstallOutcome } from "../presetPackage/command.js";
 import { boundCapsules } from "../readiness/index.js";
 import { CAPPED_EVENT, CapFileError, capAmount, readBoardCap, writeBoardCap, type BoardCap, type CapLimit } from "../run/cap.js";
 import { daemonArgv } from "../run/daemonStart.js";
+import { presetDigest } from "../run/presetReload.js";
 import { loadStatus, statusJson } from "../statusView.js";
 import { boardRunsCost } from "../trace/boardCost.js";
+import { TRANSIT_USAGE_HINT } from "../usage.js";
 import type { LocalTarget } from "./config.js";
 import { controlGroupOf, DAEMON_EXITED_CODE, daemonGroupOf, SHARED_GROUP_CODE, sharedGroupHandOver } from "./daemonGroup.js";
 import {
   TARGET_DOCUMENT_SCHEMA,
   type HandOverItem,
   type TargetCapJson,
+  type TargetCardJson,
   type TargetDaemonGroup,
   type TargetDocument,
   type TargetHostCheck,
@@ -60,9 +67,13 @@ import { retryInstalls, unfinishedInstallsOf, type InstallRetry, type Unfinished
 import type { TargetRequest } from "./request.js";
 import { missingScopes, neededScopes, scopeHandOver, SCOPES_UNREADABLE } from "./scopes.js";
 import { runStartCommand } from "./startCommand.js";
+import { carriedItems, isSettingItem, settingHandOver, stillOpen } from "./steer.js";
 
 /** The board log entry teardown writes. */
 export const TEARDOWN_LOG_ENTRY = "torn down by nexus transit target teardown";
+
+/** What the board log entry of a `set` ends with, after what it changed. */
+const SET_LOG_SUFFIX = "with nexus transit target set";
 
 function refused(code: TransitErrorCode, message: string): TargetResult {
   return { code: 1, document: errorDocument(code, message) };
@@ -98,6 +109,8 @@ interface DocumentParts {
   changes: string[];
   /** Defaults to `[]`. */
   retried?: RetriedStep[];
+  /** Defaults to null. */
+  card?: TargetCardJson | null;
   daemon: TargetDocument["daemon"];
   ops: Pick<TargetOperatorIo, "alive">;
   cap: TargetCapJson;
@@ -132,6 +145,7 @@ function documentOf(p: DocumentParts): TargetDocument {
     parameters: p.parameters ?? (p.record === null ? [] : p.record.parameters.map((x) => ({ ...x }))),
     changes: p.changes,
     retried: p.retried ?? [],
+    card: p.card ?? null,
     daemon: p.daemon,
     operator: operatorJson(p.record?.operator ?? null, p.ops),
     cap: p.cap,
@@ -679,7 +693,7 @@ function operatorInput(project: string, presetFile: string, host: string, t: Res
   };
 }
 
-/** What a provision installs: the library package, the library it is in, and the nexus installing it. */
+/** What a provision or a `set` installs: the library package, the library it is in, and the nexus installing it. */
 function installSourceOf(target: LocalTarget, preset: NonNullable<TargetRequest["preset"]>, io: TransitCliIo): { source: string; library: string | null; nexusVersion: string } {
   return {
     source: preset.version === null ? preset.name : `${preset.name}@${preset.version}`,
@@ -713,6 +727,66 @@ function targetParameter(p: PresetInstallOutcome["parameters"][number], cloned: 
   return { ...shown, value: typeof p.value === "string" ? redactUrl(p.value) : p.value };
 }
 
+/** A package installed on a board, or why it was not; a refusal wrote nothing. */
+type BoardInstall = { ok: true; outcome: PresetInstallOutcome; needed: string[] } | { ok: false; refusal: TargetResult };
+
+/**
+ * Installs the library package `from` into the board's folder, asking nothing: refused when
+ * its capsules need a scope the target does not allow (`scope-refused`) or the install refuses
+ * it (`preset`, worded without any value of `hidden`). `needed` is the scopes they need.
+ */
+async function installOnBoard(
+  target: LocalTarget,
+  name: string,
+  from: ReturnType<typeof installSourceOf>,
+  opts: { sets: Readonly<Record<string, string>>; hidden: Readonly<Record<string, string>>; project: string; host: string; noInstall: boolean },
+  io: TransitCliIo,
+): Promise<BoardInstall> {
+  const credentials = credentialLookup(io);
+  let needed: string[] = [];
+  let outcome: PresetInstallOutcome;
+  try {
+    outcome = await installPresetPackage(
+      {
+        ...from,
+        libraryOnly: true,
+        projectDir: opts.project,
+        cwd: opts.project,
+        sets: new Map(Object.entries(opts.sets)),
+        credentialEnv: credentials.env,
+        credentialHome: credentials.home,
+        noInstall: opts.noInstall,
+        ask: null,
+        answers: new TextSink(),
+        run: io.presetInstall?.run ?? spawnInstallCommand,
+        hostName: opts.host,
+        readiness: false,
+        inspect: (rendered, dir) => {
+          needed = neededScopes(rendered, dir);
+          if (target.scopes !== null) {
+            const outside = needed.filter((s) => !target.scopes!.includes(s));
+            if (outside.length > 0) throw new ScopeCeilingError(outside);
+          }
+        },
+      },
+      () => undefined,
+    );
+  } catch (err) {
+    if (err instanceof ScopeCeilingError) {
+      return {
+        ok: false,
+        refusal: refused(
+          "scope-refused",
+          `the preset ${name} needs artifacts from the registry scope${err.outside.length === 1 ? "" : "s"} ${err.outside.join(", ")}, which target ${target.name} does not allow (its scopes: ${target.scopes!.join(", ") || "none"})`,
+        ),
+      };
+    }
+    throw err;
+  }
+  if (outcome.refused !== null) return { ok: false, refusal: refused("preset", presetRefusal(outcome.refused, opts.hidden)) };
+  return { ok: true, outcome, needed };
+}
+
 /** `target provision` on a local target. */
 export async function provisionLocal(target: LocalTarget, request: TargetRequest, io: TransitCliIo): Promise<TargetResult> {
   const t = resolveTargetIo(io);
@@ -731,6 +805,7 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
   }
   if (record !== null) {
     if (record.state === "archived") return refused("board-archived", `board ${request.board} was torn down; choose another id`);
+    const steer = `nexus transit target set <target> --board ${request.board}`;
     const differs: string[] = [];
     if (record.preset.name !== preset.name) differs.push(`it holds the preset ${record.preset.name}, not ${preset.name}`);
     else if (preset.version !== null && preset.version !== record.preset.version) differs.push(`it holds ${record.preset.name} ${record.preset.version ?? "(no version)"}, not ${preset.version}`);
@@ -738,7 +813,10 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
     const names = [...new Set([...Object.keys(asked), ...Object.keys(record.valueDigests)])].sort().filter((n) => asked[n] !== record.valueDigests[n]);
     if (names.length > 0) differs.push(`the --set value${names.length === 1 ? "" : "s"} of ${names.join(", ")} differ${names.length === 1 ? "s" : ""} from the one${names.length === 1 ? "" : "s"} it was provisioned with`);
     if (differs.length > 0) {
-      return refused("board-exists", `board ${request.board} exists on target ${target.name}: ${differs.join("; ")}; tear it down first, or choose another id`);
+      // Only settings differ: `set` changes those. The target's name and the values stay the reader's to fill in:
+      // a command target's far side knows itself as `local`, and a value is never printed.
+      const way = names.length > 0 && differs.length === 1 ? `to change ${names.length === 1 ? "it" : "them"}, run ${steer} ${names.map((n) => `--set ${n}=<value>`).join(" ")}, or` : "tear it down first, or";
+      return refused("board-exists", `board ${request.board} exists on target ${target.name}: ${differs.join("; ")}; ${way} choose another id`);
     }
   }
 
@@ -764,7 +842,10 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
   const from = installSourceOf(target, preset, io);
   const unmet = await unmetRequirements(from, project, record);
   if (unmet.length > 0) return refused("preset", presetRefusal([unmet.join(" ")], sets));
-  if (record !== null) return reprovision(target, request, io, record, project, t, ops, host, now);
+  if (record !== null) {
+    const again: Reprovision = { verb: "provision", changes: [], settingItems: record.lastProvision.handOver.filter(isSettingItem), fresh: new Set(), hidden: sets };
+    return reprovision(target, request, io, record, project, t, ops, host, now, again);
+  }
 
   // 1–3. The folder (a clone with --repo), the scope ceiling, the install.
   let made: boolean;
@@ -785,48 +866,18 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
     fs.rmSync(project, { recursive: true, force: true });
     if (restoreEmpty) fs.mkdirSync(project, { recursive: true });
   };
-  let needed: string[] = [];
-  let outcome: PresetInstallOutcome;
+  let done: BoardInstall;
   try {
-    outcome = await installPresetPackage(
-      {
-        ...from,
-        libraryOnly: true,
-        projectDir: project,
-        cwd: project,
-        sets: new Map(Object.entries(sets)),
-        credentialEnv: credentialLookup(io).env,
-        credentialHome: credentialLookup(io).home,
-        noInstall: false,
-        ask: null,
-        answers: new TextSink(),
-        run: io.presetInstall?.run ?? spawnInstallCommand,
-        hostName: host,
-        readiness: false,
-        inspect: (rendered, dir) => {
-          needed = neededScopes(rendered, dir);
-          if (target.scopes !== null) {
-            const outside = needed.filter((s) => !target.scopes!.includes(s));
-            if (outside.length > 0) throw new ScopeCeilingError(outside);
-          }
-        },
-      },
-      () => undefined,
-    );
+    done = await installOnBoard(target, preset.name, from, { sets, hidden: sets, project, host, noInstall: false }, io);
   } catch (err) {
     removeIfMade();
-    if (err instanceof ScopeCeilingError) {
-      return refused(
-        "scope-refused",
-        `the preset ${preset.name} needs artifacts from the registry scope${err.outside.length === 1 ? "" : "s"} ${err.outside.join(", ")}, which target ${target.name} does not allow (its scopes: ${target.scopes!.join(", ") || "none"})`,
-      );
-    }
     throw err;
   }
-  if (outcome.refused !== null) {
+  if (!done.ok) {
     removeIfMade();
-    return refused("preset", presetRefusal(outcome.refused, sets));
+    return done.refusal;
   }
+  const { outcome, needed } = done;
   const presetFile = outcome.presetFile!;
   const changes: string[] = [];
   if (cloned) changes.push(`cloned ${request.repo} into ${project}`);
@@ -956,10 +1007,23 @@ function cloneFailed(target: LocalTarget, request: TargetRequest, repo: ParsedRe
   };
 }
 
+/** What `reprovision` carries on from: a repeat provision, or a `set` that has just installed the changed settings. */
+interface Reprovision {
+  verb: "provision" | "set";
+  /** What the verb did so far. */
+  changes: readonly string[];
+  /** The setting items (steer.ts) to hand over, as far as they still hold once the daemon was seen to. */
+  settingItems: readonly HandOverItem[];
+  /** The capsules, by key, whose artifacts are pinned for the first time, after a change of the preset. */
+  fresh: ReadonlySet<string>;
+  /** The `--set` values no output may hold, by any name. */
+  hidden: Readonly<Record<string, string>>;
+}
+
 /**
- * A provision of a board that exists with the same preset and values: only the cap, the
- * installs that did not finish last time (run again), an added operator, a dead daemon and
- * readiness.
+ * A provision of a board that exists with the same preset and values, and the rest of a `set`:
+ * only the cap, the installs that did not finish last time (run again), an added operator, a
+ * dead daemon and readiness.
  */
 async function reprovision(
   target: LocalTarget,
@@ -971,8 +1035,9 @@ async function reprovision(
   ops: TargetOperatorIo,
   host: string,
   now: () => number,
+  from: Reprovision,
 ): Promise<TargetResult> {
-  const changes: string[] = [];
+  const changes: string[] = [...from.changes];
   const handOver: HandOverItem[] = [];
   const next: TargetRecord = { ...record, operator: record.operator === null ? null : { ...record.operator } };
 
@@ -1008,24 +1073,24 @@ async function reprovision(
     recorded = unfinishedInstallsOf(record, capsules);
     next.unfinishedInstalls = recorded;
     if (recorded.length > 0) {
-      retry = await retryInstalls(capsules, recorded, io.presetInstall?.run ?? spawnInstallCommand);
+      retry = await retryInstalls(capsules, recorded, io.presetInstall?.run ?? spawnInstallCommand, from.fresh);
       next.unfinishedInstalls = retry.unfinished;
       changes.push(...retry.changes);
       handOver.push(...installHandOver(retry.artifacts, host, scopes.items, scopes.allowed));
     }
   }
   const credentials = installedCredentials(boardPaths(project).transitDir, credentialLookup(io));
-  handOver.push(...credentialHandOver(credentials, request.set ?? {}, host));
+  handOver.push(...credentialHandOver(credentials, from.hidden, host));
   const ready = await readinessOf(t, target, installed, record.presetFile, project, host, scopes.unreadable);
   handOver.push(...ready.handOver);
 
   const daemon = await ensureDaemon(t, target, request.board, project, record.presetFile, host, installed, record, {
-    sets: request.set ?? {},
+    sets: from.hidden,
     variables: credentials.map((c) => c.variable),
     clock: now,
   });
   changes.push(...daemon.changes);
-  handOver.push(...daemon.handOver);
+  handOver.push(...daemon.handOver, ...stillOpen(from.settingItems, { project, livePid: daemon.daemon.pid }));
   if (daemon.startedPid !== null) {
     next.daemonPid = daemon.startedPid;
     next.daemonEnv = daemon.daemonEnv;
@@ -1059,7 +1124,7 @@ async function reprovision(
   return {
     code: 0,
     document: documentOf({
-      verb: "provision",
+      verb: from.verb,
       target,
       board: request.board,
       project,
@@ -1090,6 +1155,200 @@ function readRecordOrRefuse(target: LocalTarget, board: string, project: string,
     if (err instanceof TargetRecordError) return refused("failed", `nexus transit target ${verb}: ${err.message}`);
     throw err;
   }
+}
+
+/** The record of a board `set`, `mv` or `retry` may act on, or the refusal of one that is not there or was torn down. */
+function readLiveRecordOrRefuse(target: LocalTarget, board: string, project: string, verb: TargetVerb): TargetRecord | TargetResult {
+  const read = readRecordOrRefuse(target, board, project, verb);
+  if ("document" in read || read.state !== "archived") return read;
+  return refused("board-archived", `board ${board} was torn down; nothing on it can be changed`);
+}
+
+/** What the last install left as the value of each parameter: the project's, with this machine's on top. Null without an install record. */
+function installedValues(transitDir: string): Record<string, ParameterValue> | null {
+  const tracked = readInstallRecord(transitDir);
+  return tracked === null ? null : { ...tracked.values, ...(readMatchingMachineRecord(transitDir, tracked)?.values ?? {}) };
+}
+
+/**
+ * `target set` on a local target: installs the board's own package again, at the board's
+ * version, with the named values changed, brings the record in line, then goes on as a repeat
+ * provision. It never stops or signals a daemon.
+ */
+export async function setLocal(target: LocalTarget, request: TargetRequest, io: TransitCliIo): Promise<TargetResult> {
+  const t = resolveTargetIo(io);
+  const host = hostOf(io);
+  const project = boardProject(target, request.board);
+  const { transitDir } = boardPaths(project);
+  const sets = request.set!;
+  const names = Object.keys(sets).sort();
+  const record = readLiveRecordOrRefuse(target, request.board, project, "set");
+  if ("document" in record) return record;
+
+  // 1. The board opens for a write, so a copy moved out to a backup is refused before anything is written.
+  const refusal: RefusalSlot = { code: null, message: null };
+  const openHere = () => openExistingBoard({ ...capturedIo(io, project).io, refusal }, project, "target set", { writes: true, actor: request.by, reason: request.reason });
+  const notOpened = () => refused(refusal.code ?? "failed", refusal.message ?? `the board in ${project} did not open`);
+  const opened = await openHere();
+  if (opened === null) return notOpened();
+  await opened.close();
+
+  // 2. What is installed now. Without its record the other values would fall back to their defaults.
+  const before = installedValues(transitDir);
+  if (before === null) {
+    return refused("preset", `the preset could not be installed: ${path.join(transitDir, INSTALL_RECORD)} does not read, so the board's other settings are not known`);
+  }
+  const digestBefore = presetDigest(record.presetFile);
+  // Every value someone gave with --set, now or before this run, under names that only keep them apart.
+  const hidden: Record<string, string> = { ...sets };
+  for (const name of Object.keys(record.valueDigests)) if (Object.hasOwn(before, name)) hidden[`${name} before`] = valueText(before[name]);
+
+  // 3. The install. A library package that has a version the board's has not would change the version too.
+  const from = installSourceOf(target, record.preset, io);
+  const source = record.preset.version === null ? readPackageSource(from.source, { cwd: project, library: from.library, libraryOnly: true }) : null;
+  if (source?.ok === true && source.pkg.version !== null) {
+    return refused("preset", `the preset could not be installed: the library holds ${packageTitle(source.pkg.name, source.pkg.version)}, not ${record.preset.name} with no version`);
+  }
+  const done = await installOnBoard(target, record.preset.name, from, { sets, hidden, project, host, noInstall: true }, io);
+  if (!done.ok) return done.refusal;
+  const { files, parameters } = done.outcome;
+
+  // 4. What it changed: values, digests the record lacked, files.
+  const after = installedValues(transitDir) ?? {};
+  const digests = valueDigests(sets);
+  const changed = Object.keys(after).sort().filter((n) => after[n] !== before[n]);
+  const stale = names.filter((n) => !changed.includes(n) && digests[n] !== record.valueDigests[n]);
+  const written = files.filter((f) => f.action === "wrote" || f.action === "refreshed" || (f.action === "removed" && f.fromDisk)).map((f) => f.rel);
+  const settingLines: string[] = [];
+  if (changed.length > 0) settingLines.push(`changed the setting${changed.length === 1 ? "" : "s"} ${changed.join(", ")}`);
+  if (stale.length > 0) settingLines.push(`updated the provision record for ${stale.join(", ")}`);
+  const fileLines = written.length === 0 ? [] : [`updated ${written.join(", ")} in ${transitDir}`];
+  const changes = [...settingLines, ...fileLines];
+
+  const presetReloads = presetDigest(record.presetFile) !== digestBefore;
+  const items = settingHandOver({ files, names, project, presetFile: record.presetFile, presetReloads, livePid: t.driverAlive(project)?.pid ?? null, host });
+  const settingItems = [...items, ...carriedItems(record.lastProvision.handOver, { files, fresh: items, presetReloads })];
+
+  // 5. The record at once, with every capsule still to pin: a run killed while pinning leaves one that matches the preset.
+  let next = record;
+  const fresh = new Set<string>();
+  if (changes.length > 0) {
+    const sourceOf = new Map(parameters.map((p) => [p.name, p.source]));
+    next = {
+      ...record,
+      valueDigests: { ...record.valueDigests, ...digests },
+      parameters: [
+        ...record.parameters.map((p) => (names.includes(p.name) ? { name: p.name, source: "set" } : p)),
+        ...names.filter((n) => !record.parameters.some((p) => p.name === n)).map((n) => ({ name: n, source: sourceOf.get(n) ?? "set" })),
+      ],
+      lastProvision: { ...record.lastProvision, handOver: [...record.lastProvision.handOver.filter((i) => !isSettingItem(i)), ...settingItems] },
+    };
+    const installed = changed.length > 0 || written.length > 0 ? await loadInstalled(record.presetFile) : null;
+    if (installed !== null) {
+      const capsules = boundCapsules(installed, project);
+      const failedBefore = new Set(unfinishedInstallsOf(record, capsules).filter((u) => u.status === "failed").map((u) => u.key));
+      for (const c of capsules) if (!failedBefore.has(c.key)) fresh.add(c.key);
+      next.unfinishedInstalls = capsules.map((c) => ({ key: c.key, label: c.label, status: "failed" }));
+    }
+    writeTargetRecord(project, next);
+    const board = await openHere();
+    if (board === null) return notOpened();
+    try {
+      await board.appendLogEntry({ what: `${(settingLines.length > 0 ? settingLines : fileLines).join("; ")} ${SET_LOG_SUFFIX}` });
+    } finally {
+      await board.close();
+    }
+  }
+
+  // 6. The rest is a repeat provision's.
+  return reprovision(target, request, io, next, project, t, resolveOperatorIo(io), host, clockOf(io), { verb: "set", changes, settingItems, fresh, hidden });
+}
+
+/**
+ * `target mv` and `target retry` on a local target: the board's own command, run here as the
+ * caller, and what it said. It refuses what that command refuses, in its words, and has no
+ * terminal, so it needs `--yes` where that does.
+ */
+export async function cardLocal(verb: "mv" | "retry", target: LocalTarget, request: TargetRequest, io: TransitCliIo): Promise<TargetResult> {
+  const t = resolveTargetIo(io);
+  const host = hostOf(io);
+  const project = boardProject(target, request.board);
+  const record = readLiveRecordOrRefuse(target, request.board, project, verb);
+  if ("document" in record) return record;
+
+  const refusal: RefusalSlot = { code: null, message: null };
+  const intervention: InterventionSlot = { outcome: null };
+  const captured = capturedIo(io, project);
+  const { runInterventionCommand } = await import("../intervene/commands.js");
+  const args = [
+    `--project=${project}`,
+    `--preset=${record.presetFile}`,
+    ...(request.yes === true ? ["--yes"] : []),
+    ...(request.dryRun === true ? ["--dry-run"] : []),
+    ...(request.fromMain === true ? ["--from-main"] : []),
+    ...(request.reason === undefined ? [] : [`--reason=${request.reason}`]),
+    "--",
+    request.card!,
+    ...(verb === "mv" ? [request.to!] : []),
+  ];
+  const code = await runInterventionCommand(verb, args, { ...captured.io, actor: request.by, refusal, intervention });
+  const linesOf = (text: string) => text.split("\n").filter((l, i, all) => l !== TRANSIT_USAGE_HINT && !(i === all.length - 1 && l === ""));
+  const lines = linesOf(captured.out.text);
+  const warnings = linesOf(captured.err.text);
+  if (code !== 0) {
+    if (refusal.code !== null) return refused(refusal.code, refusal.message ?? "");
+    const said = [...lines, ...warnings].join("\n");
+    return refused("failed", said === "" ? `nexus transit ${verb} exited ${code}` : said);
+  }
+
+  const board = await openBoard({ projectDir: project, mustExist: true, ...io.boardOptions, ...(io.clock === undefined ? {} : { clock: io.clock }), history: commandHistory(`target ${verb}`, { actor: request.by }) });
+  let cap: TargetCapJson;
+  let card: TargetCardJson;
+  try {
+    const now = await board.findCard(parseCardRef(`target ${verb}`, request.card!));
+    if (now === null) return refused("no-card", `nexus transit ${verb}: card ${request.card!} is no longer on the board`);
+    card = { id: now.cardId, number: now.number, stage: now.stage, status: now.status, outcome: intervention.outcome ?? "done", by: request.by!, lines, warnings };
+    cap = await capJsonOf(project, board);
+  } finally {
+    await board.close();
+  }
+  const startCommand = (await loadInstalled(record.presetFile))?.startCommand ?? null;
+  const daemon = daemonOf(t, { target, board: request.board, project, presetFile: record.presetFile, startCommand }, record);
+  const handOver = currentHandOver(record, daemon, project, host);
+  const did = verb === "mv" ? `moved card ${card.number} to ${request.to!}` : `retried card ${card.number} in ${card.stage}`;
+  return {
+    code: 0,
+    document: documentOf({
+      verb,
+      target,
+      board: request.board,
+      project,
+      host,
+      record,
+      state: stateOf(handOver),
+      changes: card.outcome === "done" ? [did] : [],
+      card,
+      daemon,
+      ops: resolveOperatorIo(io),
+      cap,
+      readiness: null,
+      handOver,
+    }),
+  };
+}
+
+/**
+ * What is still handed over of what the last provision or `set` found, with `daemon` as it is
+ * now. A live daemon's group is read now: a persisted shared-group item gives way to the live
+ * one. A dead daemon's item stays; its command still works, the kill of a gone pid being
+ * harmless. Nothing once the board is torn down.
+ */
+function currentHandOver(record: TargetRecord, daemon: TargetDocument["daemon"], project: string, host: string): HandOverItem[] {
+  if (record.state === "archived") return [];
+  const open = stillOpen(record.lastProvision.handOver, { project, livePid: daemon.pid });
+  if (!daemon.running) return open;
+  const shared = sharedGroupHandOver(daemon.group, daemon.pid!, host);
+  return [...open.filter((i) => !(i.kind === "daemon" && i.code === SHARED_GROUP_CODE)), ...(shared === null ? [] : [shared])];
 }
 
 /** `target status` on a local target: reads the board and changes nothing. */
@@ -1135,13 +1394,7 @@ export async function statusLocal(target: LocalTarget, request: TargetRequest, i
     };
     const cap = await capJsonOf(project, board, cost.total.inputTokens + cost.total.outputTokens);
     const daemon = daemonOf(t, { target, board: request.board, project, presetFile: record.presetFile, startCommand: preset?.startCommand ?? null }, record);
-    // A live daemon's group is read now: a persisted shared-group item gives way to the live one.
-    // A dead daemon's item stays; its command still works, the kill of a gone pid being harmless.
-    let handOver = record.state === "archived" ? [] : record.lastProvision.handOver;
-    if (record.state !== "archived" && daemon.running) {
-      const shared = sharedGroupHandOver(daemon.group, daemon.pid!, host);
-      handOver = [...handOver.filter((i) => !(i.kind === "daemon" && i.code === SHARED_GROUP_CODE)), ...(shared === null ? [] : [shared])];
-    }
+    const handOver = currentHandOver(record, daemon, project, host);
     return {
       code: 0,
       document: documentOf({

@@ -38,7 +38,7 @@ const io = { cwd: TMP, machineFile: MACHINE_FILE, presetLibrary: LIBRARY, hostNa
 const PROJECT = path.join(MACHINE_DIR, "boards", "demo-1");
 const DOC_KEYS = [
   "schema", "verb", "target", "route", "board", "boardId", "project", "repo", "host", "state", "preset", "parameters", "changes",
-  "retried", "daemon", "operator", "cap", "readiness", "hostCheck", "handOver", "stages", "needsYou", "spend", "lastProvision",
+  "retried", "card", "daemon", "operator", "cap", "readiness", "hostCheck", "handOver", "stages", "needsYou", "spend", "lastProvision",
 ];
 
 test("provision on local builds the board and starts the daemon", async () => {
@@ -63,6 +63,7 @@ test("provision on local builds the board and starts the daemon", async () => {
   assert.deepEqual(doc.operator, { requested: false, state: "not-requested", running: false, name: null, door: null });
   assert.equal(doc.readiness.verdict, "ready");
   assert.equal(doc.hostCheck, null, "a preset with no host_check carries none");
+  assert.equal(doc.card, null, "only mv and retry act on a card");
   assert.equal(doc.stages, null);
   assert.equal(doc.needsYou, null);
   assert.equal(doc.spend, null);

@@ -105,7 +105,7 @@ test("S1: a failed install is retried by the second run, which makes the board r
   assert.deepEqual(second.doc.handOver, []);
   assert.equal(second.doc.state, "ready");
   assert.deepEqual(record("r-1").unfinishedInstalls, []);
-  assert.deepEqual(Object.keys(second.doc).slice(Object.keys(second.doc).indexOf("changes"), Object.keys(second.doc).indexOf("changes") + 3), ["changes", "retried", "daemon"]);
+  assert.deepEqual(Object.keys(second.doc).slice(Object.keys(second.doc).indexOf("changes"), Object.keys(second.doc).indexOf("changes") + 4), ["changes", "retried", "card", "daemon"]);
 
   const before = boardFingerprint(project("r-1"));
   const third = await runTarget(argv, io);
