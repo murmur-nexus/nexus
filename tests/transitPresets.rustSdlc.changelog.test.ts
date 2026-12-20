@@ -1,6 +1,7 @@
 // c4598692: two runtime-rust-sdlc cards that both add a changelog entry run Build at once and both merge. The real Route, Guard
 // and Ship scripts run on the boards of rustSdlcGithub.ts, against its stand-in GitHub, with a `cargo` that does nothing.
-// Nexus's own rebase before Build (S7) is in transitRun.rebaseOnStart.test.ts.
+// The rebase alone is in transitPresets.rustSdlc.changelogRebase.test.ts, and Nexus's own before Build (S7) in
+// transitRun.rebaseOnStart.test.ts.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -13,56 +14,16 @@ import { createTickEngine } from "../src/transit/run/index.js";
 import { parseTouchList } from "../src/transit/touches.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
 import { NO_REPORT_STORE } from "./support/reportStore.js";
-import { bash, commit, git, passed, world, write, type Ran, type World } from "./support/rustSdlcGithub.js";
+import { inClone, LOG, OLD, pushTrunk, startFrom } from "./support/rustSdlcChangelog.js";
+import { bash, commit, git, installOnly, passed, world, write, type Ran, type World } from "./support/rustSdlcGithub.js";
 import { dmn, loadTestPreset, makeRunProject, seedCards } from "./support/transitRun.js";
 
-const LOG = "CHANGELOG.md";
-const CONTRACT = "| C1 | new | --demo prints demo | scenario: run tally --demo | stdout is demo |\n";
-const MARKER = /^(<{7}|\|{7}|={7}|>{7})/m;
+installOnly("true");   // every world here merges on its own
 
-/** Pushes one commit that writes `files` to GitHub's main. */
-function pushTrunk(w: World, files: Record<string, string | Buffer>): void {
-  const other = fs.mkdtempSync(path.join(w.dir, "trunk-"));
-  git(w.dir, ["clone", "-q", `file://${w.github.remote}`, other]);
-  for (const [file, text] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(other, file)), { recursive: true });
-    fs.writeFileSync(path.join(other, file), text);
-  }
-  git(other, ["add", "-A"]);
-  git(other, ["commit", "-q", "-m", "trunk"]);
-  git(other, ["push", "-q", "origin", "main"]);
-}
+const CONTRACT = "| C1 | new | --demo prints demo | scenario: run tally --demo | stdout is demo |\n";
 
 const onTrunk = (w: World, file: string): string => git(w.github.remote, ["show", `main:${file}`]);
-const inClone = (w: World, file = LOG): string => fs.readFileSync(path.join(w.clone, file), "utf8");
 const times = (text: string, part: string): number => text.split(part).length - 1;
-
-/** Moves the clone onto GitHub's main before the card has touched the changelog. */
-function startFrom(w: World, files: Record<string, string | Buffer>): void {
-  pushTrunk(w, files);
-  git(w.clone, ["fetch", "-q", `file://${w.github.remote}`, "+main:refs/remotes/origin/main"]);
-  git(w.clone, ["rebase", "-q", "origin/main"]);
-}
-/** rs_rebase onto GitHub's main as it is now. The clone fetches it with plain git, which takes a fraction of the stand-in's time. */
-function rebase(w: World, options = ""): Promise<Ran> {
-  git(w.clone, ["remote", "set-url", "origin", w.github.remote]);
-  return w.lib(`rs_fetch_trunk && rs_rebase ${options}`);
-}
-
-let shared: { w: World; main: string; head: string } | undefined;
-/** The one world of the tests that only rebase, set back to its start. They run one after another. */
-function rebaseWorld(): World {
-  if (shared === undefined) {
-    const w = world("changelog-rebase");
-    shared = { w, main: git(w.github.remote, ["rev-parse", "main"]), head: w.head() };
-  }
-  const { w, main, head } = shared;
-  git(w.github.remote, ["update-ref", "refs/heads/main", main]);
-  if (fs.existsSync(path.join(w.clone, ".git", "rebase-merge"))) git(w.clone, ["rebase", "--abort"]);
-  git(w.clone, ["reset", "-q", "--hard", head]);
-  fs.rmSync(path.join(w.clone, ".git", "info", "attributes"), { force: true });
-  return w;
-}
 
 function setChangelogFiles(w: World, value: string): void {
   for (const conf of [path.join(w.board, "scripts", "board.conf"), path.join(w.clone, ".transit", "board.conf")]) {
@@ -144,87 +105,6 @@ async function tickFromRoute(w: World, declared: string[][]) {
     for (const dir of [project.dir, project.workspaceRoot]) fs.rmSync(dir, { recursive: true, force: true });
   }
 }
-
-const OLD = "# Changelog\n\n## Unreleased\n\n- Old entry.\n";
-
-/** `base` is the file both start from, null for none; `card` is one commit per text. */
-const SHAPES: { name: string; base: string | null; trunk: string; card: string[]; want: string }[] = [
-  {
-    name: "an entry each at the same place",
-    base: OLD,
-    trunk: OLD.replace("- Old", "- Trunk.\n- Old"),
-    card: [OLD.replace("- Old", "- Card.\n- Old")],
-    want: OLD.replace("- Old", "- Trunk.\n- Card.\n- Old"),
-  },
-  {
-    name: "an entry the card reworded later",
-    base: OLD,
-    trunk: OLD.replace("- Old", "- Trunk.\n- Old"),
-    card: [OLD.replace("- Old", "- Card, first wording.\n- Old"), OLD.replace("- Old", "- Card, final wording.\n- Old")],
-    want: OLD.replace("- Old", "- Trunk.\n- Card, final wording.\n- Old"),
-  },
-  {
-    name: "two version sections that share lines",
-    base: "# Changelog\n\n## 0.1.0\n\n- Old.\n",
-    trunk: "# Changelog\n\n## 0.3.0\n\nWhat changed:\n\n### Added\n\n- Trunk adds.\n\n### Fixed\n\n- Trunk fixes.\n\n## 0.1.0\n\n- Old.\n",
-    card: ["# Changelog\n\n## 0.2.0\n\nWhat changed:\n\n### Added\n\n- Card adds.\n\n### Fixed\n\n- Card fixes.\n\n## 0.1.0\n\n- Old.\n"],
-    want:
-      "# Changelog\n\n## 0.3.0\n\nWhat changed:\n\n### Added\n\n- Trunk adds.\n\n### Fixed\n\n- Trunk fixes.\n\n" +
-      "## 0.2.0\n\nWhat changed:\n\n### Added\n\n- Card adds.\n\n### Fixed\n\n- Card fixes.\n\n## 0.1.0\n\n- Old.\n",
-  },
-  {
-    name: "the same new headings",
-    base: "# Changelog\n\n## 0.1.0\n\n- Old.\n",
-    trunk: "# Changelog\n\n## Unreleased\n\n### Fixed\n\n- Trunk.\n\n## 0.1.0\n\n- Old.\n",
-    card: ["# Changelog\n\n## Unreleased\n\n### Fixed\n\n- Card.\n\n## 0.1.0\n\n- Old.\n"],
-    want: "# Changelog\n\n## Unreleased\n\n### Fixed\n\n- Trunk.\n- Card.\n\n## 0.1.0\n\n- Old.\n",
-  },
-  {
-    name: "the same two new headings",
-    base: "# Changelog\n\n## 0.1.0\n\n- Old.\n",
-    trunk: "# Changelog\n\n## Unreleased\n\n### Added\n\n- Trunk adds.\n\n### Fixed\n\n- Trunk fixes.\n\n## 0.1.0\n\n- Old.\n",
-    card: ["# Changelog\n\n## Unreleased\n\n### Added\n\n- Card adds.\n\n### Fixed\n\n- Card fixes.\n\n## 0.1.0\n\n- Old.\n"],
-    want:
-      "# Changelog\n\n## Unreleased\n\n### Added\n\n- Trunk adds.\n- Card adds.\n\n### Fixed\n\n- Trunk fixes.\n\n### Fixed\n\n- Card fixes.\n\n## 0.1.0\n\n- Old.\n",
-  },
-  {
-    name: "an entry the card removed again",
-    base: OLD,
-    trunk: OLD.replace("- Old", "- Trunk.\n- Old"),
-    card: [OLD.replace("- Old", "- Card.\n- Old"), OLD],
-    want: OLD.replace("- Old", "- Trunk.\n- Old"),
-  },
-  {
-    name: "the first changelog of the project",
-    base: null,
-    trunk: "# Changelog\n\n- Trunk.\n",
-    card: ["# Changelog\n\n- Card.\n"],
-    want: "# Changelog\n\n- Trunk.\n- Card.\n",
-  },
-  {
-    name: "a release cut on the trunk, while both also open a section under the version in work",
-    base: "# Changelog\n\n## Unreleased\n\n## 0.1.0\n\n- Old.\n",
-    trunk: "# Changelog\n\n## Unreleased\n\n### Security\n\n- Trunk, in work.\n\n## 0.3.0\n\n- Trunk, released.\n\n## 0.1.0\n\n- Old.\n",
-    card: ["# Changelog\n\n## Unreleased\n\n### Fixed\n\n- Card, in work.\n\n## 0.2.0\n\n- Card, released.\n\n## 0.1.0\n\n- Old.\n"],
-    want:
-      "# Changelog\n\n## Unreleased\n\n### Security\n\n- Trunk, in work.\n\n### Fixed\n\n- Card, in work.\n\n" +
-      "## 0.3.0\n\n- Trunk, released.\n\n## 0.2.0\n\n- Card, released.\n\n## 0.1.0\n\n- Old.\n",
-  },
-  {
-    name: "paragraphs, and a # line in a code block",
-    base: "# Changelog\n\nOld paragraph.\n",
-    trunk: "# Changelog\n\nTrunk paragraph:\n\n```sh\n# a comment, not a heading\ntally --new\n```\n\nOld paragraph.\n",
-    card: ["# Changelog\n\nCard paragraph.\n\nOld paragraph.\n"],
-    want: "# Changelog\n\nTrunk paragraph:\n\n```sh\n# a comment, not a heading\ntally --new\n```\n\nCard paragraph.\n\nOld paragraph.\n",
-  },
-  {
-    name: "version lines that are equal as numbers",
-    base: "0.9\n- Old.\n",
-    trunk: "1.1\n- Trunk.\n0.9\n- Old.\n",
-    card: ["1.10\n- Card.\n0.9\n- Old.\n"],
-    want: "1.1\n- Trunk.\n1.10\n- Card.\n0.9\n- Old.\n",
-  },
-];
 
 describe("runtime-rust-sdlc changelogs", { concurrency: 8 }, () => {
 test("S1: two cards that both add a changelog entry run Build at once, and both merge with both entries on the trunk", async () => {
@@ -340,80 +220,5 @@ test("S6: Guard keeps both entries, the card's in its final wording, while a con
   assert.equal(times(log, "first wording"), 0);
   assert.equal(git(w.clone, ["status", "--porcelain"]), "");
   assert.equal(inClone(w, ".git/info/attributes"), "# changelogs: begin\nCHANGELOG.md merge=union\n# changelogs: end\n");
-});
-
-// One after another, beside the tests above: they share a world.
-describe("the rebase alone", { concurrency: 1 }, () => {
-for (const s of SHAPES) {
-  test(`S4: both sides' entries stand under their own headings: ${s.name}`, async () => {
-    const w = rebaseWorld();
-    if (s.base !== null) startFrom(w, { [LOG]: s.base });
-    s.card.forEach((text, n) => commit(w.clone, LOG, text, `card ${n}`));
-    pushTrunk(w, { [LOG]: s.trunk });
-    const r = await rebase(w);
-    assert.equal(r.code, 0, r.err);
-    assert.equal(inClone(w), s.want);
-    assert.equal(git(w.clone, ["show", `HEAD:${LOG}`]), s.want.trimEnd());
-    assert.equal(git(w.clone, ["status", "--porcelain"]), "");
-    assert.doesNotMatch(inClone(w), MARKER);
-    git(w.clone, ["merge-base", "--is-ancestor", "origin/main", "HEAD"]);
-    assert.equal(inClone(w, "src/mine.txt"), "mine\n");
-  });
-}
-
-test("S5: an entry added where the other side removed one, a renamed changelog and one that is not text are conflicts too", async () => {
-  const removed = rebaseWorld();
-  startFrom(removed, { [LOG]: OLD });
-  commit(removed.clone, LOG, OLD.replace("- Old", "- Card.\n- Old"));
-  pushTrunk(removed, { [LOG]: OLD.replace("- Old entry.\n", "") });
-  assert.equal((await rebase(removed)).code, 1);
-
-  const renamed = rebaseWorld();
-  startFrom(renamed, { [LOG]: OLD });
-  fs.mkdirSync(path.join(renamed.clone, "docs"));
-  git(renamed.clone, ["mv", LOG, "docs/CHANGELOG.md"]);
-  commit(renamed.clone, "docs/CHANGELOG.md", OLD.replace("Old entry", "Old entry, as the card has it"));
-  pushTrunk(renamed, { [LOG]: OLD.replace("Old entry", "Old entry, as trunk has it") });
-  assert.equal((await rebase(renamed)).code, 1);
-
-  const binary = rebaseWorld();
-  startFrom(binary, { [LOG]: Buffer.from("a\0\n") });
-  commit(binary.clone, LOG, "a\0\ncard\n");
-  pushTrunk(binary, { [LOG]: Buffer.from("a\0\ntrunk\n") });
-  assert.equal((await rebase(binary)).code, 1);
-});
-
-test("S3: the attributes step gives the same file each time and keeps the lines it did not write", async () => {
-  const w = rebaseWorld();
-  const file = path.join(w.clone, ".git", "info", "attributes");
-  write(file, "*.lock -diff");   // no newline at the end
-  const want = "*.lock -diff\n# changelogs: begin\nCHANGES.md merge=union\ndocs/NEWS.md merge=union\n# changelogs: end\n";
-  for (let i = 0; i < 2; i++) {
-    const r = await w.lib("rs_changelog_attributes CHANGES.md docs/NEWS.md");
-    assert.equal(r.code, 0, r.err);
-    assert.equal(fs.readFileSync(file, "utf8"), want);
-  }
-});
-
-test("S4: uncommitted work comes through Route's rebase uncommitted, and a card with no commits stays on trunk's own tip", async () => {
-  const w = rebaseWorld();
-  startFrom(w, { [LOG]: OLD });
-  commit(w.clone, LOG, OLD.replace("- Old", "- First.\n- Old"));
-  commit(w.clone, LOG, OLD.replace("- Old", "- Final.\n- Old"));
-  write(path.join(w.clone, "src/staged.txt"), "staged\n");
-  git(w.clone, ["add", "src/staged.txt"]);
-  write(path.join(w.clone, "src/mine.txt"), "edited\n");
-  pushTrunk(w, { [LOG]: OLD.replace("- Old", "- Trunk.\n- Old") });
-  const r = await rebase(w, "--autostash");
-  assert.equal(r.code, 0, r.err);
-  assert.equal(inClone(w), OLD.replace("- Old", "- Trunk.\n- Final.\n- Old"));
-  assert.deepEqual(git(w.clone, ["diff", "--name-only", "HEAD"]).split("\n").sort(), ["src/mine.txt", "src/staged.txt"]);
-  assert.equal(inClone(w, "src/mine.txt"), "edited\n");
-
-  git(w.clone, ["reset", "-q", "--hard", "origin/main"]);
-  const tip = w.head();
-  assert.equal((await w.lib("rs_changelog_keep")).code, 0);
-  assert.equal(w.head(), tip);
-});
 });
 });

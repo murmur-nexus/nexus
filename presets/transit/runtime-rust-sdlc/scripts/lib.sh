@@ -228,11 +228,13 @@ rs_changelog_join() {
       a[i] = s ""   # a string: 1.1 and 1.10 are two lines
       a[i, "depth"] = !fence && match(s, /^#+[ \t]/) ? RLENGTH - 1 : 99
     }
+    function empty(s) { return s == "" || s == "\r" }
+    function gap() { print(last ~ /\r$/ ? "\r" : "") }   # a blank line that ends as the line before it does
     # Prints a run without the blank lines at its end, and one blank line before it where it needs one to stand apart.
     function part(a, from, to,   i, end) {
-      for (end = to; end >= from && a[end] == "";) end--
+      for (end = to; end >= from && empty(a[end]);) end--
       if (end >= from) {
-        if (last != "" && a[from] != "" && (a[from, "depth"] < 99 ? cut || seam : cut && a[from] !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]/)) print ""
+        if (!empty(last) && !empty(a[from]) && (a[from, "depth"] < 99 ? cut || seam : cut && a[from] !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]/)) gap()
         for (i = from; i <= end; i++) print a[i]
         last = a[end]; seam = 1; cut = 0
       }
@@ -244,12 +246,12 @@ rs_changelog_join() {
     }
     function hunk(   p, i, j, blank) {
       for (p = 0; p < t && p < n && T[p + 1] == C[p + 1];) { last = T[++p]; print last }
-      blank = (t > p && T[t] == "") || (n > p && C[n] == "")
+      blank = (t > p && empty(T[t])) || (n > p && empty(C[n]))
       seam = cut = 0; i = j = p + 1
       while (i <= t || j <= n) {
         if (j > n || (i <= t && T[i, "depth"] >= C[j, "depth"])) i = run(T, i, t); else j = run(C, j, n)
       }
-      if (blank && last != "") { print ""; last = "" }
+      if (blank && !empty(last)) { gap(); last = "" }
     }
     function bar(c,   s) { s = c; while (length(s) < 40) s = s c; return s }
     BEGIN { o = bar("<"); b = bar("|"); e = bar("="); c = bar(">"); last = "" }
