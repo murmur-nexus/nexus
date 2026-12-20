@@ -12,7 +12,8 @@ to a Rust command line project to a merged pull request.
     Rust already installed. It lets only SSH in, holds only the credentials you send it, and stops
     itself at the end of its lifetime.
 
-    - **Lifetime:** 24 hours for a board. The box also stops 30 minutes after it loses contact with MCC.
+    - **Lifetime:** at most 24 hours for a board. The box also stops 30 minutes after it loses contact with MCC.
+    - **Idle:** a box with no running card at the end of a paid hour is released, and its disk is deleted, unless you choose `hold` or `keep`. Step 4 sets `hold`.
     - **Size:** small, medium or large, set by the number of capsules the preset runs. 1 capsule is small, 2 or 3 medium, 4 to 6 large. `runtime-rust-sdlc` runs 6 capsules, so its box is large.
 
 ---
@@ -147,6 +148,22 @@ The board now runs on the box, with its daemon started. mcc also set up two thin
   you already had this file, it must use the block form, `targets:` with each target indented under
   it. mcc refuses `targets: {}`.
 
+Tell MCC to hold the box when it is idle:
+
+```bash
+mcc box hold board-demo
+```
+
+Without this, MCC releases the box at the end of a paid hour in which no card is running, also when
+a card waits for you, and the board is deleted with it. With it, MCC stops the box and keeps its disk
+for up to 7 days. A held box is still billed, at a lower price per day.
+
+| Command | What happens to an idle box at the end of its paid hour |
+|---|---|
+| `mcc box hold <alias>` | It stops and keeps its disk, for 7 days or the `--days <n>` you give. `mcc box resume <alias>` starts it again and sets the choice back to release, so run `hold` again after it |
+| `mcc box keep <alias>` | It keeps running until its lifetime ends, and every hour is billed |
+| `mcc box release <alias>` | Ends the box at once and deletes its disk. This cannot be undone |
+
 ## Step 5 — add a card and approve it
 
 The board's folder on the box is `~/.nexus/transit/boards/<id>`. Open a shell on the box and add a
@@ -243,7 +260,8 @@ without its results, run `mcc box release board-demo`; that leaves the target `m
 | Another token name | `--credential GITHUB_TOKEN=<LOCAL>` sends `LOCAL` as `GITHUB_TOKEN` |
 | Send | `mcc board send <presets>/runtime-rust-sdlc --board <id> --repo <url> --set github_repo=<owner>/<repo>` prints a plan and asks one yes |
 | Box | Sized by the preset's capsules. small, medium or large. `runtime-rust-sdlc` takes a large box |
-| Lifetime | 24 hours, then the box stops itself. It also stops 30 minutes after it loses contact with MCC |
+| Lifetime | At most 24 hours, then the box stops itself. It also stops 30 minutes after it loses contact with MCC |
+| Idle box | Released with its disk at the end of a paid hour, unless you ran `mcc box hold board-<id>` or `mcc box keep board-<id>` |
 | Cards | `ssh board-<id>`, then `nexus transit add` and `nexus transit mv <card> Plan --project .` in `~/.nexus/transit/boards/<id>` |
 | Follow | `mcc board status <id> --cards`, and `nexus transit needs` on the box |
 | Bring home | `mcc board home <id>` copies the board into `./mcc-home/<id>/`, checks it and releases the box |
