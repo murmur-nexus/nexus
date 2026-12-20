@@ -71,8 +71,8 @@ mcc never takes a token from `gh`. When you keep the token for this board under 
 as `MY_BOARD_TOKEN`, leave `GITHUB_TOKEN` as it is and pass `--credential GITHUB_TOKEN=MY_BOARD_TOKEN`
 in step 4. mcc reads `MY_BOARD_TOKEN` on your machine, and the box gets it as `GITHUB_TOKEN`.
 
-mcc does not ask GitHub whether the token works. [Step 3](#check-the-github-token) checks it before
-you pay for a box.
+mcc checks only that the token is set and looks like one. [Step 3](#check-the-github-token) asks
+GitHub whether it works, before you pay for a box.
 
 ## Step 3 — get the preset and check the repository
 
@@ -120,7 +120,7 @@ MISSING  the GitHub token in mur's credentials is not valid: pr_list: GitHub ans
 |---|---|
 | `MISSING` about the token | Fix the token before you send the board. When it lacks a permission, the line names it |
 | `MISSING` about the project's tests | Fix the project before you send the board. The box compiles the same tests before its daemon starts |
-| `MISSING` about a program, the capsules or this host's git | It is about your machine, not the box |
+| `MISSING` about a program, the capsules or this host's git | Nothing, for the box. It reports on your own machine, and the box brings its own programs, capsules and git |
 | `note` | Something the check could not tell, such as Commit statuses on a repository with no pull request |
 
 The token comes first. After it, the check compiles the project's tests, which can take as long as a
@@ -334,9 +334,8 @@ A copy that fails keeps the box, and mcc prints the command to try again. A box 
 end of its lifetime still holds the board: `mcc board home` asks first, then starts it again for at
 least 2 hours to copy it.
 
-To end a board
-without its results, run `mcc box release board-demo`; that leaves the target `mcc-<box id>` in
-`~/.nexus/transit/targets.yaml`, so remove it there by hand.
+To end a board without its results, run `mcc box release board-demo`; that leaves the target
+`mcc-<box id>` in `~/.nexus/transit/targets.yaml`, so remove it there by hand.
 
 ---
 
