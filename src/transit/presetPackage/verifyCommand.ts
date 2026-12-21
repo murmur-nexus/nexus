@@ -11,7 +11,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { errorMessage } from "../../util.js";
-import { workspaceProjectRefusal, type TransitCliIo } from "../command.js";
+import { hostProbeFor, workspaceProjectRefusal, type TransitCliIo } from "../command.js";
 import { TRANSIT_USAGE, TRANSIT_USAGE_HINT } from "../usage.js";
 import { errorDocument, jsonRequested, writeJson, type TransitErrorCode } from "../json.js";
 import { INSTALL_RECORD, installSource, readInstallRecord, readMatchingMachineRecord, type InstallRecord } from "./files.js";
@@ -207,7 +207,7 @@ export async function runPresetVerifyCommand(args: readonly string[], io: Transi
     const read = readPackageSource(source, { cwd: io.cwd, library: io.presetLibrary ?? defaultPresetLibrary() });
     if (!read.ok) return refuse({ code: "bad-package", lines: read.problems, exit: VERIFY_EXIT.nothingToCompare });
     const pkg = read.pkg;
-    const rendered = await renderForBoard(pkg, record, { sets, projectDir, machine });
+    const rendered = await renderForBoard(pkg, record, { sets, projectDir, machine, host: hostProbeFor(io) });
     if (!rendered.ok) return refuse({ code: "bad-package", lines: rendered.problems, exit: VERIFY_EXIT.nothingToCompare });
     pkgCheck = checkAgainstPackage(transitDir, record, rendered.files, pkg, machine);
   }

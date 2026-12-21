@@ -332,6 +332,8 @@ export interface MachineRecordFields {
   home: string | null;
   /** The machine parameters' values. */
   values: Record<string, ParameterValue>;
+  /** Each `auto` value as worked out on this machine, by name; written only when there is one. */
+  auto?: Record<string, number>;
 }
 
 /**
@@ -393,6 +395,7 @@ export function placePackageFiles(
     source: machine.source,
     home: machine.home,
     values: machine.values,
+    ...(machine.auto !== undefined && Object.keys(machine.auto).length > 0 ? { auto: machine.auto } : {}),
     files: nextMachine,
   };
   writeAtomically(transitDir, MACHINE_INSTALL_RECORD, `${JSON.stringify(local)}\n`);

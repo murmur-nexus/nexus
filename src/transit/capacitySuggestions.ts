@@ -122,8 +122,14 @@ function largestByKey(limits: readonly Limit[]): Map<string, Limit> {
   return largest;
 }
 
+/** Whether the host sizes this limit: its parameter is `auto` on this board. */
+function isAutoLimit(limit: Limit): boolean {
+  return limit.parameter?.kind === "set" && limit.parameter.auto;
+}
+
 function nowText(limit: Limit, suggested: number): string {
   const reached = reachedLimit(limit.peak, limitNow(limit)) ? ", reached by a run" : "";
+  if (isAutoLimit(limit)) return `auto, from the host${reached}`;
   if (limit.present === null) return limit.field === "memory" ? `${formatSize(MUR_DEFAULT_CGROUP_MEMORY_BYTES)}, mur's default${reached}` : `no limit${reached}`;
   return `${limit.present === suggested ? "the same" : valueText(limit.field, limit.present)}${reached}`;
 }
@@ -136,6 +142,7 @@ function boundText(suggested: SuggestedLimit, parameter: LimitParameter | null):
 
 function howText(limit: Limit, value: number, projectDir: string): string {
   const { parameter, roster } = limit;
+  if (parameter?.kind === "set" && parameter.auto) return `for information only; ${parameter.parameter.name} is auto, so nothing needs setting`;
   if (parameter?.kind === "set") return `--set ${parameter.parameter.name}=${value}`;
   const set = `set capabilities.resources.${RESOURCE[limit.field]}: ${value} in`;
   if (roster.kind === "installed") return `${set} the manifest of ${roster.capsule} ${roster.version}`;
@@ -149,7 +156,7 @@ function limitLine(limit: Limit, from: Limit, projectDir: string): string {
   let text = `    ${limit.field}  ${valueText(limit.field, value)}, based on ${runsText(from.runs)}`;
   if (limit.roster.kind === "manifest") {
     text += ` (now ${nowText(limit, value)})`;
-    if (present !== null && value < present) text += ", lower than now";
+    if (present !== null && value < present && !isAutoLimit(limit)) text += ", lower than now";
   }
   text += boundText(from.suggested, from.parameter);
   if (from !== limit) text += `, set by ${from.address}`;
@@ -175,7 +182,7 @@ function applyLine(shown: readonly { limit: Limit; value: number }[], input: Sug
   const raised = new Map<string, number>();
   let any = false;
   for (const { limit, value } of shown) {
-    if (limit.parameter?.kind !== "set") continue;
+    if (limit.parameter?.kind !== "set" || limit.parameter.auto) continue;
     any = true;
     const present = limitNow(limit);
     if (present !== null && value > present) raised.set(limit.parameter.parameter.name, value);

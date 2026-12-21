@@ -230,7 +230,7 @@ test("the name rule, the value check and neededSystemPackages", () => {
   for (const bad of ["", "a", "-y", "Foo", "foo;rm", "http://x", "./x.deb", "/x", "libfoo=1.0", "foo<1", "foo>1", "libfoo:amd64", "a b", ".x", "+x"]) {
     assert.equal(systemPackageProblem("apt", bad), notAName(bad), bad);
   }
-  const apt: PackageParameter = { name: "apt_packages", type: "list", question: "Which?", default: "", defaultFrom: null, exists: null, contains: [], create: false, pattern: null, options: null, min: null, max: null, systemPackages: "apt" };
+  const apt: PackageParameter = { name: "apt_packages", type: "list", question: "Which?", default: "", defaultFrom: null, exists: null, contains: [], create: false, pattern: null, options: null, min: null, max: null, systemPackages: "apt", auto: null };
   assert.deepEqual(checkValue(apt, "", { home: "/home/x" }), { ok: true, value: "", create: null });
   assert.deepEqual(checkValue(apt, "g++, libssl1.1 g++", { home: "/home/x" }), { ok: true, value: "g++ libssl1.1", create: null });
   assert.deepEqual(checkValue(apt, "ok-one bad;one", { home: "/home/x" }), { ok: false, why: notAName("bad;one") });

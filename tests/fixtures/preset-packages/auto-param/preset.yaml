@@ -1,0 +1,26 @@
+version: 2
+name: "{{ param.label }}"
+mode: transit
+workspace_provider: { type: tmpdir }
+max_concurrent_capsules: 3
+capacity:
+  memory_reserve: 1GiB
+deliverable_kinds:
+  - name: doc
+card_fields:
+  - name: topic
+    type: text
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+  - name: Work
+    executor:
+      type: roster
+      roster: { manifest: capsules/probe/murmur.yaml }
+      template: templates/briefing.md
+      stage_intent: "Do the work."
+    advance_on: executor_success
+  - name: Done
+    executor: null
+    advance_on: manual

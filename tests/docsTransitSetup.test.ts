@@ -44,12 +44,11 @@ after(() => {
 });
 
 const CARD = "crd_0123456789abcdef0123456789abcdef";
-// runtime-rust-sdlc 0.22.0 places both manifest sets; each set's four granting manifests are machine files.
+// runtime-rust-sdlc 0.22.0 places both manifest sets; with the CPU and memory limits on auto, worked out on each
+// machine, every capsule manifest of each set is a machine file, the shippers' too.
 const MACHINE_MANIFESTS = ["set1-process", "set2-http"].flatMap((set) =>
-  ["builder", "planner", "reviewer", "verifier"].map((c) => `.nexus/transit/capsules/${set}/${c}/murmur.yaml`),
+  ["builder", "planner", "reviewer", "shipper", "verifier"].map((c) => `.nexus/transit/capsules/${set}/${c}/murmur.yaml`),
 );
-const SHIPPER = ".nexus/transit/capsules/set1-process/shipper/murmur.yaml";
-const SHIPPER_2 = ".nexus/transit/capsules/set2-http/shipper/murmur.yaml";
 const SCRIPT_CAPSULE = ".nexus/transit/capsules/github/murmur.yaml";
 
 function git(dir: string, ...args: string[]): string {
@@ -109,8 +108,6 @@ test("each starting point lists the same process files and no card file, board s
   const listed = status(neither);
   assert.ok(listed.includes("M .gitignore") || listed.includes(" M .gitignore"), listed.join("\n"));
   for (const line of listed.filter((l) => !l.endsWith(" .gitignore"))) assert.match(line, /^\?\? \.nexus\/transit\//, line);
-  assert.ok(listed.includes(`?? ${SHIPPER}`), "the shipper's manifest is committed");
-  assert.ok(listed.includes(`?? ${SHIPPER_2}`), "the other set's shipper manifest is committed too");
   assert.ok(listed.includes(`?? ${SCRIPT_CAPSULE}`), "and the scripts' GitHub capsule");
   assert.ok(listed.includes("?? .nexus/transit/.preset-install.json"));
   for (const line of listed) {
@@ -132,7 +129,7 @@ test("each starting point lists the same process files and no card file, board s
   const unanchored = await setUp("unanchored", "target/\nmurmur.yaml\n", "target/\nmurmur.yaml\n" + BLOCK_NEITHER);
   assert.deepEqual(
     status(unanchored),
-    listed.filter((l) => ![SHIPPER, SHIPPER_2, SCRIPT_CAPSULE].some((m) => l === `?? ${m}`)),
+    listed.filter((l) => l !== `?? ${SCRIPT_CAPSULE}`),
   );
 
   // The page's warning: a .gitignore negation beats .git/info/exclude and surfaces the machine files.

@@ -25,6 +25,8 @@ export {
   DEFAULT_PRESET_FILE,
   PACKAGE_FORMAT,
   PARAMETER_TYPES,
+  AUTO_RULES,
+  type AutoRule,
   PACKAGE_VERSION,
   REQUIRED_VERSION,
   PACKAGE_NAME,
@@ -158,6 +160,23 @@ export {
   type PackageLayout,
 } from "./render.js";
 export { compareVersions } from "./version.js";
+export {
+  AUTO,
+  AUTO_MEMORY_STEP_BYTES,
+  autoCpuSharePercent,
+  autoHostOf,
+  autoMemoryBytes,
+  autoParameters,
+  autoValuesFor,
+  boardShareOf,
+  isAuto,
+  isAutoValue,
+  presetShare,
+  workOutAutoValues,
+  type AutoHost,
+  type BoardShare,
+  type WorkedOut,
+} from "./auto.js";
 export { limitSource, type LimitParameter, type LimitSource } from "./limitParameters.js";
 export { checkAgainstPackage, checkInstalledFiles, renderForBoard, type BoardRender, type InstalledFilesCheck, type PackageCheck } from "./verify.js";
 export { formatVerifyText, machineInstallHint, runPresetVerifyCommand, VERIFY_EXIT, type PresetVerifyDocument } from "./verifyCommand.js";

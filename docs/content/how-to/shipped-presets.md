@@ -82,8 +82,21 @@ Both manifest sets are installed, so switching the set that runs changes only `p
 nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set transport=set2-http
 ```
 
+Each capsule's CPU and memory are [`auto`](../reference/preset.md#sizing-a-limit-from-the-host-auto)
+by default, sized from the host on each machine at install:
+
+| Setting | On `auto` |
+|---|---|
+| CPU (`<stage>_cpu_percent`) | No CPU limit: the kernel shares the cores among the capsules running |
+| Memory (`<stage>_memory_bytes`) | The host's total memory less 1 GiB, divided by the 3 capsules the board runs at once, rounded down to 512 MiB |
+
+Give a number with `--set` when the host is shared with other work, or a stage is known to need more,
+such as `--set build_memory_bytes=10737418240`. The board never changes a number you give, and
+`--set <name>=auto` gives the setting back to the host.
+
 After one card has run, [`nexus transit capacity`](../reference/cli.md#suggested-limits) suggests each
-capsule's CPU and memory from what it used, with the `--set` that applies them.
+capsule's CPU and memory from what it used. For a setting on `auto` the suggestion is for information
+only; for a number, it names the `--set` that applies it.
 
 The install makes the cargo, vendor and verify folders when they are absent. The rustup folder must
 exist and hold `toolchains/`.

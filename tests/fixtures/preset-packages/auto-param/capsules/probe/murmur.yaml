@@ -1,0 +1,7 @@
+# cpu {{ param.cpu_percent }} percent
+name: probe
+version: "0.1.0"
+capabilities:
+  resources:
+    cgroup_memory_bytes: "{{ param.memory_bytes }}"
+    cgroup_cpu_percent: "{{ param.cpu_percent }}"   # no cap on auto

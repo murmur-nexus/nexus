@@ -24,6 +24,9 @@ export const DEFAULT_PRESET_FILE = "preset.yaml";
 export const PACKAGE_FORMAT = 1 as const;
 export const PARAMETER_TYPES = ["text", "path", "boolean", "select", "integer", "list"] as const;
 export type ParameterType = (typeof PARAMETER_TYPES)[number];
+/** What an integer parameter's `auto` works out from the host: its CPU share or its memory share. */
+export const AUTO_RULES = ["cpu", "memory"] as const;
+export type AutoRule = (typeof AUTO_RULES)[number];
 
 /** MAJOR.MINOR.PATCH with no leading zeros, as `min_nexus_version` takes it. */
 export const PACKAGE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -62,6 +65,12 @@ export interface PackageParameter {
   max: number | null;
   /** list only: the system whose package names the items are (`system_packages:`); null for any other parameter. */
   systemPackages: PackageSystem | null;
+  /**
+   * integer only: the parameter takes the value `auto`, which is its value when nothing else
+   * gives one, and is worked out from the host by this rule (auto.ts). Its `default` is then
+   * the whole number `auto` gives where the host cannot be read. Null when it takes no `auto`.
+   */
+  auto: AutoRule | null;
 }
 
 /** A credential the package's files name as `{{ credential.<name> }}`; the install writes the variable that holds it, never its value. */
@@ -134,7 +143,7 @@ const TOP_KEYS = new Set(["format", "name", "version", "description", "preset", 
 const REQUIRES_KEYS = ["mur", "nexus"] as const;
 const CONDITIONAL_KEYS = new Set(["path", "when"]);
 const CREDENTIAL_KEYS = new Set(["name", "default", "description"]);
-const PARAMETER_KEYS = new Set(["name", "type", "question", "default", "default_from", "exists", "contains", "create", "pattern", "options", "min", "max", "system_packages"]);
+const PARAMETER_KEYS = new Set(["name", "type", "question", "default", "default_from", "exists", "contains", "create", "pattern", "options", "min", "max", "system_packages", "auto"]);
 const GIT_SOURCES = new Set(["origin-github-repo", "origin-head-branch", "user-email"]);
 
 type Path = (string | number)[];
@@ -522,6 +531,7 @@ function readParameter(
   only("min", ["integer"]);
   only("max", ["integer"]);
   only("system_packages", ["list"]);
+  only("auto", ["integer"]);
 
   let systemPackages: PackageSystem | null = null;
   if (r.system_packages !== undefined && type === "list") {
@@ -581,11 +591,23 @@ function readParameter(
     if (min !== null && max !== null && min > max) fail([...at, "min"], `min ${min} is above max ${max}`);
   }
 
+  let auto: AutoRule | null = null;
+  if (r.auto !== undefined && type === "integer" && typeKnown) {
+    if (typeof r.auto !== "string" || !(AUTO_RULES as readonly string[]).includes(r.auto)) fail([...at, "auto"], `must be cpu or memory, got ${JSON.stringify(r.auto)}`);
+    else auto = r.auto as AutoRule;
+    if (r.default === undefined || r.default === null) {
+      fail([...at, "auto"], `${name === "" ? "the parameter" : name} takes auto, so it needs a default: the whole number auto gives where the host cannot be read`);
+    }
+    if (r.default_from !== undefined && r.default_from !== null) {
+      fail([...at, "default_from"], `cannot go with auto: when nothing gives ${name === "" ? "the parameter" : name} a value, it is auto`);
+    }
+  }
+
   let def: string | boolean | number | null = null;
   if (r.default !== undefined && r.default !== null && typeKnown) {
     if (type === "integer") {
       const why = wholeNumberProblem(r.default, scalarSource([...at, "default"]), "must be a whole number (unquoted)");
-      if (why !== null) fail([...at, "default"], why);
+      if (why !== null) fail([...at, "default"], r.default === "auto" ? `${why}; to make auto the default, write auto: cpu or auto: memory` : why);
       else {
         const d = r.default as number;
         const label = name === "" ? "the" : `${name}'s`;
@@ -630,7 +652,7 @@ function readParameter(
   }
 
   if (before.count > 0) return null;
-  return { name, type, question, default: def, defaultFrom, exists, contains, create, pattern, options, min, max, systemPackages };
+  return { name, type, question, default: def, defaultFrom, exists, contains, create, pattern, options, min, max, systemPackages, auto };
 }
 
 /** "an" before a word starting with a vowel, else "a". */

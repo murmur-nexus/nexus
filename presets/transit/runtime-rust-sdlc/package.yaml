@@ -28,56 +28,64 @@ parameters:
     type: integer
     min: 50
     max: 6400
-    question: "CPU for the Plan capsule (100 = one core)?"
+    auto: cpu
+    question: "CPU for the Plan capsule (100 = one core)? auto, the default, sets no CPU limit: the running capsules share the host's cores."
     default: 200
   - name: build_cpu_percent
     type: integer
     min: 50
     max: 6400
-    question: "CPU for the Build capsule (100 = one core; Murmur needs 600)?"
+    auto: cpu
+    question: "CPU for the Build capsule (100 = one core; Murmur needs 600)? auto, the default, sets no CPU limit: the running capsules share the host's cores."
     default: 400
   - name: review_cpu_percent
     type: integer
     min: 50
     max: 6400
-    question: "CPU for the Review capsule (100 = one core; Murmur needs 600)?"
+    auto: cpu
+    question: "CPU for the Review capsule (100 = one core; Murmur needs 600)? auto, the default, sets no CPU limit: the running capsules share the host's cores."
     default: 400
   - name: ship_cpu_percent
     type: integer
     min: 50
     max: 6400
-    question: "CPU for the Ship rescue capsule (100 = one core)?"
+    auto: cpu
+    question: "CPU for the Ship rescue capsule (100 = one core)? auto, the default, sets no CPU limit: the running capsules share the host's cores."
     default: 100
   - name: plan_memory_bytes
     type: integer
     min: 536870912
     max: 68719476736
-    question: "Memory limit of the Plan capsule in bytes?"
+    auto: memory
+    question: "Memory limit of the Plan capsule in bytes? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
     default: 2147483648
   - name: build_memory_bytes
     type: integer
     min: 536870912
     max: 68719476736
-    question: "Memory limit of the Build capsule in bytes (Murmur needs 10737418240)?"
+    auto: memory
+    question: "Memory limit of the Build capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
     default: 2147483648
   - name: review_memory_bytes
     type: integer
     min: 536870912
     max: 68719476736
-    question: "Memory limit of the Review capsule in bytes (Murmur needs 10737418240)?"
+    auto: memory
+    question: "Memory limit of the Review capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
     default: 2147483648
   - name: ship_memory_bytes
     type: integer
     min: 536870912
     max: 68719476736
-    question: "Memory limit of the Ship rescue capsule in bytes?"
+    auto: memory
+    question: "Memory limit of the Ship rescue capsule in bytes? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
     default: 2147483648
   - name: route_timeout_secs
     type: integer
     min: 300
     max: 14400
     question: "How long may Route run, in seconds (a cold Murmur build needs 3600)?"
-    default: 900
+    default: 3600
   - name: rustup_home
     type: path
     question: "Where is rustup's folder (RUSTUP_HOME)? It must hold toolchains/."
@@ -106,13 +114,15 @@ parameters:
     type: integer
     min: 50
     max: 6400
-    question: "CPU for the Verify capsule (100 = one core; Murmur needs 600)?"
+    auto: cpu
+    question: "CPU for the Verify capsule (100 = one core; Murmur needs 600)? auto, the default, sets no CPU limit: the running capsules share the host's cores."
     default: 400
   - name: verify_memory_bytes
     type: integer
     min: 536870912
     max: 68719476736
-    question: "Memory limit of the Verify capsule in bytes (Murmur needs 10737418240)?"
+    auto: memory
+    question: "Memory limit of the Verify capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
     default: 2147483648
   - name: extra_programs
     type: list

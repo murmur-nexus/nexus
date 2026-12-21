@@ -100,7 +100,7 @@ test("min and max on another type, and another type's keys on an integer, are re
 test("the unknown-key and type messages list min, max and integer; every problem is reported together", () => {
   const got = problems(`${CPU}    least: 1\n  - name: x\n    type: number\n    question: "X?"\n`);
   assert.deepEqual(got, [
-    `${FILE} line 8: parameters[0].least: unknown key; a parameter takes name, type, question, default, default_from, exists, contains, create, pattern, options, min, max, system_packages`,
+    `${FILE} line 8: parameters[0].least: unknown key; a parameter takes name, type, question, default, default_from, exists, contains, create, pattern, options, min, max, system_packages, auto`,
     `${FILE} line 10: parameters[1].type: must be one of text, path, boolean, select, integer, list, got "number"`,
   ]);
 });
@@ -120,7 +120,7 @@ test("parseWholeNumber accepts -?(0|[1-9][0-9]*) inside the safe range, trimmed,
 });
 
 function integer(min: number | null, max: number | null): PackageParameter {
-  return { name: "cpu_percent", type: "integer", question: "How many percent?", default: null, defaultFrom: null, exists: null, contains: [], create: false, pattern: null, options: null, min, max, systemPackages: null };
+  return { name: "cpu_percent", type: "integer", question: "How many percent?", default: null, defaultFrom: null, exists: null, contains: [], create: false, pattern: null, options: null, min, max, systemPackages: null, auto: null };
 }
 
 test("checkValue for an integer: the text rule, a number raw, then the range; the value is a number", () => {

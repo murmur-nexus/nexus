@@ -1,0 +1,23 @@
+format: 1
+name: auto-param
+version: "0.1.0"
+description: "A package whose CPU and memory limits default to auto: worked out from the host at install."
+parameters:
+  - name: cpu_percent
+    type: integer
+    auto: cpu
+    question: "How many percent of one CPU may Work use?"
+    default: 400
+    min: 50
+    max: 6400
+  - name: memory_bytes
+    type: integer
+    auto: memory
+    question: "How much memory may Work use, in bytes?"
+    default: 2147483648
+    min: 536870912
+    max: 68719476736
+  - name: label
+    type: text
+    question: "What is the board called?"
+    default: "auto board"

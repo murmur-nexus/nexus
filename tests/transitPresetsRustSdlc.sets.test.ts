@@ -166,13 +166,13 @@ test("S1: a default install places both sets; a clone plus install matches and l
   assert.deepEqual(walk(transit(repo.dir, "capsules", "set2-http")).map((f) => `capsules/set2-http/${f}`), SET2);
   assert.doesNotMatch(r.out, /not placed capsules\//);
   assert.match(r.out, /^ {2}not placed proving\/ \(146 files\): placed only when proving is true$/m);
-  // The record holds both sets; each set's four granting manifests are machine files.
+  // The record holds both sets; each set's four granting manifests are machine files, and with the limits on auto the shipper's too.
   const rec = records(repo.dir);
   assert.equal(rec.tracked.values.install_set1_process, true);
   assert.equal(rec.tracked.values.install_set2_http, true);
   for (const set of ["set1-process", "set2-http"]) {
     for (const role of ["builder", "planner", "reviewer", "verifier"]) assert.ok(rec.tracked.machineFiles.includes(`capsules/${set}/${role}/murmur.yaml`), `${set}/${role}`);
-    assert.ok(Object.hasOwn(rec.tracked.files, `capsules/${set}/shipper/murmur.yaml`));
+    assert.ok(rec.tracked.machineFiles.includes(`capsules/${set}/shipper/murmur.yaml`), `${set}/shipper`);
   }
 
   repo.git(["add", "-A"]);
@@ -386,7 +386,7 @@ test("12604fd8: cargo-nextest is allowed wherever cargo is; extra_programs adds 
     assert.equal(allow.includes("python3"), at.endsWith("/verifier"), at);
   }
   const conf = () => fs.readFileSync(transit(repo.dir, "scripts", "board.conf"), "utf8");
-  for (const line of ['RSDLC_TRANSPORT="set1-process"', 'RSDLC_EXTRA_PROGRAMS=""', 'RSDLC_ROUTE_TIMEOUT_SECS="900"']) assert.ok(conf().includes(`\n${line}\n`), line);
+  for (const line of ['RSDLC_TRANSPORT="set1-process"', 'RSDLC_EXTRA_PROGRAMS=""', 'RSDLC_ROUTE_TIMEOUT_SECS="3600"']) assert.ok(conf().includes(`\n${line}\n`), line);
 
   const more = await install(repo.dir, { extra_programs: "python3,cmake" });
   assert.equal(more.code, 0, `${more.out}\n${more.err}`);
