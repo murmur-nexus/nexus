@@ -166,11 +166,13 @@ test("planner.md states the board's full_suite and the rule for ci", () => {
     const text = flat(limits(boards[value]));
     assert.ok(text.includes(`\`full_suite\` is \`${value}\``), `${value} is not stated`);
     assert.match(text, /With `ci`, write no criterion that runs the whole suite/);
+    // 492536ab: a `ci` criterion names one check and one test's line, which is not a whole-suite criterion.
+    assert.match(text, /A `ci` criterion is not one: it names one check and the line one test prints in it/);
     assert.doesNotMatch(instruction(boards[value], "planner.md"), /\{\{ param\./);
   }
 });
 
-test("verifier.md and Verify's stage_intent agree on NOTE, on new and on what nobody can observe", async () => {
+test("verifier.md and Verify's stage_intent agree on NOTE, on CI, on new and on what nobody can observe", async () => {
   const { preset } = await loadPreset(path.join(boards.local, "preset.yaml"));
   const work = preset.stages.find((s) => s.name === "Verify")!.work;
   assert.ok(work.kind === "single" && work.executor.type === "roster");
@@ -182,7 +184,9 @@ test("verifier.md and Verify's stage_intent agree on NOTE, on new and on what no
     ["verifier.md", verifier],
   ] as const) {
     assert.match(text, /fails the same way[^.]*\bNOTE\b[^.]*\.?[^.]*does not block/, `${name}: the NOTE rule`);
-    assert.match(text, /every criterion is PASS or NOTE,?( and)? at least one is PASS/, `${name}: when it is a success`);
+    // 492536ab: a `ci` criterion's outcome is CI, which counts beside PASS.
+    assert.match(text, /every criterion is PASS, NOTE or CI,( and)? at least one is PASS or CI/, `${name}: when it is a success`);
+    assert.match(text, /\bCI\b[^.]*\bTrack: Plan`?/, `${name}: a ci criterion Verify could run goes back to Plan`);
     assert.match(text, /Track: Plan`? when the criterion is wrong or (nobody can observe it|cannot be observed)/, `${name}: Track: Plan`);
     assert.doesNotMatch(text, /keep criterion must pass on both|passes only when main and result both meet it/, `${name}: the old rule`);
   }

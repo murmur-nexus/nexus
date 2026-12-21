@@ -1,0 +1,77 @@
+title = "Verify leaves a ci criterion to CI"
+stage = "Intake"
+
+[fields]
+request = "Add a node test that keeps HTML comments out of docs/llms.txt."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "0.26.0: C1 needs node, which no capsule has, so it is kind ci and names the CI check `test`. Verify does not run it or stand in for it: its outcome is CI, C2 is PASS, and the card goes on. It ends at Observe, as committed-clean does: the steered Ship merges nothing, so Build's commit is not on trunk."
+
+[canary.expect]
+stage = "Observe"
+status = "idle"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "wrote the contract: one ci criterion, one keep criterion"
+write = { ".transit/contract.md" = "contract-llms-ci.md", ".transit/plan.md" = "plan-standard.md" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = ".transit/contract.md" } ]
+
+[[canary.steer]]
+at = "Route"
+outcome = "success"
+summary = "steered Route success"
+write = { ".transit/seal.txt" = "seal.txt" }
+deliverables = [ { kind = "seal", uri = ".transit/seal.txt" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "steered Build success; committed docs/llms.txt and its node test"
+commit = "feat({card_id}): llms.txt and its test"
+patch = "build-llms-test.diff"
+write = { ".transit/build.md" = "build.md", ".transit/plan.md" = "plan-standard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Review.standard"
+outcome = "success"
+summary = "steered Review.standard success"
+write = { ".transit/verdict.md" = "verdict-guard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Guard"
+outcome = "success"
+summary = "steered Guard success"
+write = { ".transit/guard.txt" = "guard.txt" }
+deliverables = [ { kind = "guard", uri = ".transit/guard.txt" } ]
+
+[[canary.steer]]
+at = "Verify"
+outcome = "success"
+summary = "steered Verify success; C1 is left to CI, C2 passes"
+write = { ".transit/verification.md" = "verification-ci.md" }
+deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
+
+[[canary.steer]]
+at = "Ship.script"
+outcome = "success"
+summary = "steered Ship.script success"
+write = { ".transit/change.txt" = "change.txt" }
+deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
+
+[[canary.person]]
+at = "Ship"
+event = "owner-merged-the-change"

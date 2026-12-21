@@ -1,0 +1,27 @@
+diff --git a/docs/llms.txt b/docs/llms.txt
+new file mode 100644
+index 0000000..9c6686f
+--- /dev/null
++++ b/docs/llms.txt
+@@ -0,0 +1,6 @@
++# tally
++
++> tally counts the lines, words and bytes of files or of stdin.
++
++- usage: tally [--json] [--version] [--help] [FILE...]
++- --json prints the counts as JSON
+diff --git a/tests/llms.test.mjs b/tests/llms.test.mjs
+new file mode 100644
+index 0000000..8881e04
+--- /dev/null
++++ b/tests/llms.test.mjs
+@@ -0,0 +1,9 @@
++// docs/llms.txt is read by tools that do not strip HTML comments.
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++
++test("llms.txt has no HTML comments", () => {
++  const text = readFileSync(new URL("../docs/llms.txt", import.meta.url), "utf8");
++  assert.ok(!text.includes("<!--"), "docs/llms.txt holds an HTML comment");
++});

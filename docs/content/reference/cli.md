@@ -692,7 +692,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.25.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.26.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -703,7 +703,7 @@ files
   wrote     preset.yaml
   wrote     scripts/machine.conf
   kept      scripts/board.conf (changed since the last install); the fresh copy is scripts/board.conf.new — compare with diff
-  not placed proving/ (146 files): placed only when proving is true
+  not placed proving/ (156 files): placed only when proving is true
 git
   excluded  /.nexus/transit/.preset-install.local.json
   excluded  /.nexus/transit/scripts/machine.conf
@@ -1048,7 +1048,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
 
 ```json
 {"schema":2,
- "package":{"name":"runtime-rust-sdlc","version":"0.25.0"},
+ "package":{"name":"runtime-rust-sdlc","version":"0.26.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
