@@ -80,7 +80,7 @@ the setting back to the host.
 
 A new project needs nothing more. When the kernel kills a run at a memory limit on `auto`, the board
 raises that stage's limit, runs the card again, and keeps the new limit for the next run in
-`.nexus/transit/learned-limits.json`, a file of this machine. A limit you give with `--set` is never
+`.nexus/transit/learned-limits.json`, which install keeps out of git. A limit you give with `--set` is never
 raised: the card stalls with the `--set` that gives the stage more. `nexus transit capacity` lists
 what the board learned under `learned limits`; delete the file, or an entry, to undo it.
 

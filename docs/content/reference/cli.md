@@ -2334,15 +2334,16 @@ It keeps every raise in one file, `.nexus/transit/learned-limits.json`:
 The file holds no host, path or time, so it means the same on any machine. Each `preset install`
 adds `/.nexus/transit/learned-limits.json` to `.git/info/exclude`, so git leaves it out. `preset
 install` never reads, writes or deletes it, and `preset verify` does not list it. A package may not
-ship a file at that path. [`board backup`](#backing-up-and-moving-a-board) carries it, and so does
-copying it into a clone of the project: mcc carries it from one box to the next.
+ship a file at that path. [`board backup`](#backing-up-and-moving-a-board) carries it. To start
+another clone of the project at the same limits, copy the file into that clone's `.nexus/transit/`.
 
 A run of a stage with a learned limit starts at it, as long as the limit's parameter is `auto`.
 On a host whose total memory less `capacity.memory_reserve` is lower, the run starts at that
 ceiling, and the `learned limits` line adds `; this host gives at most <size>, so runs here start
 at <size>`. The run reaches `mur` through a copy of the manifest beside it,
 `<stem>.nexus-model-<hash>.yaml`; the installed manifest is never written, and the stage's profile
-is not started over. Until three runs are measured, admission expects the learned limit.
+is not started over. Until three of the stage's runs are measured, the board counts a run as
+needing the learned limit when it checks whether the run fits on the host.
 
 To undo a learned limit, do one of these:
 
