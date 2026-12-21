@@ -236,7 +236,8 @@ describe("S15: the add grammar with clock sources and --wake (c42b9327)", () => 
 });
 
 describe("2afa6e32 S10: the board forms and the transit-event action", () => {
-  const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
+  // Local time: the cron and --at forms below are read on the local clock, so a UTC instant passes in some zones only.
+  const NOW = new Date(2026, 10, 22, 7, 0, 0).getTime();
   const parse = (text: string) => parseTriggerCommand({ text }, { now: NOW });
 
   test("--card --reaches: defaults 30s and 8h, the label left for the add to make", () => {
