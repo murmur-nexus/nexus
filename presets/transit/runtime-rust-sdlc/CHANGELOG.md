@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.0
+
+- **The stages no longer warn `W-RUN-002` on Claude Code 2.1.347 and 2.1.353.** The `set1-process` manifests pin `murmur/driver-claude-code` 0.16.0 (was 0.15.0), which is tested against both. The locks follow.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` on every machine, because the manifests are files of each machine, and commit the changed files.
+
 ## 0.20.0
 
 - **Cards that add a changelog entry run Build at the same time.** Route takes changelog files out of a card's declared files, so they hold no card back. Before, Route added `CHANGELOG.md` to every card, and a project with a changelog had one card at a time from Build to the merge. Every other file two cards share still makes the second one wait.

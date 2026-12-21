@@ -27,7 +27,7 @@ The presets pin different drivers, and each driver needs its own `mur`:
 | Preset | Driver its capsules pin | `mur` it needs |
 |---|---|---|
 | `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.9.0 or later; an older `mur` refuses it with `E-WIT-LEVEL-001`. A `mur` whose `mur version --json` lists `murmur:driver` 0.7.0 refuses it too |
-| `runtime-rust-sdlc` | `murmur/driver-claude-code` 0.15.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.16.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing. It needs a nexus newer than 0.3.0 too |
+| `runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.16.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing. It needs a nexus newer than 0.3.0 too |
 
 Research's capsules run Claude Code on your login. Install, once per machine,
 the exact versions its capsule manifests pin:
