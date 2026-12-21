@@ -1,4 +1,4 @@
-# runtime-rust-sdlc 0.25.0
+# runtime-rust-sdlc 0.26.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -22,6 +22,22 @@ from the change, and looks for the difference the card asked for.
 What must be true is the card's contract. It stays on the board: in the card's clone, and after the
 merge in `.nexus/transit-run/contracts/`, where the next cards' Plan reads it. No commit the board
 pushes holds one, so a project may ignore `contracts/` or use a folder of that name for itself.
+
+## Criteria the capsules cannot run
+
+A criterion about what a program or test does passes only when something ran it. Verify runs most of
+them. When one needs a program no capsule has, such as `node` or `npm`, Plan gives it one of these
+kinds:
+
+| Kind | Who runs it | What the card waits for |
+|---|---|---|
+| `ci` | The pull request's CI. The criterion names the check and a line its log prints: ``ci: check `test` shows `llms.txt has no HTML comments` `` | Ship merges, and the card leaves Ship, only when that check succeeded on the pull request's head commit and its log shows the line. A check that failed sends the card back to Build with its log. A check that did not run, was skipped, or ran without the line stops the card for a person, also when a person merged the pull request first |
+| `host` | A person, at Host | Verify judges the output they recorded |
+
+Route sends a `ci` criterion back to Plan when its check is not written that way, or when no file
+under `.github/workflows/` names the check. Verify gives a `ci` criterion the outcome `CI` and does
+not stand in for it with a search of the source. The pull request lists both kinds under
+`### Not run by the capsules`, or says the capsules ran every criterion.
 
 ## What you need
 
@@ -116,7 +132,7 @@ do not get them.
 | Allow none | Install again with `--set extra_programs=` |
 | Run `cargo-nextest` | Nothing: Plan, Build, Review and Verify may run it already |
 | Allow a name such as `g++` or `python3.12` | Not possible: a name holds only letters, digits, `_` and `-` |
-| Allow `npm` | Not possible: run the tests that need it in the pull request's CI |
+| Allow `npm` | Not possible: run the tests that need it in the pull request's CI ("Criteria the capsules cannot run") |
 
 `extra_programs` allows a program by its name and nothing else. `npm` needs more: `node`, read access
 to Node's install folder, `/etc/ssl` and `/usr/bin` (`interpreter_runtime` in the manifests), and a

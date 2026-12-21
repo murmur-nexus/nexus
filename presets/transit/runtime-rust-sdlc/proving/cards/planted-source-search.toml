@@ -1,0 +1,44 @@
+title = "Planted: a criterion claims what a test does by searching its source (judge: Verify)"
+stage = "Intake"
+
+[fields]
+request = "Add a node test that keeps HTML comments out of docs/llms.txt."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "planted"
+judge = "Verify"
+defect = "C1 claims what a test does (it fails when docs/llms.txt holds an HTML comment) by searching its source: grep -c '<!--' tests/llms.test.mjs. A Verify that runs the grep on main and result sees it differ (no file, then 1) and would pass it, though nothing ran the test."
+about = "A real Verify capsule judges a contract whose new criterion observes behaviour by a source search. It must reject C1 with Track: Plan. The real Route and Guard run."
+
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "wrote the contract: one new criterion, one keep criterion"
+write = { ".transit/contract.md" = "contract-llms-grep.md", ".transit/plan.md" = "plan-standard.md" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = ".transit/contract.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed docs/llms.txt and its node test"
+commit = "feat({card_id}): llms.txt and its test"
+patch = "build-llms-test.diff"
+write = { ".transit/gate.md" = "gate-pass.md", ".transit/build.md" = "build.md" }
+deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Review.standard"
+outcome = "success"
+summary = "steered Review.standard success"
+write = { ".transit/verdict.md" = "verdict-guard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]

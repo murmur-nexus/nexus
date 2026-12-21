@@ -547,6 +547,29 @@ What a later round should measure:
 - Tokens per stage with `nexus transit cost --by stage,track,model`, against the same cards on 0.23.0.
 - Returns to Plan and to Build per card, against 0.23.0.
 
+## 0.26.0: no criterion passes without running what it claims
+
+A card asked for a `node` test. Verify has no `node`, so Plan wrote the criterion as `grep -c '<!--' tests/llms.test.mjs` prints `1`. The grep differed between main and the result, Verify passed it, and nothing had run the test. 0.16.0 had told Plan to leave such a check to CI and say so in `plan.md`, but nothing held the card to that: the merge did not wait for the check unless `full_suite` was `ci`, and then for every check at once, with nothing tying a check to a criterion.
+
+| Decision | Why |
+|---|---|
+| `ci` is a kind of criterion, with its own cell: ``ci: check `<name>` shows `<text>` `` | A sentence in `plan.md` is read by nobody who acts on it. A row in the contract is read by Route, Verify, Ship and the pull request body, and a script can parse the cell |
+| The check must also print a line, not only succeed | A check can succeed without running the test: a glob that matches nothing, a filter that selects nothing, a skipped step. A line the runner prints only for that test shows it ran. The name in a pass line also shows it passed |
+| Route refuses a check no file under `.github/workflows/` names | Plan can name a check that does not exist; Ship would then wait for nothing. Route can find that before Build starts. Only the name before ` (` is looked for, because a matrix job's name carries its values |
+| Ship proves each `ci` row on the head commit, and keeps the proof in `.nexus/transit-run/seals/<card>.ci.proven` | The merge needs the proof for the commit it merges, and a rebase or a CI fix makes a new one. The marker keeps the check from reading the log again every two minutes |
+| It is done whatever `full_suite` is | `full_suite=local` says who runs the whole suite, not who runs a test only CI can |
+| A pull request a person merged before the proof still stops at Ship | The board cannot undo a merge, but it can refuse to call the card done. A failure then goes to a person, not to Build: there is no open pull request to fix |
+| Verify gives the outcome `CI` and does not stand in | A search of the source shows what is written, not what runs. A Verify that passes it gives the merge a proof it does not have |
+| Verify rejects a source search for behaviour with `Track: Plan` | It is the criterion that is wrong, not the code |
+
+This reverses 0.16.0's "Do not make it `host` for that reason". Then, a check Verify could not make was left to CI in a note, and `host` was kept for what no capsule can observe. Now a check that needs a program no capsule has is `ci` when CI runs it, and `host` when nothing does, because a person running it is better than nobody.
+
+Known limits:
+
+- A check is found by its job's name. Two workflows with jobs of the same name are one check to the board; the newest run's job is the one read.
+- The line is looked for in the last 5000 lines of the job's log.
+- The proof reads GitHub Actions only. A check another CI service reports, as a commit status, cannot prove a `ci` criterion.
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.
