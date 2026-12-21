@@ -207,17 +207,16 @@ test("a --set for Build gives Build its numbers, the rest stay auto, and a reins
   assert.equal(jobs(project), "10");
 });
 
-/** A copy of the package as 0.21.0 declared it: no auto, Route's default 900, any nexus. */
+/** A copy of the package as 0.22.0 declared it: no auto and Route's default 900. */
 function oldPackage(): string {
-  const dir = path.join(TMP, "runtime-rust-sdlc-0.21.0");
+  const dir = path.join(TMP, "runtime-rust-sdlc-0.22.0");
   if (fs.existsSync(dir)) return dir;
   fs.cpSync(PACKAGE, dir, { recursive: true });
   const file = path.join(dir, "package.yaml");
   const text = fs
     .readFileSync(file, "utf8")
     .replace(/^ {4}auto: (cpu|memory)\n/gm, "")
-    .replace('version: "0.22.0"', 'version: "0.21.0"')
-    .replace('nexus: ">=0.5.0"', 'nexus: ">=0.2.0"')
+    .replace('version: "0.23.0"', 'version: "0.22.0"')
     .replace(/(name: route_timeout_secs\n(?: {4}.*\n)*? {4}default: )3600/, "$1900");
   fs.writeFileSync(file, text);
   return dir;
@@ -234,7 +233,7 @@ test("an older record's numbers are kept, with source recorded, and Route's 900 
 
   const r = await install(PACKAGE, project, BIG);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /runtime-rust-sdlc 0\.22\.0 into .* \(upgrade from 0\.21\.0\)/);
+  assert.match(r.out, /runtime-rust-sdlc 0\.23\.0 into .* \(upgrade from 0\.22\.0\)/);
   assert.match(r.out, /^ {2}route_timeout_secs +900 +recorded$/m);
   const want: Record<string, number> = { plan: 200, build: 400, review: 400, ship: 100, verify: 400 };
   for (const stage of STAGES) {

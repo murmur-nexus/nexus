@@ -96,7 +96,7 @@ the machine, and has to learn what each stage's runs take.
    declares no `cgroup_cpu_percent`, so its caps count 1 core, as for any manifest that declares
    none; on `auto: memory` its `cgroup_memory_bytes` is the host's total memory less
    `capacity.memory_reserve`, divided by `max_concurrent_capsules`. Admission reads these caps as it
-   reads any other: nothing here changes. `runtime-rust-sdlc` 0.22.0 puts every stage on `auto`.
+   reads any other: nothing here changes. `runtime-rust-sdlc` 0.23.0 puts every stage on `auto`.
 
 6. **The claim-time check is under the machine lock.** The expected demand is written on the lease
    (lease migration 5). The machine budget, under the machine file's write lock it already takes for
