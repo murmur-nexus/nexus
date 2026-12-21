@@ -1238,7 +1238,8 @@ A package's parameters take their values the way `preset install` resolves them,
 
 1. `--set <name>=<value>`
 2. the parameter's `default_from`, with git read in the current folder
-3. the parameter's `default`
+3. the parameter's `default`; for a parameter that [takes `auto`](preset.md#sizing-a-limit-from-the-host-auto),
+   `auto`, worked out on this host as an install here would
 
 Each credential is read from its `default` variable. Nothing is asked and no recorded install is
 read. Every problem is refused together, before anything is created, one line per parameter:

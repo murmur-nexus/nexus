@@ -2834,7 +2834,8 @@ commands, preflight probes, operators and subscribers never run: a card waits at
 `package.yaml` or its preset file. Any other file inside a package folder is refused ("name the
 package folder"); a `package.yaml` that does not read as a preset package is ignored. A package's
 parameters resolve as `--set <name>=<value>` (repeatable), then `default_from` (git read in the
-current folder), then `default`. Nothing is asked and no recorded install is read. Every missing,
+current folder), then `default` (for a parameter with `auto:`, `auto`, worked out on this host as
+an install here would). Nothing is asked and no recorded install is read. Every missing,
 wrong or undeclared value is refused in one refusal, one line per parameter, before anything is
 created. `--set` on a plain preset is refused.
 
