@@ -1022,8 +1022,7 @@ nexus transit preset needs <source> (--project <dir> | --repo <git url | absolut
 `preset needs` prints what a preset package needs as one JSON document, so another program can
 check or provide it before an install. It lists the capsules, the credentials they read, the
 harness logins they use, the system packages the project names and the parameters still to be
-given. It writes nothing and asks nothing,
-and starts no process unless `--repo` is given.
+given. It writes nothing and asks nothing, and starts no process unless `--repo` is given.
 
 | Argument or flag | Effect |
 |---|---|
