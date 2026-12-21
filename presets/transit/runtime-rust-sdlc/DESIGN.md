@@ -36,7 +36,7 @@ A stage exists only where work truly changes hands. The skill's boundary reasons
 | Review | capsule `reviewer` | independence (2) | One step that reads the change and runs the contract. Deterministic checks first, then the real program on inputs the proofs miss, then the diff |
 | Host | person | gate (3) | Resting place for a card with a handed-over proof. Holds the command |
 | Verify | script | authority (1): the owner's rights, and no GitHub token anywhere near it | Rebase on trunk, seal and lasting proofs intact, full host gate, remove-the-code check, evidence; then push the branch and open the PR from an exact body file it writes (Claims table from the contract and this run's results, Review's findings, a `transit/<card id>` footer). The trust root: a capsule's report is never the last word. 0 tokens |
-| Ship | branch stage: script track (default), capsule track `rescue`; script confirm_check (`ship.sh check`) | authority (1) and a gate (3): who merges is `RSDLC_MERGE` in board.conf | **Script track:** push the branch, open the PR from the exact body file Verify wrote, merge it (squash, with the `Co-authored-by` trailer) when `RSDLC_MERGE=auto`, only on top of the trunk the commit was verified against. 0 tokens. **Rescue track (capsule, `haiku` at low effort, `murmur/tool-github`):** publishes the branch and the PR when the script track failed twice; since 0.9.3 it cannot merge. The check keeps a waiting PR on trunk, retries a refused merge and raises a person when the refusal persists. Both tracks reach GitHub through `murmur/tool-github` (section 0.12.0). Reverse: closes the PR and deletes the branch |
+| Ship | branch stage: script track (default), capsule track `rescue`; script confirm_check (`ship.sh check`) | authority (1) and a gate (3): who merges is `RSDLC_MERGE` in board.conf | **Script track:** push the branch, open the PR from the exact body file Verify wrote, merge it (squash, with the `Co-authored-by` trailer) when `RSDLC_MERGE=auto`, only on top of the trunk the commit was verified against. 0 tokens. **Rescue track (capsule, `haiku` at medium effort, `murmur/tool-github`):** publishes the branch and the PR when the script track failed twice; since 0.9.3 it cannot merge. The check keeps a waiting PR on trunk, retries a refused merge and raises a person when the refusal persists. Both tracks reach GitHub through `murmur/tool-github` (section 0.12.0). Reverse: closes the PR and deletes the branch |
 | Observe | script | different workspace (6) | A fresh clone of trunk, every lasting proof (once more if the gate died without naming a failing step), the coverage floor raised, cards for what it finds, the merged card's clone freed. 0 tokens |
 | Done | none | resting | Releases the clone |
 
@@ -363,6 +363,8 @@ Cost of the fourth: the second of two cards that run side by side is rebased and
 
 ## 0.9.12: effort and thinking per stage
 
+Superseded by 0.22.0: medium effort, and a better model where a stage needs more. Kept as the record of the first values.
+
 The rule: a stage or track that names a `model` in `preset.yaml` also states `effort` and `thinking`. Such a stage takes neither from its manifest, and the manifests set neither, so the value a stage runs at is always the one written beside its model.
 
 | Stage or track | Model | Effort | Thinking | Why |
@@ -526,6 +528,24 @@ Known limits:
 - When trunk and the card each add several of the same new headings, the headings after the first stand twice, each with its own side's entries.
 - The rebase before Build keeps both sides of every changelog conflict: two version sections may be mixed, a removed line may come back, and a line both sides edited stands in both wordings. `builder.md` tells Build to check its own entry.
 - A clone Nexus makes again has no attributes until the next script stage, so a changelog conflict before Build stalls that card.
+
+## 0.22.0: medium effort, and a better model where a stage needs more
+
+| Stage or track | Model | Effort | Thinking | Was | Why |
+|---|---|---|---|---|---|
+| Plan | `claude-opus-5-5` | `medium` | `enabled` | `claude-sonnet-5-5`, `high` | It writes the contract and the proofs every later stage is judged by: it needs more, so it gets the better model |
+| Build | `claude-sonnet-5-5` | `high` | `enabled` | `claude-sonnet-5-5`, `medium` | It writes the code: the one stage a step above the normal effort, on the same model |
+| Review.standard | `claude-sonnet-5-5` | `medium` | `enabled` | `claude-sonnet-5-5`, `high` | A review stage, at the normal effort |
+| Review.careful | `claude-opus-5-5` | `medium` | `enabled` | `claude-opus-5-5`, `xhigh` | It catches what the standard review misses through its model, at the same effort |
+| Verify | `claude-sonnet-5-5` | `medium` | `enabled` | `claude-sonnet-5-5`, `high` | It judges the outcome without seeing the diff, at the normal effort |
+| Ship.rescue | `claude-haiku-5-5` | `medium` | `enabled` | `claude-haiku-5-5`, `low` | A mechanical step on the smallest model, at the normal effort |
+
+The reasoning: medium is the board's normal effort. Where a stage needs more, it gets a better model rather than `xhigh`. Plan and Review.careful run `claude-opus-5-5`. Build is the one stage above medium, at `high`, on the same model as before. Review.careful now differs from Review.standard by its model only. Thinking stays `enabled` on all six, for the reason section 0.9.12 gives: it is the only value both manifest sets' drivers take for these models. The manifests still set neither effort nor thinking, so the values a stage runs at are the ones in this table.
+
+What a later round should measure:
+
+- Tokens per stage with `nexus transit cost --by stage,track,model`, against the same cards on 0.21.0.
+- Returns to Plan and to Build per card, against 0.21.0.
 
 ## 11. Validation
 
