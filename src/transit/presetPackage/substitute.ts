@@ -3,7 +3,8 @@
 // any character is safe and the rest of the file stays byte for byte; a scalar that is
 // exactly one boolean placeholder becomes a YAML boolean, and one that is exactly one
 // integer placeholder a plain YAML integer (no tag, no quotes). A scalar that is exactly one
-// list placeholder and a direct item of a flow list becomes the list's items. Everywhere else (other text
+// list placeholder and a direct item of a flow list becomes the list's items; one that is exactly an
+// `omitWhole` placeholder (`auto: cpu`) takes its block-mapping key's whole line out. Everywhere else (other text
 // files, YAML comments and block scalars) the value is spliced as text, and a value that
 // holds a quote, backslash, dollar, backtick, NUL or line break is refused there, never
 // escaped. A credential placeholder becomes the bare name of the variable the board reads
@@ -13,7 +14,7 @@
 // install leaves each machine parameter's placeholder in the preset file, and reading the
 // preset fills it in (`fillNamedParameters`).
 
-import { isCollection, isScalar, isSeq, LineCounter, parseAllDocuments, stringify, visit, type Scalar, type YAMLSeq } from "yaml";
+import { isCollection, isMap, isPair, isScalar, isSeq, LineCounter, parseAllDocuments, stringify, visit, type Scalar, type YAMLSeq } from "yaml";
 
 import type { ParameterValue } from "./values.js";
 import { valueText } from "./values.js";
@@ -41,6 +42,13 @@ export interface PackageFileBytes {
 export interface SubstitutionValue {
   value: ParameterValue;
   type: "text" | "path" | "boolean" | "select" | "integer" | "list";
+  /**
+   * In a YAML file, a scalar that is exactly this placeholder leaves its key out: the
+   * key's whole line goes (an `auto: cpu` value, which declares no limit). It may stand so
+   * only as the whole value of a key in a block mapping, on that key's own line; anywhere
+   * else alone in a scalar it is a package error. Elsewhere the value is spliced as usual.
+   */
+  omitWhole?: boolean;
 }
 
 export interface RenderResult {
@@ -161,12 +169,36 @@ interface ScalarSpan {
   inFlow: boolean;
   /** The list it is a direct item of. */
   seq: YAMLSeq | null;
+  /** For the value of a key in a block mapping: the key's start offset; else null. */
+  blockKeyStart: number | null;
 }
 
 interface Edit {
   start: number;
   end: number;
   text: string;
+  /** The edit takes out a whole line. */
+  removesLine?: boolean;
+}
+
+/**
+ * The whole line of the block-mapping key whose value is `span`, from its start through its
+ * line break: when that line holds only indentation, the key, `:`, the value and an optional
+ * comment. Null for any other place.
+ */
+function wholeKeyLine(text: string, starts: number[], span: ScalarSpan): { start: number; end: number } | null {
+  if (span.blockKeyStart === null || span.node.anchor !== undefined || span.node.tag !== undefined) return null;
+  const lineNo = lineAt(starts, span.blockKeyStart);
+  if (lineAt(starts, span.start) !== lineNo || lineAt(starts, span.end) !== lineNo) return null;
+  const start = starts[lineNo - 1];
+  const next = lineNo < starts.length ? starts[lineNo] : text.length;
+  const lineText = text.slice(start, next).replace(/\r?\n$/, "");
+  if (!/^[ \t]*$/.test(text.slice(start, span.blockKeyStart))) return null;
+  const keyAndColon = text.slice(span.blockKeyStart, span.start);
+  if (!/^(?:[A-Za-z0-9_.-]+|"[^"\n]*"|'[^'\n]*')[ \t]*:[ \t]+$/.test(keyAndColon)) return null;
+  const after = lineText.slice(span.end - start);
+  if (!/^[ \t]*(?:#.*)?$/.test(after)) return null;
+  return { start, end: next };
 }
 
 /** The new source of a scalar whose value is `v`: the YAML library's own rendering, kept to one line. */
@@ -240,7 +272,10 @@ function renderYaml(text: string, rel: string, fill: Fill, occ: Occurrence[]): R
         if (node.range === undefined || node.range === null) return;
         const inFlow = ancestors.some((a) => isCollection(a) && a.flow === true);
         const parent = ancestors.at(-1);
-        spans.push({ start: node.range[0], end: node.range[1], node, isKey: key === "key", inFlow, seq: isSeq(parent) ? parent : null });
+        const map = ancestors.at(-2);
+        const keyNode = isPair(parent) ? (parent.key as { range?: [number, number, number] | null } | null) : null;
+        const blockKeyStart = key === "value" && isPair(parent) && isMap(map) && map.flow !== true && keyNode?.range != null ? keyNode.range[0] : null;
+        spans.push({ start: node.range[0], end: node.range[1], node, isKey: key === "key", inFlow, seq: isSeq(parent) ? parent : null, blockKeyStart });
       },
     });
   }
@@ -302,6 +337,16 @@ function renderYaml(text: string, rel: string, fill: Fill, occ: Occurrence[]): R
       else edits.push({ start: span.start, end: span.end, text: items.map((i) => yamlScalar(i, "PLAIN", true)).join(", ") });
       continue;
     }
+    if (lone?.omitWhole === true) {
+      const line = wholeKeyLine(text, starts, span);
+      if (line === null) {
+        packageErrors.push(
+          `${rel} line ${lineAt(starts, span.start)}: ${written({ ns: "param", name: whole![1] })} is auto: cpu, which leaves its key out; ` +
+            "it may stand only as the whole value of a key in a block mapping, on that key's own line",
+        );
+      } else edits.push({ ...line, text: "", removesLine: true });
+      continue;
+    }
     if (lone !== undefined && (lone.type === "boolean" || lone.type === "integer")) {
       out = valueText(lone.value);
     } else {
@@ -311,10 +356,13 @@ function renderYaml(text: string, rel: string, fill: Fill, occ: Occurrence[]): R
   }
   if (packageErrors.length > 0) return { bytes: Buffer.from(text, "utf8"), packageErrors, refusals };
   if (edits.length === 0) return { bytes: Buffer.from(text, "utf8"), packageErrors, refusals };
-  edits.sort((a, b) => a.start - b.start);
+  // A removed line takes any edit inside it (a placeholder in its comment) with it.
+  const removed = edits.filter((e) => e.removesLine === true);
+  const kept = edits.filter((e) => e.removesLine === true || !removed.some((r) => r.start <= e.start && e.end <= r.end));
+  kept.sort((a, b) => a.start - b.start);
   let rendered = "";
   let at = 0;
-  for (const e of edits) {
+  for (const e of kept) {
     rendered += text.slice(at, e.start) + e.text;
     at = e.end;
   }
@@ -399,6 +447,15 @@ export function parameterPlaceholders(bytes: Buffer): string[] {
   const out: string[] = [];
   for (const o of occurrences(text)) if (o.ns === "param" && !out.includes(o.name)) out.push(o.name);
   return out;
+}
+
+/** Each `{{ param.<name> }}` in `bytes` with its line, in order; none for a file that is not text. */
+export function parameterOccurrences(bytes: Buffer): { name: string; line: number }[] {
+  const text = textOf(bytes);
+  if (text === null) return [];
+  return occurrences(text)
+    .filter((o) => o.ns === "param")
+    .map((o) => ({ name: o.name, line: o.line }));
 }
 
 /** Every unknown placeholder of either namespace in the package's text files, without values: for the check before any value is resolved. */

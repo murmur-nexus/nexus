@@ -595,7 +595,7 @@ value or writes a file, also with `--no-install`. When one is too low, missing o
 refuses and exits 1:
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.22.0 needs mur 0.16.0 or later and this one is 0.15.0.
+nexus transit preset install: runtime-rust-sdlc 0.23.0 needs mur 0.16.0 or later and this one is 0.15.0.
 nothing was written
 ```
 
@@ -609,12 +609,16 @@ The first source that gives a value wins:
 1. `--set`
 2. the value recorded by an earlier install of the same package
 3. your answer, when stdin and stdout are a terminal and `--yes` is not given. The prompt shows the
-   choices (for an integer, its range, such as `(a whole number from 100 to 800)`) and the default
-   in brackets; an empty answer takes the default. A wrong answer is asked
+   choices (for an integer, its range, such as `(a whole number from 100 to 800)`, ending in `, or
+   auto` for a parameter that [takes `auto`](preset.md#sizing-a-limit-from-the-host-auto)) and the
+   default in brackets; an empty answer takes the default. A wrong answer is asked
    again, three tries in all
 4. the parameter's `default_from`: an environment variable, or the project's git origin, origin's
    default branch or `user.email`
-5. the parameter's `default`
+5. the parameter's `default`; for a parameter that takes `auto`, `auto`, shown as `[auto]`
+
+`--set <name>=auto` gives such a parameter back to the host. A recorded number stays until a
+`--set` changes it.
 
 A missing or wrong value, a `--set` naming a parameter the package does not declare, or a value
 that cannot be written safely into a script or text file prints one line per problem, then
@@ -688,7 +692,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.22.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.23.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -716,7 +720,7 @@ left to do
 | Under | Lines |
 |---|---|
 | first line | The package, its version and the target, then `first install`, `upgrade from <version>` or `reinstall` |
-| `parameters` | Each value, `none` for an empty [list](preset.md#parameters), and where it came from: `--set`, `recorded`, `answer`, `$<NAME>`, `from origin`, `from origin HEAD`, `from git user.email` or `default`, followed by `· this machine` for a [machine value](#values-that-belong-to-one-machine). `forgotten <name>` for a recorded value the new version no longer declares |
+| `parameters` | Each value, `none` for an empty [list](preset.md#parameters), and where it came from: `--set`, `recorded`, `answer`, `$<NAME>`, `from origin`, `from origin HEAD`, `from git user.email` or `default`, followed by `· this machine` for a [machine value](#values-that-belong-to-one-machine). An `auto` value shows what this host gave it: `auto, no limit` for `auto: cpu`, `auto, <bytes> from the host` for `auto: memory`, or `auto, <bytes>, the default: this host gives no memory figure`. `forgotten <name>` for a recorded value the new version no longer declares |
 | `credentials` | Only when the package declares a credential. Each credential, its variable, where the variable came from (`--credential`, `recorded` or `default`) and `set` or `not set`. `forgotten <name>` for a recorded credential the new version no longer declares |
 | `files` | One line per file (below), `created <dir>` for each folder a `create: true` path parameter made, then `not placed <path> (<n> files): placed only when <condition>` for each [`conditional_files`](preset.md#files-placed-only-for-some-values) entry these values leave out |
 | `git` | The lines added to the repository's `.git/info/exclude` (`excluded  <line>`), or `nothing to exclude: <file> already holds every line`. `tracked   <path>` for each machine file git already tracks. `not a git repository: <dir>; nothing excluded` outside git, or one `warning:` line when git or the exclude file fails; neither changes the exit code |
@@ -805,18 +809,20 @@ Two files record the install. `preset install` reads both, and so does
 
 | File | In git | Holds |
 |---|---|---|
-| `.preset-install.json` | Committed with `.nexus/transit/` | The package and its version, the preset file, every value except the [machine values](#values-that-belong-to-one-machine) (an integer as a JSON number), the variable each credential is read from (a name, never a value), the sha256 of each committed file as written, and the names of the machine parameters and machine files |
-| `.preset-install.local.json` | Listed in `.git/info/exclude` | This machine's own: the package folder installed from, the home folder `~` was expanded against, the machine values, and the sha256 of each machine file and each placed file git ignores, as written on this machine |
+| `.preset-install.json` | Committed with `.nexus/transit/` | The package and its version, the preset file, every value except the `path` values (an integer as a JSON number, and `"auto"` for a [parameter on `auto`](preset.md#sizing-a-limit-from-the-host-auto), never the number it gave), the variable each credential is read from (a name, never a value), the sha256 of each committed file as written, and the names of the `path` parameters (`machineParameters`) and the machine files |
+| `.preset-install.local.json` | Listed in `.git/info/exclude` | This machine's own: the package folder installed from, the home folder `~` was expanded against, the `path` values, `auto`: the number each `auto` value gave on this machine, by name (only when there is one), and the sha256 of each machine file and each placed file git ignores, as written on this machine |
 
 #### Values that belong to one machine
 
 The value of a `path` parameter is a machine value: it belongs to the machine that installed it,
-and no file the project commits holds it.
+and no file the project commits holds it. So is an [`auto` value](preset.md#sizing-a-limit-from-the-host-auto):
+each machine works it out from its own host when it installs, and `.preset-install.json` records
+only `"auto"`. A number given instead of `auto` is not a machine value.
 
 | File | What the install writes there | In git |
 |---|---|---|
-| The preset file (`preset.yaml`) | Every other value filled in; each `{{ '{{ param.<name> }}' }}` of a `path` parameter left as written. Every command that reads the preset fills those in from `.preset-install.local.json` | Committed |
-| Any other file that uses a `path` parameter, such as a capsule manifest that grants a toolchain folder: a *machine file* | Every value filled in | Listed in `.git/info/exclude` |
+| The preset file (`preset.yaml`) | Every other value filled in; each `{{ '{{ param.<name> }}' }}` of a `path` parameter left as written. Every command that reads the preset fills those in from `.preset-install.local.json`. It may not use an `auto` parameter | Committed |
+| Any other file that uses a `path` parameter, such as a capsule manifest that grants a toolchain folder, or a parameter whose value is `auto`: a *machine file* | Every value filled in | Listed in `.git/info/exclude` |
 | Every other file | Every value filled in | Committed |
 
 The install adds one line to the repository's `.git/info/exclude` for each of these, under
@@ -838,7 +844,7 @@ nexus transit preset install <presets>/runtime-rust-sdlc --project ~/src/tally
 ```
 
 It reuses the committed values (shown as `recorded`), gives each machine value from `--set`, an
-answer at a terminal, `default_from` or `default`, writes the machine files and
+answer at a terminal, `default_from` or `default`, works each `auto` value out on its own host, writes the machine files and
 `.preset-install.local.json`, and leaves `git status` clean. Until then, every command that reads
 the preset refuses with a line naming that command, and `preset verify` lists the machine files as
 `missing`:
@@ -1022,7 +1028,9 @@ nexus transit preset needs <source> (--project <dir> | --repo <git url | absolut
 `preset needs` prints what a preset package needs as one JSON document, so another program can
 check or provide it before an install. It lists the capsules, the credentials they read, the
 harness logins they use, the system packages the project names and the parameters still to be
-given. It writes nothing and asks nothing, and starts no process unless `--repo` is given.
+given. It writes nothing and asks nothing, and starts no process unless `--repo` is given. It
+reads no fact of this host: a parameter on [`auto`](preset.md#sizing-a-limit-from-the-host-auto)
+takes its `default`.
 
 | Argument or flag | Effect |
 |---|---|
@@ -1040,7 +1048,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
 
 ```json
 {"schema":2,
- "package":{"name":"runtime-rust-sdlc","version":"0.22.0"},
+ "package":{"name":"runtime-rust-sdlc","version":"0.23.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -1230,7 +1238,8 @@ A package's parameters take their values the way `preset install` resolves them,
 
 1. `--set <name>=<value>`
 2. the parameter's `default_from`, with git read in the current folder
-3. the parameter's `default`
+3. the parameter's `default`; for a parameter that [takes `auto`](preset.md#sizing-a-limit-from-the-host-auto),
+   `auto`, worked out on this host as an install here would
 
 Each credential is read from its `default` variable. Nothing is asked and no recorded install is
 read. Every problem is refused together, before anything is created, one line per parameter:
@@ -2235,7 +2244,7 @@ says what a peak is.
 | Text | Meaning |
 |---|---|
 | `based on <n> runs` | The measured runs the suggestion comes from. One small card says little about a large one, so lower a limit only after several |
-| `now <limit>` | The limit in the capsule's manifest: `the same` when it equals the suggestion, `4 GiB, mur's default` or `no limit` when the manifest declares none |
+| `now <limit>` | The limit in the capsule's manifest: `the same` when it equals the suggestion, `4 GiB, mur's default` or `no limit` when the manifest declares none. `auto, from the host` when the board's record holds `auto` for the parameter behind it ([below](#a-limit-on-auto)) |
 | `reached by a run` | A run's peak was at least 95% of the present limit, so it may have needed more than was measured. The peak also counts `mur` itself, which the limit does not cover, so it can be above the limit |
 | `lower than now` | The suggestion is below the present limit. A run that needs more memory than its limit is killed, and one that needs more CPU gets slower |
 | `the most <parameter> allows`, `the least <parameter> allows` | The preset parameter's `max` or `min` set the value |
@@ -2249,6 +2258,20 @@ says what a peak is.
 others by hand. When no suggestion raises a limit, the line ends in `, with the --set values you want`:
 replace those words with your own `--set`. When the package it names is newer than the installed one,
 the line says that it also upgrades the preset.
+
+###### A limit on auto
+
+A limit whose [parameter is on `auto`](preset.md#sizing-a-limit-from-the-host-auto) is sized from the
+host, so its suggestion is for information only:
+
+```
+    memory  3 GiB, based on 1 run (now auto, from the host): for information only; build_memory_bytes is auto, so nothing needs setting
+    cpu  2.5 cores, based on 1 run (now auto, from the host): for information only; build_cpu_percent is auto, so nothing needs setting
+```
+
+Such a line never says `lower than now`, and the `apply` line leaves it out; with every limit shown on
+`auto`, there is no `apply` line. To hold a stage to the suggestion instead, give its number with
+`--set`.
 
 When no `--set` applies a limit, the line names the manifest and the key to edit, and the reason:
 

@@ -91,6 +91,13 @@ the machine, and has to learn what each stage's runs take.
    samples of the same cgroups at least a second apart, because a cgroup's counter says nothing
    about another's. A run without one has no cores peak, and no CPU limit is suggested from it.
 
+5d. **Caps a package sizes from the host** (2026-12-21). A package parameter with `auto: cpu` or
+   `auto: memory` is worked out at install on the machine that installs. On `auto: cpu` the manifest
+   declares no `cgroup_cpu_percent`, so its caps count 1 core, as for any manifest that declares
+   none; on `auto: memory` its `cgroup_memory_bytes` is the host's total memory less
+   `capacity.memory_reserve`, divided by `max_concurrent_capsules`. Admission reads these caps as it
+   reads any other: nothing here changes. `runtime-rust-sdlc` 0.23.0 puts every stage on `auto`.
+
 6. **The claim-time check is under the machine lock.** The expected demand is written on the lease
    (lease migration 5). The machine budget, under the machine file's write lock it already takes for
    `--max-capsules`, reads the host and every registered lease file's running demand and refuses

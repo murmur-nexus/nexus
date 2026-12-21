@@ -2044,7 +2044,7 @@ naming the field and its line, and nothing is written.
 | `name` | all | Required: starts with a lowercase letter, then lowercase letters, digits and `_` |
 | `type` | all | Required (see the next table) |
 | `question` | all | Required: what is asked at a terminal |
-| `default` | all | `true`/`false` for a boolean, one of `options` for a select, a whole number, unquoted, inside `min`…`max` for an integer, a YAML list of text items without spaces or commas for a list (`[]` for none), text otherwise (quote a number) |
+| `default` | all | `true`/`false` for a boolean, one of `options` for a select, a whole number, unquoted, inside `min`…`max` for an integer, a YAML list of text items without spaces or commas for a list (`[]` for none), text otherwise (quote a number). For a parameter with `auto`, the number `auto` gives where the host cannot be read |
 | `default_from` | all | Tried before `default`: `env:<NAME>`, `git:origin-github-repo` (`owner/name` of a github.com `origin`), `git:origin-head-branch` (the branch `origin/HEAD` names) or `git:user-email` |
 | `pattern` | text, list | A regular expression the whole value must match; in a list, each whole item |
 | `options` | select | Required: the values allowed |
@@ -2054,6 +2054,7 @@ naming the field and its line, and nothing is written.
 | `min` | integer | The smallest value allowed: a whole number, unquoted |
 | `max` | integer | The largest value allowed: a whole number, unquoted, not below `min` |
 | `system_packages` | list | The package manager the items are package names for: `apt`. Each item must be an apt package name (lower-case letters, digits, `+`, `-` and `.`, starting with a letter or digit, at least two characters), whatever gave the value. Not with `pattern` or `default_from`; `default` is required (`[]` for none). One parameter per system |
+| `auto` | integer | `cpu` or `memory`: the parameter takes the value `auto`, worked out from the host, and `auto` is its value when nothing else gives one. See [Sizing a limit from the host](#sizing-a-limit-from-the-host-auto) |
 
 | Type | Accepts | Written as |
 |---|---|---|
@@ -2061,7 +2062,7 @@ naming the field and its line, and nothing is written.
 | `path` | `~`, `~/…` or an absolute path; a relative path is refused | The absolute path, `~` expanded. A [machine value](cli.md#values-that-belong-to-one-machine): left as its placeholder in the preset file, and the other files using it are [kept out of git](../how-to/set-up-transit-in-a-repository.md#what-is-committed) |
 | `boolean` | `true` or `false`; at a terminal also `yes`, `no`, `y`, `n` | `true` or `false` |
 | `select` | One of `options` | As given |
-| `integer` | A whole number such as `600` or `-3`, inside `min`…`max`; not `+600`, `0600`, `6.5` or `6e2` | The number; a YAML value that is only its placeholder becomes a YAML integer |
+| `integer` | A whole number such as `600` or `-3`, inside `min`…`max`; not `+600`, `0600`, `6.5` or `6e2`. Also `auto`, for a parameter that declares `auto` | The number; a YAML value that is only its placeholder becomes a YAML integer |
 | `list` | Items separated by spaces or commas, or nothing for an empty list. Of repeated items the first is kept | The items, in a YAML list written as `[ … ]` (see [Placeholders](#placeholders)); anywhere else, text with one space between the items |
 
 [Where each value comes from](cli.md#where-each-value-comes-from) lists the order `--set`, the
@@ -2073,6 +2074,69 @@ builds it, such as `libseccomp-dev`. An install refuses `-y`, `foo;rm`, `http://
 [`preset needs`](cli.md#what-a-preset-package-needs) reports them under `systemPackages`, for the
 program that prepares the machine. A package that uses the key needs nexus 0.5.0 or later; an
 older nexus refuses it as an unknown key, so give it `requires: { nexus: ">=0.5.0" }`.
+
+### Sizing a limit from the host: `auto`
+
+An integer parameter with `auto: cpu` or `auto: memory` sizes a capsule limit from the host it is
+installed on. It takes the value `auto`, from `--set <name>=auto`, an answer or the record, and
+`auto` is its value when none of those gives one. A whole number given instead is used as written, and
+the board never changes it.
+
+```yaml
+parameters:
+  - name: build_cpu_percent
+    type: integer
+    auto: cpu
+    question: "CPU for the Build capsule (100 = one core)?"
+    default: 400
+    min: 50
+    max: 6400
+  - name: build_memory_bytes
+    type: integer
+    auto: memory
+    question: "Memory limit of the Build capsule in bytes?"
+    default: 2147483648
+    min: 536870912
+```
+
+| `auto` | A YAML key whose whole value is the placeholder | Everywhere else the placeholder stands |
+|---|---|---|
+| `cpu` | Left out of the installed file, with its line: the manifest declares no `cgroup_cpu_percent`, and `mur` puts no CPU cap on the capsule | The host's CPU share: vCPUs × 100 ÷ `max_concurrent_capsules`, rounded down |
+| `memory` | The host's memory share: (total memory − `capacity.memory_reserve`) ÷ `max_concurrent_capsules`, rounded down to 512 MiB | The same number |
+
+- `max_concurrent_capsules` counts as 1 when the preset leaves it out or sets `auto`, and
+  `capacity.memory_reserve` is 1 GiB when it is left out.
+- A share is never below `min`. `max` bounds a number a person gives, not `auto`.
+- Where the host gives no memory figure (no `/proc/meminfo`), `auto: memory` is the parameter's
+  `default`.
+- An `auto` value is a [machine value](cli.md#values-that-belong-to-one-machine): each machine works
+  it out when it installs, and every file that uses the parameter is a machine file.
+- The preset file may not use an `auto` parameter.
+
+An `auto: cpu` placeholder that stands alone may stand only as the whole value of a key in a block
+mapping, on that key's own line, which holds nothing else but a comment:
+
+```yaml
+capabilities:
+  resources:
+    cgroup_memory_bytes: "{{ '{{ param.build_memory_bytes }}' }}"   # installed as cgroup_memory_bytes: 45097156608
+    cgroup_cpu_percent: "{{ '{{ param.build_cpu_percent }}' }}"     # on auto, this line is left out
+```
+
+The package is refused, naming the field and its line, for each of these:
+
+| Mistake | Refusal |
+|---|---|
+| `auto` on another type | `parameters[<i>].auto: is only for an integer parameter, and this one is <type>` |
+| A value other than `cpu` or `memory` | `parameters[<i>].auto: must be cpu or memory, got <value>` |
+| No `default` | `parameters[<i>].auto: <name> takes auto, so it needs a default: the whole number auto gives where the host cannot be read` |
+| `default_from` with `auto` | `parameters[<i>].default_from: cannot go with auto: when nothing gives <name> a value, it is auto` |
+| `default: auto` | `parameters[<i>].default: must be a whole number (unquoted), got "auto"; to make auto the default, write auto: cpu or auto: memory` |
+| The preset file uses the parameter | `<preset> line <n>: {{ '{{ param.<name> }}' }} takes auto, whose value belongs to one machine; the preset file may not use it` |
+| An `auto: cpu` placeholder alone in a flow mapping, a list item, or on a line it shares with something else | `<file> line <n>: {{ '{{ param.<name> }}' }} is auto: cpu, which leaves its key out; it may stand only as the whole value of a key in a block mapping, on that key's own line` |
+
+A package that uses `auto` needs nexus 0.5.0 or later: an older nexus refuses it as having an unknown
+key.
 
 ### Credentials
 

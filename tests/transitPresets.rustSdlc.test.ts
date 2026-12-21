@@ -1,4 +1,4 @@
-// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.22.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, the extra programs its tests run and the apt packages it compiles with named, contracts kept off the remote, and changelogs left out of the touch lock) with no
+// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.23.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, the extra programs its tests run and the apt packages it compiles with named, contracts kept off the remote, changelogs left out of the touch lock, and its capsules sized from the host when nobody sets a limit) with no
 // installer of its own. Installed with every parameter given, it renders every value where
 // the old installer's sed put it, leaves no placeholder, and loads. c1a4b55f: it names its
 // GitHub credential `github`, and a board picks the variable with --credential.
@@ -80,7 +80,7 @@ test("S7: runtime-rust-sdlc installs with every parameter given, renders every v
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /runtime-rust-sdlc 0\.22\.0 into .* \(first install\)/);
+  assert.match(r.out, /runtime-rust-sdlc 0\.23\.0 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
@@ -91,10 +91,11 @@ test("S7: runtime-rust-sdlc installs with every parameter given, renders every v
   assert.doesNotMatch(r.out, /not placed capsules\/set2-http/);
 
   // 3ff5c639: the machine files are the chosen set's four manifests that grant a folder and scripts/machine.conf; they and the
-  // machine record hold this machine's folders. Every other file holds no path of this test's machine, and only
-  // preset.yaml keeps a placeholder: {{ param.verify_dir }}, filled in on read.
+  // machine record hold this machine's folders. 7fe1c8be: the CPU and memory limits are auto, worked out on this host, so the
+  // shipper's manifest is one too. Every other file holds no path of this test's machine, and only preset.yaml keeps a
+  // placeholder: {{ param.verify_dir }}, filled in on read.
   const MACHINE_FILES = [
-    ...["builder", "planner", "reviewer", "verifier"].map((c) => `capsules/set2-http/${c}/murmur.yaml`),
+    ...["builder", "planner", "reviewer", "shipper", "verifier"].map((c) => `capsules/set2-http/${c}/murmur.yaml`),
     "scripts/machine.conf",
   ].sort();
   const record = JSON.parse(fs.readFileSync(path.join(transit, INSTALL_RECORD), "utf8"));
@@ -185,17 +186,17 @@ test("every agent capsule of both manifest sets keeps its conversation, so a ret
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.22.0");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.22.0");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# runtime-rust-sdlc 0\.22\.0\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# runtime-rust-sdlc 0.22.0");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.22.0");
+  assert.equal(pkg.version, "0.23.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.23.0");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# runtime-rust-sdlc 0\.23\.0\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# runtime-rust-sdlc 0.23.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.23.0");
   const buildOutput = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Build output\n([^]*?)^## /m)![1];
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
   assert.equal(pkg.requires.mur, ">=0.16.0");
   assert.equal(pkg.requires.nexus, ">=0.5.0");
-  assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version, pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
+  assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version.replace(/-dev$/, ""), pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
     { path: "proving/", when: { proving: true } },
     { path: "capsules/set1-process/", when: { install_set1_process: true } },
@@ -206,6 +207,14 @@ test("S7: the package declares every parameter with a question, and carries no i
   ]);
   const byName = new Map(pkg.parameters.map((p) => [p.name, p]));
   for (const p of pkg.parameters) assert.ok(p.question, p.name);
+  // 7fe1c8be: every stage's CPU and memory limit is auto, its default the number used where the host gives none.
+  for (const stage of ["plan", "build", "review", "verify", "ship"]) {
+    assert.equal(byName.get(`${stage}_cpu_percent`)!.auto, "cpu", stage);
+    assert.equal(byName.get(`${stage}_memory_bytes`)!.auto, "memory", stage);
+    assert.equal(byName.get(`${stage}_memory_bytes`)!.default, 2147483648, stage);
+  }
+  assert.deepEqual(pkg.parameters.filter((p) => p.auto !== null).map((p) => p.name).length, 10);
+  assert.equal(byName.get("route_timeout_secs")!.default, 3600);
   for (const name of ["transport", "rustup_home", "cargo_home", "vendor_dir", "verify_dir", "github_repo", "allow_merge", "trunk", "coverage", "full_suite"]) {
     assert.ok(byName.get(name), name);
   }

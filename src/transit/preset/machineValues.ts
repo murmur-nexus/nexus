@@ -28,6 +28,8 @@ export interface MachineInstallRecord {
   home: string | null;
   /** The machine parameters' values, by name. */
   values: Record<string, ParameterValue>;
+  /** Each `auto` value as the last install on this machine worked it out, by name; `{}` when it had none. */
+  auto?: Record<string, number>;
   /**
    * sha256 of each machine file, and of each placed file git ignores, as the install on this
    * machine last wrote it, by path relative to `.nexus/transit/`.
@@ -53,6 +55,14 @@ function valuesOf(raw: unknown): Record<string, ParameterValue> {
   return out;
 }
 
+function autoOf(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) if (typeof v === "number" && Number.isSafeInteger(v)) out[k] = v;
+  }
+  return out;
+}
+
 function hashesOf(raw: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
@@ -74,6 +84,7 @@ export function readMachineInstallRecord(transitDir: string): MachineInstallReco
     source: typeof r.source === "string" ? r.source : "",
     home: typeof r.home === "string" && path.isAbsolute(r.home) ? r.home : null,
     values: valuesOf(r.values),
+    auto: autoOf(r.auto),
     files: hashesOf(r.files),
   };
 }

@@ -14,8 +14,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const VERSION = (JSON.parse(read("package.json")) as { version: string }).version;
 
-test("package.json's version is MAJOR.MINOR.0, and package-lock.json holds the same one twice", () => {
-  assert.match(VERSION, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.0$/);
+// Between releases the version is the next one with `-dev`, so a package that needs it installs from
+// this checkout (requires.ts ignores the suffix); the release drops `-dev`.
+test("package.json's version is MAJOR.MINOR.0, or that with -dev between releases, and package-lock.json holds the same one twice", () => {
+  assert.match(VERSION, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.0(?:-dev)?$/);
   const lock = JSON.parse(read("package-lock.json")) as { version: string; packages: Record<string, { version?: string }> };
   assert.equal(lock.version, VERSION);
   assert.equal(lock.packages[""].version, VERSION);

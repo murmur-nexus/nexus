@@ -23,6 +23,9 @@ import type { PresetPackage } from "./manifest.js";
 import { selectPackageFiles } from "./conditional.js";
 import { machineParameters, packageFileProblems, renderPackageFiles, renderPackageLayout, selectLayout, typedValues } from "./render.js";
 import { resolveValues } from "./values.js";
+import { autoHostOf, autoParameters, autoValuesFor, isAutoValue, type WorkedOut } from "./auto.js";
+import { defaultHostProbe, type HostProbe } from "../resources/host.js";
+import { errorMessage } from "../../util.js";
 
 /** The installed files against the record. Every list is sorted by path. */
 export interface InstalledFilesCheck {
@@ -152,7 +155,7 @@ function discard(): Writable {
 export async function renderForBoard(
   pkg: PresetPackage,
   record: InstallRecord,
-  opts: { sets: ReadonlyMap<string, string>; projectDir: string; machine?: MachineInstallRecord | null },
+  opts: { sets: ReadonlyMap<string, string>; projectDir: string; machine?: MachineInstallRecord | null; host?: HostProbe | null },
 ): Promise<BoardRender> {
   const listed = packageFileProblems(pkg);
   if (listed.problems.length > 0) return { ok: false, problems: listed.problems };
@@ -162,13 +165,32 @@ export async function renderForBoard(
   const credentials = resolveCredentials(pkg.credentials, { flags: new Map(), recorded: record.credentials });
   if (credentials.problems.length > 0) return { ok: false, problems: credentials.problems };
   const credentialMap = new Map(credentials.credentials.map((c) => [c.name, c.variable]));
-  const typed = typedValues(pkg, resolution.values);
+  // Each `auto` value as this machine's last install worked it out; one it has none for, as
+  // an install here would work it out now.
+  const recordedAuto = opts.machine?.auto ?? {};
+  const autoNames = autoParameters(pkg, resolution.values);
+  let worked: Map<string, WorkedOut>;
+  try {
+    worked = autoValuesFor(pkg, listed.files, resolution.values.filter((v) => !(isAutoValue(pkg, v) && Object.hasOwn(recordedAuto, v.name))), credentialMap, () => {
+      const probe = opts.host === undefined ? defaultHostProbe() : opts.host;
+      return probe === null ? null : autoHostOf(probe.read());
+    });
+  } catch (err) {
+    return { ok: false, problems: [errorMessage(err)] };
+  }
+  for (const name of autoNames) {
+    const param = pkg.parameters.find((p) => p.name === name);
+    if (!worked.has(name) && param?.auto != null && Object.hasOwn(recordedAuto, name)) {
+      worked.set(name, { name, rule: param.auto, value: recordedAuto[name], from: "host" });
+    }
+  }
+  const typed = typedValues(pkg, resolution.values, worked);
   if (record.legacy) {
     const render = renderPackageFiles(listed.files, typed, credentialMap);
     if (render.problems.length > 0) return { ok: false, problems: render.problems };
     return { ok: true, files: selectPackageFiles(pkg, render.files, resolution.values).placed };
   }
-  const rendered = renderPackageLayout(listed.files, typed, credentialMap, { presetRel: pkg.preset, machine: new Set(machineParameters(pkg)) });
+  const rendered = renderPackageLayout(listed.files, typed, credentialMap, { presetRel: pkg.preset, machine: new Set([...machineParameters(pkg), ...autoNames]) });
   if (rendered.problems.length > 0) return { ok: false, problems: rendered.problems };
   const { layout } = selectLayout(pkg, rendered, resolution.values);
   return { ok: true, files: [...layout.tracked, ...layout.machine] };

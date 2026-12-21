@@ -8,8 +8,9 @@ import { presetFileReferences, type PresetFileReference } from "../preset/index.
 import { conditionalFileProblems, selectPackageFiles, type LeftOutFile, type NotPlaced } from "./conditional.js";
 import { listPackageFiles, type PackageFile } from "./files.js";
 import type { PresetPackage } from "./manifest.js";
-import { parameterPlaceholders, renderFile, unknownLineErrors, unknownParameterErrors, type RenderOptions, type SubstitutionValue } from "./substitute.js";
+import { parameterOccurrences, parameterPlaceholders, renderFile, unknownLineErrors, unknownParameterErrors, type RenderOptions, type SubstitutionValue } from "./substitute.js";
 import type { ResolvedValue } from "./values.js";
+import { isAutoValue, type WorkedOut } from "./auto.js";
 
 /**
  * The package's files (all but `package.yaml`), and every problem that stops it before any
@@ -29,6 +30,13 @@ export function packageFileProblems(pkg: PresetPackage): { files: PackageFile[];
   const declared = new Set(pkg.parameters.map((p) => p.name));
   const declaredCredentials = new Set(pkg.credentials.map((c) => c.name));
   problems.push(...unknownParameterErrors(listed.files, declared, declaredCredentials));
+  const autoNames = new Set(pkg.parameters.filter((p) => p.auto !== null).map((p) => p.name));
+  const presetFile = listed.files.find((f) => f.rel === pkg.preset);
+  if (presetFile !== undefined && autoNames.size > 0) {
+    for (const o of parameterOccurrences(presetFile.bytes)) {
+      if (autoNames.has(o.name)) problems.push(`${pkg.preset} line ${o.line}: {{ param.${o.name} }} takes auto, whose value belongs to one machine; the preset file may not use it`);
+    }
+  }
   pkg.afterInstall.forEach((l, i) => problems.push(...unknownLineErrors(`package.yaml after_install[${i}]`, l, declared, declaredCredentials)));
   pkg.credentials.forEach((c, i) => {
     if (c.description !== null) problems.push(...unknownLineErrors(`package.yaml credentials[${i}].description`, c.description, declared, declaredCredentials));
@@ -36,10 +44,28 @@ export function packageFileProblems(pkg: PresetPackage): { files: PackageFile[];
   return { files: listed.files, problems };
 }
 
-/** Each resolved value with its parameter's type, as `renderFile` takes them. */
-export function typedValues(pkg: PresetPackage, values: readonly Pick<ResolvedValue, "name" | "value">[]): Map<string, SubstitutionValue> {
+/**
+ * Each resolved value with its parameter's type, as `renderFile` takes them. A value that is
+ * `auto` takes its number from `auto` (auto.ts); an `auto: cpu` one also leaves its key out
+ * of a YAML file where it stands alone (`omitWhole`). Throws, naming the parameter, for an
+ * `auto` value `auto` lacks: a caller that did not work it out never writes `auto` into a file.
+ */
+export function typedValues(
+  pkg: PresetPackage,
+  values: readonly Pick<ResolvedValue, "name" | "value">[],
+  auto: ReadonlyMap<string, WorkedOut> = new Map(),
+): Map<string, SubstitutionValue> {
   const typed = new Map<string, SubstitutionValue>();
-  for (const v of values) typed.set(v.name, { value: v.value, type: pkg.parameters.find((p) => p.name === v.name)!.type });
+  for (const v of values) {
+    const type = pkg.parameters.find((p) => p.name === v.name)!.type;
+    if (!isAutoValue(pkg, v)) {
+      typed.set(v.name, { value: v.value, type });
+      continue;
+    }
+    const worked = auto.get(v.name);
+    if (worked === undefined) throw new Error(`parameter ${v.name} is auto, and its value was not worked out for this host`);
+    typed.set(v.name, worked.rule === "cpu" ? { value: worked.value, type: "integer", omitWhole: true } : { value: worked.value, type: "integer" });
+  }
   return typed;
 }
 

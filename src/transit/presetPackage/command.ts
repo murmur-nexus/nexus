@@ -12,7 +12,9 @@
 // what is left to do, a `mur config set` line for each credential not set among it. The
 // value of a `type: path` parameter belongs to this machine: the preset file keeps its
 // placeholder, the other files holding one are machine files (machine.ts), and git is told
-// to leave them and `.preset-install.local.json` out (`.git/info/exclude`). A
+// to leave them and `.preset-install.local.json` out (`.git/info/exclude`). So does an
+// `auto` value, worked out on this host at every install (auto.ts): the tracked record keeps
+// `auto`, the machine record the number, and every file using it is a machine file. A
 // credential's value is never read into output, the record or a file; whether it is set
 // comes from `checkCredential`, which returns no value. Neither a credential nor a kind
 // gap changes the exit code. It never opens the board, starts a daemon or writes a
@@ -26,7 +28,9 @@ import readline from "node:readline";
 import { parseArgs } from "node:util";
 
 import { columns, errorMessage, line } from "../../util.js";
-import { writeUsageError, type TransitCliIo } from "../command.js";
+import { hostProbeFor, writeUsageError, type TransitCliIo } from "../command.js";
+import { defaultHostProbe, type HostProbe } from "../resources/host.js";
+import { autoHostOf, autoParameters, autoValuesFor, type WorkedOut } from "./auto.js";
 import { TRANSIT_USAGE } from "../usage.js";
 import { buildInfo } from "../../buildInfo.js";
 import { checkCredential } from "../../preflight.js";
@@ -315,6 +319,12 @@ export interface PresetInstallInput {
    * render, before anything is written. A throw propagates, and nothing is written.
    */
   inspect?: (preset: Preset, dir: string) => void;
+  /**
+   * The host an `auto` value is worked out on, read once and only when some value is
+   * `auto`. Undefined: `defaultHostProbe()`; null: no host, so each `auto` takes its
+   * parameter's `default`. A probe that throws refuses the install.
+   */
+  host?: HostProbe | null;
 }
 
 /** One capsule's artifact pins. */
@@ -513,7 +523,6 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
   });
   if (resolution.problems.length > 0) return refused(resolution.problems);
   const forgotten = Object.keys(recorded).filter((k) => !declared.has(k)).sort();
-  const typed = typedValues(pkg, resolution.values);
 
   // 2b. The variable of every credential: --credential, the recorded one, the default. Never asked, never a value.
   const recordedCredentials = previous?.credentials ?? {};
@@ -524,9 +533,25 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
   const declaredCredentials = new Set(pkg.credentials.map((c) => c.name));
   const forgottenCredentials = Object.keys(recordedCredentials).filter((k) => !declaredCredentials.has(k)).sort();
 
+  // 2c. Every `auto` value worked out on this host, afresh on every install. The host is
+  // read only when some value is `auto`.
+  const autoNames = autoParameters(pkg, resolution.values);
+  let worked: Map<string, WorkedOut>;
+  try {
+    worked = autoValuesFor(pkg, listed.files, resolution.values, credentialMap, () => {
+      const probe = input.host === undefined ? defaultHostProbe() : input.host;
+      return probe === null ? null : autoHostOf(probe.read());
+    });
+  } catch (err) {
+    return refused([errorMessage(err)]);
+  }
+  const typed = typedValues(pkg, resolution.values, worked);
+  // An `auto` value belongs to this machine, like a path: every file using one is a machine file.
+  const layoutMachine = new Set([...machineNames, ...autoNames]);
+
   // 3. Every file, in memory: the tracked form and the machine files. Only the files
   // conditional_files places under these values go any further.
-  const rendered = renderPackageLayout(listed.files, typed, credentialMap, { presetRel: pkg.preset, machine: machineSet });
+  const rendered = renderPackageLayout(listed.files, typed, credentialMap, { presetRel: pkg.preset, machine: layoutMachine });
   if (rendered.problems.length > 0) return refused(rendered.problems);
   const selection = selectLayout(pkg, rendered, resolution.values);
   const layout = selection.layout;
@@ -540,7 +565,7 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
     source: v.source.kind,
     ...(v.source.kind === "recorded" && !machineSet.has(v.name) ? { value: v.value } : {}),
   }));
-  for (const l of parameterLines(resolution.values, forgotten, machineSet)) sink(l);
+  for (const l of parameterLines(resolution.values, forgotten, machineSet, worked)) sink(l);
   const credentialEnv = input.credentialEnv ?? process.env;
   const credentialHome = input.credentialHome ?? os.homedir();
   const credentialSet = new Map(credentials.map((c) => [c.name, checkCredential(c.variable, { env: credentialEnv, home: credentialHome }).ok]));
@@ -563,7 +588,7 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
     transitDir,
     layout,
     { package: { name: pkg.name, version: pkg.version }, preset: pkg.preset, values, credentials: recordCredentials, machineParameters: machineNames },
-    { source: pkg.dir, home, values: machineValues },
+    { source: pkg.dir, home, values: machineValues, auto: Object.fromEntries([...worked].map(([name, w]) => [name, w.value])) },
     { tracked: previous, machine: previousMachine },
     selection.leftOut,
     ignoredByGit(projectDir, layout.tracked.map((f) => f.rel)),
@@ -719,6 +744,7 @@ async function install(flags: Flags, io: TransitCliIo, ask: ((prompt: string) =>
       run: io.presetInstall?.run ?? spawnInstallCommand,
       hostName: io.hostName ?? os.hostname(),
       nexusVersion: io.nexusVersion,
+      host: hostProbeFor(io),
     },
     (text) => line(io.stdout, text),
   );
@@ -729,11 +755,22 @@ async function install(flags: Flags, io: TransitCliIo, ask: ((prompt: string) =>
 /** How a machine value is marked in the parameters list, after its source: it is kept on this machine alone. */
 const THIS_MACHINE = "this machine";
 
-function parameterLines(values: readonly ResolvedValue[], forgotten: readonly string[], machine: ReadonlySet<string>): string[] {
+/** How an `auto` value is listed: what it was worked out as on this host. */
+export function autoValueText(w: WorkedOut): string {
+  if (w.rule === "cpu") return "auto, no limit";
+  if (w.from === "host") return `auto, ${w.value} from the host`;
+  return `auto, ${w.value}, the default: this host gives no memory figure`;
+}
+
+function parameterLines(values: readonly ResolvedValue[], forgotten: readonly string[], machine: ReadonlySet<string>, auto: ReadonlyMap<string, WorkedOut>): string[] {
   const out = ["parameters"];
   if (values.length === 0 && forgotten.length === 0) out.push("  none");
-  const label = (v: ResolvedValue) => (machine.has(v.name) ? `${sourceLabel(v.source)} · ${THIS_MACHINE}` : sourceLabel(v.source));
-  for (const row of columns(values.map((v) => [v.name, displayText(v.value), label(v)]))) out.push(`  ${row}`);
+  const label = (v: ResolvedValue) => (machine.has(v.name) || auto.has(v.name) ? `${sourceLabel(v.source)} · ${THIS_MACHINE}` : sourceLabel(v.source));
+  const text = (v: ResolvedValue) => {
+    const w = auto.get(v.name);
+    return w === undefined ? displayText(v.value) : autoValueText(w);
+  };
+  for (const row of columns(values.map((v) => [v.name, text(v), label(v)]))) out.push(`  ${row}`);
   for (const name of forgotten) out.push(`  forgotten ${name} (this version no longer declares it)`);
   return out;
 }
