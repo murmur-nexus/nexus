@@ -138,7 +138,7 @@ When a program is a script, name its interpreter too, such as `python3` for a Py
 
 | Program | Why |
 |---|---|
-| `npm`, `node` | They need more than their name allowed; the preset's `README.md` says what, under "Extra programs" |
+| `npm`, `node` | They need more than their name allowed. A test that needs them runs in the pull request's CI: see [Tests the capsules cannot run](#tests-the-capsules-cannot-run) |
 | `g++`, `python3.12` | A name holds only letters, digits, `_` and `-` |
 
 ### System packages
@@ -159,6 +159,42 @@ them under `systemPackages` from
 ```bash
 nexus transit preset needs runtime-rust-sdlc --project <project> --json
 ```
+
+### Tests the capsules cannot run
+
+When a card's outcome needs a program no capsule has, such as a `node` test, Plan names the GitHub
+Actions job that runs it on pull requests, and a line that job's log prints when the test passed.
+The project needs a workflow under `.github/workflows/` that runs the test on pull requests:
+
+```yaml
+on:
+  pull_request:
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test 'tests/*.test.mjs'
+```
+
+What the card does depends on that job, on the pull request's latest commit:
+
+| The job | The card |
+|---|---|
+| Is not named by any file under `.github/workflows/` | Goes back to Plan |
+| Has not finished | Waits at Ship, unmerged |
+| Succeeded, and its log shows the line | Merges and leaves Ship |
+| Failed | Goes back to Build, with the log in `.transit/ci-failure.log` |
+| Did not run, was skipped, or succeeded without the line | Stops at Ship for a person |
+
+The card also stops at Ship when no workflow ran on the commit within ten minutes, and when someone
+merged the pull request before the job passed. Ship reads the end of the job's log, at most its
+last 5000 lines and 64 KiB, so the line must be printed late in a long job: give the test its own
+job when the job prints more than that after it.
+
+When no workflow runs the test on pull requests, a person runs it at Host. The pull request lists
+both kinds under `### Not run by the capsules`.
 
 ### The token and the checks
 
