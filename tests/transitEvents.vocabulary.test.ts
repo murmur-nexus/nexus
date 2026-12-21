@@ -205,6 +205,8 @@ test("Transit's own kinds are exactly these, the intervention kinds included (fc
       "effect-met",
       "effect-missed",
       "effect-not-measurable",
+      // f3316fa8: a run killed at its auto memory limit raised it, and the board learned it.
+      "memory-raised",
     ],
   );
   assert.ok((EXECUTION_EVENT_KINDS as readonly string[]).includes("card-reversed"));

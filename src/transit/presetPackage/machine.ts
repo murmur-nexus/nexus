@@ -14,6 +14,7 @@ import path from "node:path";
 import { writeAtomically } from "../cards/atomicWrite.js";
 import { boardFileExcludeLine, planBoardFileExclude } from "../workspace/boardFiles.js";
 import { MACHINE_INSTALL_RECORD } from "../preset/machineValues.js";
+import { LEARNED_LIMITS_FILE } from "../resources/learned.js";
 
 export {
   fillPresetMachineValues,
@@ -77,9 +78,13 @@ export function machineOnlyPaths(machineFiles: readonly string[]): string[] {
   return [MACHINE_INSTALL_RECORD, ...machineFiles];
 }
 
-/** The exclude entries under `.nexus/transit/`: the machine paths, each machine file's `<file>.new` fresh copy, then `MACHINE_GLOBS`. */
+/**
+ * The exclude entries under `.nexus/transit/`: the machine paths, each machine file's
+ * `<file>.new` fresh copy, `MACHINE_GLOBS`, then the board's learned memory limits
+ * (`LEARNED_LIMITS_FILE`), which a daemon writes as it runs.
+ */
 export function machineExcludeEntries(machineFiles: readonly string[]): string[] {
-  return [...machineOnlyPaths(machineFiles), ...machineFiles.map((f) => `${f}.new`), ...MACHINE_GLOBS];
+  return [...machineOnlyPaths(machineFiles), ...machineFiles.map((f) => `${f}.new`), ...MACHINE_GLOBS, LEARNED_LIMITS_FILE];
 }
 
 /**

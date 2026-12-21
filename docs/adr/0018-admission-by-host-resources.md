@@ -98,6 +98,19 @@ the machine, and has to learn what each stage's runs take.
    `capacity.memory_reserve`, divided by `max_concurrent_capsules`. Admission reads these caps as it
    reads any other: nothing here changes. `runtime-rust-sdlc` 0.23.0 puts every stage on `auto`.
 
+5e. **An `auto` memory limit the kernel reaches is raised and learned** (2026-12-21, card f3316fa8).
+   When the kernel kills a process at a capsule's `auto: memory` limit (cgroup `memory.events`
+   `oom_kill`, or a trace line whose `resource_limit` is `cgroup_memory_bytes`), the board raises the
+   limit to the larger of twice it and 1.5 times the run's peak, rounded up to 512 MiB and capped at
+   the host's total memory less `capacity.memory_reserve`, and runs the card again in the same visit,
+   at most twice. The raised limit is kept in `.nexus/transit/learned-limits.json`, a file of the
+   machine, and later runs start at it through a copy of the manifest beside the installed one.
+   It is kept outside the manifest because the installed manifest is the package's, which `preset
+   verify` compares and an install rewrites; and outside the profile key because a run profile is
+   keyed by the manifest's content, and a learned limit that changed the key would start the stage
+   over with no measured run each time it is raised. Admission counts the learned bytes in place of
+   the manifest's caps. A limit given with `--set`, or an edited manifest, is never raised.
+
 6. **The claim-time check is under the machine lock.** The expected demand is written on the lease
    (lease migration 5). The machine budget, under the machine file's write lock it already takes for
    `--max-capsules`, reads the host and every registered lease file's running demand and refuses

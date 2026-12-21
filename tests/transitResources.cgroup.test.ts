@@ -28,6 +28,8 @@ interface Group {
   current?: number;
   peak?: number | null;
   usageUsec?: number;
+  /** Written to `memory.events` with its `oom_kill` line when given; a string is the whole file. */
+  events?: number | string;
 }
 
 function fixture(procs: Proc[], groups: Group[]): { procRoot: string; cgroupRoot: string } {
@@ -42,6 +44,10 @@ function fixture(procs: Proc[], groups: Group[]): { procRoot: string; cgroupRoot
     fs.writeFileSync(path.join(dir, "memory.current"), `${g.current ?? 0}\n`);
     if (g.peak !== null) fs.writeFileSync(path.join(dir, "memory.peak"), `${g.peak ?? g.current ?? 0}\n`);
     fs.writeFileSync(path.join(dir, "cpu.stat"), `usage_usec ${g.usageUsec ?? 0}\nuser_usec 0\nsystem_usec 0\n`);
+    if (g.events !== undefined) {
+      const text = typeof g.events === "string" ? g.events : `low 0\nhigh 0\nmax 3\noom 1\noom_kill ${g.events}\noom_group_kill 0\n`;
+      fs.writeFileSync(path.join(dir, "memory.events"), text);
+    }
   }
   const members = new Map<string, number[]>();
   for (const p of procs) {
@@ -429,4 +435,33 @@ test("a scope named for a pid outside the run is never counted whole: the foreig
     measured: false,
     reason: `cgroup ${scope} also holds pid 77 (sleep 600), which is not part of this run`,
   });
+});
+
+// f3316fa8: a run killed at its memory limit. Each unit's memory.events oom_kill is read; a
+// unit with no file, or no oom_kill line, is left out, and with none the key is absent.
+test("oomKills: each unit's memory.events oom_kill, and a unit without the file or line left out", () => {
+  const h = host();
+  const run = ownScopeRun(100, { events: 2 });
+  const f = fixture([...h.procs, ...run.procs], [...h.groups, ...run.groups]);
+  const sample = cgroupReader(f).sample([100]);
+  assert.ok(sample.gone !== true && sample.measured, JSON.stringify(sample));
+  assert.deepEqual(sample.oomKills, { [run.scope]: 2 });
+
+  // Two units: one counts, one has a memory.events with no oom_kill line, so it is left out.
+  const a = `${APP}/a.scope`;
+  const b = `${APP}/b.scope`;
+  const two = fixture(
+    [...h.procs, { pid: 200, ppid: 10, cgroup: a }, { pid: 201, ppid: 200, cgroup: b }],
+    [...h.groups, { path: a, events: 1 }, { path: b, events: "low 0\nhigh 0\n" }],
+  );
+  const both = cgroupReader(two).sample([200]);
+  assert.ok(both.gone !== true && both.measured, JSON.stringify(both));
+  assert.deepEqual(both.units, [a, b]);
+  assert.deepEqual(both.oomKills, { [a]: 1 });
+
+  // No unit has the file: the key is absent, as on a planted sample.
+  const none = fixture([...h.procs, ...ownScopeRun(300).procs], [...h.groups, ...ownScopeRun(300).groups]);
+  const plain = cgroupReader(none).sample([300]);
+  assert.ok(plain.gone !== true && plain.measured);
+  assert.equal("oomKills" in plain, false);
 });

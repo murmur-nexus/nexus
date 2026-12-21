@@ -3,7 +3,7 @@ import path from "node:path";
 import { isMap, isScalar, parseDocument } from "yaml";
 import type { LaunchProfile } from "./launchProfile.js";
 
-interface OverlayResult {
+export interface OverlayResult {
   text: string;
   changed: boolean;
   conflict?: string;
@@ -348,7 +348,39 @@ export function applyInferenceOverride(manifestText: string, override: Inference
   return changed ? { text: doc.toString({ lineWidth: 0 }), changed: true } : { text: manifestText, changed: false };
 }
 
-// Where a manifest with a preset's inference settings is written: beside the manifest that
+// Sets `capabilities.resources.cgroup_memory_bytes` on a manifest's text: the memory limit a
+// Transit board learned for a capsule run (src/transit/resources/learned.ts), which reaches
+// mur only through the manifest it is given, as the inference settings do. Parsed as
+// applyInferenceOverride is, so every other key and comment is kept. `changed` is false, with
+// the input text, when the manifest already declares `bytes`. Refused (input text unchanged)
+// when the YAML does not parse, or the top level, `capabilities` or `capabilities.resources`
+// is not a mapping.
+export function applyMemoryLimitOverride(manifestText: string, bytes: number): OverlayResult {
+  const doc = parseDocument(manifestText);
+  if (doc.errors.length > 0) {
+    return { text: manifestText, changed: false, refused: `manifest is not valid YAML (${doc.errors[0].message.split("\n")[0]})` };
+  }
+  if (!isMap(doc.contents)) {
+    return { text: manifestText, changed: false, refused: "manifest's top level is not a mapping, so it has no memory limit to set" };
+  }
+  const isEmpty = (node: unknown) => node === undefined || node === null || (isScalar(node) && node.value === null);
+  const capabilities = doc.get("capabilities", true);
+  if (!isEmpty(capabilities) && !isMap(capabilities)) {
+    return { text: manifestText, changed: false, refused: "manifest's capabilities is not a mapping, so its memory limit cannot be set" };
+  }
+  const resources = isMap(capabilities) ? capabilities.get("resources", true) : undefined;
+  if (!isEmpty(resources) && !isMap(resources)) {
+    return { text: manifestText, changed: false, refused: "manifest's capabilities.resources is not a mapping, so its memory limit cannot be set" };
+  }
+  if (doc.getIn(["capabilities", "resources", "cgroup_memory_bytes"]) === bytes) return { text: manifestText, changed: false };
+  // setIn cannot descend into a null value.
+  if (isEmpty(capabilities) && capabilities !== undefined) doc.delete("capabilities");
+  else if (isEmpty(resources) && resources !== undefined) doc.deleteIn(["capabilities", "resources"]);
+  doc.setIn(["capabilities", "resources", "cgroup_memory_bytes"], bytes);
+  return { text: doc.toString({ lineWidth: 0 }), changed: true };
+}
+
+// Where a manifest with a preset's inference settings, or a learned memory limit, is written: beside the manifest that
 // was read, as overlayManifestPath is, so relative paths, murmur.lock and the project store
 // resolve as they do for the original. Named by the copy's own content (`<stem>.nexus-model-
 // <12 hex of its sha256>.yaml`), so a changed manifest or override gets a new file and two

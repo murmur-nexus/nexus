@@ -692,7 +692,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.24.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.25.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -1048,7 +1048,7 @@ The document is one line. It is wrapped here, with four of the six capsules left
 
 ```json
 {"schema":2,
- "package":{"name":"runtime-rust-sdlc","version":"0.24.0"},
+ "package":{"name":"runtime-rust-sdlc","version":"0.25.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -2181,7 +2181,7 @@ The section is left out when no card is listed. A capsule's `return_to` is not l
 
 #### What `capacity` prints
 
-`nexus transit capacity [--project <dir>] [--preset <file>]` prints five sections. It exits 0, 1
+`nexus transit capacity [--project <dir>] [--preset <file>]` prints six sections. It exits 0, 1
 when there is no board or the preset does not load, and 2 on a usage error. It only reads: it never
 creates the board, starts nothing and changes no limit.
 
@@ -2212,6 +2212,10 @@ suggested limits
     cpu  1.5 cores, based on 1 run (now 1.0 cores, reached by a run): --set review_cpu_percent=150
   apply  nexus transit preset install /home/you/presets/demo --project /home/you/src/app --set review_memory_bytes=3221225472 --set review_cpu_percent=150
 
+learned limits
+  from .nexus/transit/learned-limits.json; delete it, or an entry, or --set the parameter, to undo
+  Work  demo-builder  learned: 4 GiB after a run reached 2 GiB
+
 waiting on capacity
   #2 "Fix signup" (Work): capacity: memory: this run may need 3.2 GB; 1.1 GB is free after a 1 GiB reserve and what running capsules may still use; released when memory frees, or once no capsule runs on this machine
 ```
@@ -2222,6 +2226,7 @@ waiting on capacity
 | `running` | Every capsule run on this machine, on any board: what it holds now (`unknown` before its first reading), what it may still grow to, and its expected cores. Another board's run is named by its project folder and stage. A `total` line follows, or `(none)` |
 | `profiles` | One line per stage address that runs something: `measured from <n> runs` with the expected peak, cores, ramp and spacing, `expected_memory (<m> of 3 runs measured)` with the stage's setting, or `caps (<m> of 3 runs measured)` with the caps it uses until then, how many measured runs were counted as their whole Murmur scope (below), and the reason the last run was not measured |
 | `suggested limits` | For each stage address that runs a capsule: the peaks of its measured runs, a suggested memory limit and CPU limit, and how to apply each ([below](#suggested-limits)) |
+| `learned limits` | The memory limits the board raised and keeps, one line per stage address and capsule ([below](#memory-limits-the-board-learns)), or `(none)` |
 | `waiting on capacity` | Each card the next pass would hold on a limit, with its wait line, or `(none)` |
 
 A run that `mur` placed in a scope of its own is measured from that whole scope, Murmur's helper
@@ -2300,6 +2305,84 @@ When the environment variable `NEXUS_TRANSIT_HOST_FACTS` names a JSON file
 `host facts from NEXUS_TRANSIT_HOST_FACTS <file>, not measured` at the top of `host`. With
 `"memAvailableBytes": null`, memory is not checked, as on a host that reports no available memory, and
 `capacity` prints `memory  not checked: NEXUS_TRANSIT_HOST_FACTS <file> gives no memAvailableBytes; …`.
+
+##### Memory limits the board learns
+
+When the kernel kills a capsule's command at a memory limit on [`auto`](preset.md#sizing-a-limit-from-the-host-auto),
+the board raises the limit and keeps it ([When a run reaches its memory limit](../concepts/transit.md#when-a-run-reaches-its-memory-limit)).
+It keeps every raise in one file, `.nexus/transit/learned-limits.json`:
+
+```json
+{
+  "schema": 1,
+  "memory": {
+    "Build": {
+      "rsdlc-builder": { "limitBytes": 4294967296, "reachedBytes": 2147483648 }
+    }
+  }
+}
+```
+
+| Key | What it holds |
+|---|---|
+| `schema` | `1` |
+| `memory.<address>` | The stage address, `Stage` or `Stage.track` |
+| `memory.<address>.<capsule>` | The capsule's `name:` from its manifest |
+| `limitBytes` | The learned limit, in bytes. The board only raises it |
+| `reachedBytes` | The limit of the run the kernel killed, in bytes |
+
+The file holds no host, path or time, so it means the same on any machine. Each `preset install`
+adds `/.nexus/transit/learned-limits.json` to `.git/info/exclude`, so git leaves it out. `preset
+install` never reads, writes or deletes it, and `preset verify` does not list it. A package may not
+ship a file at that path. [`board backup`](#backing-up-and-moving-a-board) carries it. To start
+another clone of the project at the same limits, copy the file into that clone's `.nexus/transit/`.
+
+A run of a stage with a learned limit starts at it, as long as the limit's parameter is `auto`.
+On a host whose total memory less `capacity.memory_reserve` is lower, the run starts at that
+ceiling, and the `learned limits` line adds `; this host gives at most <size>, so runs here start
+at <size>`. The run reaches `mur` through a copy of the manifest beside it,
+`<stem>.nexus-model-<hash>.yaml`; the installed manifest is never written, and the stage's profile
+is not started over. Until three of the stage's runs are measured, the board counts a run as
+needing the learned limit when it checks whether the run fits on the host.
+
+To undo a learned limit, do one of these:
+
+- delete the file, or the capsule's entry in it;
+- give the parameter a number with `--set`: a learned limit never applies to a limit set with
+  `--set`. `--set <name>=auto` makes it apply again.
+
+`capacity` prints `not read: <why>` when the file is not valid JSON, has another `schema`, or holds
+a value that is not a positive whole number of bytes. A driver then starts every run at its `auto`
+limit, says so once in a `warning` line, and never overwrites the file.
+
+Each raise writes a `memory-raised` event on the card, which never needs a person, and a line to
+the driver's output:
+
+```console
+raised     card 3  Build  memory 2 GiB to 4 GiB, peak 2.0 GB, after the kernel killed a process at the limit; runs again; learned for next time
+```
+
+The line ends `its route stands` in place of `runs again` when the run passed or routed elsewhere.
+`logs <card>` prints the event as `memory-raised  Build · memory 2 GiB to 4 GiB, peak 2.0 GB, seen
+by cgroup; runs again; learned for next time`; `seen by` is `cgroup`, `trace` or `both`. The run's
+`capsule-done` event records `memoryLimit`: `{ bytes, source, reached }`, where `source` is
+`auto`, `learned`, `learned-capped`, `set`, `manifest` or `default`, and `reached` is `{ by,
+oomKills, peakBytes }`, or `null` when the kernel killed nothing at the limit.
+
+When the board does not raise the limit, a card that stalls gets one of these added to its reason.
+A run that did not stall gets the same text as a `warning` line instead.
+
+| Case | Added to the stall reason |
+|---|---|
+| Raised twice in this visit already | `; the run reached its memory limit of 8 GiB again (peak 7.9 GB); the board raised it twice in this visit (2 GiB → 4 GiB → 8 GiB) and raises it no further on its own, in case the stage leaks memory: nexus transit retry 3 runs it again at 8 GiB and allows two more raises` |
+| At the host's ceiling | `; the run reached its memory limit of 8 GiB, all this host can give (9 GiB less capacity.memory_reserve 1 GiB): the project needs a machine with more memory` |
+| The host's memory is not known | `; the run reached its memory limit of 2 GiB, and the host's memory is not known, so the board does not raise it` |
+| The file could not be written | `; the run reached its memory limit of 2 GiB, and the learned limit could not be written to <file>: <why>` |
+| Set with `--set` | `; the run reached its memory limit of 2 GiB (peak 2.0 GB) and the kernel killed a process in it; build_memory_bytes was set with --set, so the board leaves it: nexus transit preset install <package> --project <dir> --set build_memory_bytes=4294967296 raises it`. With no package to name: `… so the board leaves it: install the preset again with --set build_memory_bytes=4294967296` |
+| Written in the manifest, or not declared | `; the run reached its memory limit of 2 GiB (peak 3.0 GB) and the kernel killed a process in it; set capabilities.resources.cgroup_memory_bytes: 4831838208 in .nexus/transit/capsules/builder/murmur.yaml` |
+
+On a `fan_out` stage the board learns a raise but runs no track again, and every other case is a
+`warning`: the join decides as before.
 
 #### Whether a card's workspace was released
 
@@ -2934,8 +3017,9 @@ subscriber ops  recovered: delivered to http://127.0.0.1:47123 after failing for
 ```
 
 The board's log also shows `subscriber-registered` and `subscriber-removed`, with who ran the
-command. Drivers write `preset-reloaded` on each reload and `card-capacity-held` when a card starts
-waiting on the machine count, memory, CPU or spacing, whether or not anyone subscribes.
+command. Drivers write `preset-reloaded` on each reload, `card-capacity-held` when a card starts
+waiting on the machine count, memory, CPU or spacing, and [`memory-raised`](#memory-limits-the-board-learns)
+when they raise a capsule's memory limit, whether or not anyone subscribes.
 
 A preset's [`notify`](preset.md#top-level-keys) command runs as before, beside any subscribers.
 

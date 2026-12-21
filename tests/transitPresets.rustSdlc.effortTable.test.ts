@@ -204,8 +204,9 @@ test("S4: the ten shipped manifests keep claude-sonnet-5-5 and set no effort or 
   }
 });
 
-test("S5: DESIGN.md's section for this version holds the table, 0.9.12 is marked superseded, and preset.yaml names no old value", () => {
-  const version = String(asDoc(parseYaml(fs.readFileSync(path.join(PACKAGE, "package.yaml"), "utf8")))?.version);
+test("S5: DESIGN.md's section for 0.24.0, the version that set these values, holds the table, 0.9.12 is marked superseded, and preset.yaml names no old value", () => {
+  // The table came with 0.24.0 and holds in every later version, so its section keeps that name.
+  const version = "0.24.0";
   const design = fs.readFileSync(path.join(PACKAGE, "DESIGN.md"), "utf8");
   const sectionOf = (heading: string): string | undefined => {
     const start = design.indexOf(`\n${heading}\n`);

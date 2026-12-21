@@ -68,6 +68,7 @@ test("peak is the largest memory.peak seen, CPU the largest (latest) usage_usec,
     unmeasured: null,
     wholeScope: false,
     peakCores: 0.0014,
+    oomKills: null,
     samples: 4,
   });
   assert.equal(s.finish("run"), null, "finish forgets the run");
@@ -111,6 +112,7 @@ test("a gone sample keeps the last one, and an unmeasured one keeps its reason",
     unmeasured: "cgroup /x also holds pid 9 (sleep 60), which is not part of this run",
     wholeScope: null,
     peakCores: null,
+    oomKills: null,
     samples: 2,
   });
 });
@@ -256,4 +258,51 @@ test("peakCores: no reading from one sample, across other cgroups, across an unm
   assert.equal(peakCoresOf([[0, { cpu: 0 }], [5000, "not yet"], [10_000, { cpu: 50_000_000 }]]), null);
   assert.equal(peakCoresOf([[0, { cpu: 9_000_000 }], [5000, { cpu: 1_000_000 }]]), null);
   assert.equal(peakCoresOf([[0, { cpu: 9_000_000 }], [5000, { cpu: 1_000_000 }], [10_000, { cpu: 6_000_000 }]]), 1, "counted on from the lower reading");
+});
+
+// f3316fa8: kills at the memory limit. The run's own Murmur scope was made for it, so its
+// largest oom_kill counts whole; any other unit counts only what rose while the run was sampled.
+test("oomKills: a whole scope counts its largest value, another unit its rise; null when no sample read the counter", () => {
+  const clock = { now: 0 };
+  const scope = "/app/murmur-1-0.scope";
+  const kills = (sample: CgroupSample, oomKills: Record<string, number>): CgroupSample => ({ ...sample, oomKills }) as CgroupSample;
+  const own = sampler(
+    scripted([kills(measured(1e8, 1e8, 1, [scope]), { [scope]: 0 }), kills(measured(2e8, 5e8, 2, [scope]), { [scope]: 1 })]).reader,
+    clock,
+  );
+  own.start("run", [1], 0);
+  tick(own);
+  assert.equal(own.finish("run")!.oomKills, 1);
+
+  // A whole scope that already held a kill at its first sample still counts it: the scope is this run's.
+  const early = sampler(scripted([kills(measured(1e8, 1e8, 1, [scope]), { [scope]: 1 })]).reader, clock);
+  early.start("run", [1], 0);
+  assert.equal(early.finish("run")!.oomKills, 1);
+
+  // A shared parent unit had 3 kills before the run; one more while it ran counts 1.
+  const unit = "/u";
+  const shared = sampler(
+    scripted([kills(measured(1e8, 1e8, 1), { [unit]: 3 }), kills(measured(1e8, 2e8, 2), { [unit]: 4 }), kills(measured(1e8, 2e8, 3), { [unit]: 4 })]).reader,
+    clock,
+  );
+  shared.start("run", [1], 0);
+  tick(shared);
+  tick(shared);
+  assert.equal(shared.finish("run")!.oomKills, 1);
+
+  // Two units sum; a unit first seen later counts its rise from then.
+  const twoUnits = (cpu: number): CgroupSample => ({ measured: true, memoryCurrentBytes: 1e8, memoryPeakBytes: 1e8, cpuUsec: cpu, units: [scope, unit], wholeScopes: [scope] });
+  const sum = sampler(
+    scripted([kills(measured(1e8, 1e8, 1, [scope]), { [scope]: 1 }), kills(twoUnits(2), { [scope]: 2, [unit]: 5 }), kills(twoUnits(3), { [scope]: 2, [unit]: 6 })]).reader,
+    clock,
+  );
+  sum.start("run", [1], 0);
+  tick(sum);
+  tick(sum);
+  assert.equal(sum.finish("run")!.oomKills, 3);
+
+  // No sample read the counter.
+  const plain = sampler(scripted([measured(1e8, 1e8, 1)]).reader, clock);
+  plain.start("run", [1], 0);
+  assert.equal(plain.finish("run")!.oomKills, null);
 });

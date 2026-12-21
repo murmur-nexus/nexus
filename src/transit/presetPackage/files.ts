@@ -17,6 +17,7 @@ import { BOARD_GITIGNORE_TEXT } from "../board/gitignore.js";
 import { MACHINE_INSTALL_RECORD, readMachineInstallRecord, stringList, type MachineInstallRecord } from "../preset/machineValues.js";
 import { writeAtomically } from "../cards/atomicWrite.js";
 import { WORKSPACE_LOCATIONS_FILE } from "../workspace/locations.js";
+import { LEARNED_LIMITS_FILE } from "../resources/learned.js";
 import type { LeftOutFile } from "./conditional.js";
 import { CREDENTIAL_VARIABLE, PACKAGE_FILE } from "./manifest.js";
 import type { ParameterValue } from "./values.js";
@@ -37,6 +38,7 @@ export interface PackageFile {
 /** Why a package may not hold `rel`: a path the board itself writes; null when it may. */
 export function reservedPathProblem(rel: string): string | null {
   if (rel === INSTALL_RECORD || rel === MACHINE_INSTALL_RECORD || rel === ".operator-init.json") return `${rel} is the record a nexus command writes there`;
+  if (rel === LEARNED_LIMITS_FILE) return `${rel} is the file of memory limits the board learned`;
   const top = rel.split("/")[0];
   if (top === "board") return `${rel} is under board/, the board's own state`;
   if (top === "docs") return `${rel} is under docs/, where cards' documents land`;

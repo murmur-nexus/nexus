@@ -37,6 +37,13 @@ export interface RunUsage {
   wholeScope: boolean | null;
   /** The most cores used between two samples of the same cgroups; null when no two samples gave a reading. */
   peakCores: number | null;
+  /**
+   * Processes the kernel killed at the run's memory limit while it ran, from its units'
+   * `memory.events` `oom_kill`: a unit that is the run's own Murmur scope counts its largest
+   * value (the scope was made for this run), any other unit its largest less its first.
+   * Summed over every unit seen; null when no sample read the counter.
+   */
+  oomKills: number | null;
   samples: number;
 }
 
@@ -57,6 +64,8 @@ interface Tracked {
   peakCores: number | null;
   /** The measured sample the next cores reading counts from. */
   coresFrom: { at: number; cpuUsec: number; units: readonly string[] } | null;
+  /** Per unit, the first and the largest `oom_kill` seen, and whether a sample counted it as the run's whole scope. */
+  oom: Map<string, { first: number; largest: number; whole: boolean }>;
   samples: number;
 }
 
@@ -87,6 +96,14 @@ function sameUnits(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((unit, i) => unit === b[i]);
 }
 
+/** The kills `t`'s samples saw; null when none read the counter. */
+function oomKillsOf(t: Tracked): number | null {
+  if (t.oom.size === 0) return null;
+  let kills = 0;
+  for (const unit of t.oom.values()) kills += unit.whole ? unit.largest : unit.largest - unit.first;
+  return kills;
+}
+
 function usageOf(t: Tracked): RunUsage {
   let rampMs: number | null = null;
   if (t.peak !== null) {
@@ -103,6 +120,7 @@ function usageOf(t: Tracked): RunUsage {
     unmeasured: t.unmeasured,
     wholeScope: t.measured ? t.wholeScope : null,
     peakCores: t.peakCores,
+    oomKills: oomKillsOf(t),
     samples: t.samples,
   };
 }
@@ -137,6 +155,7 @@ export class RunSampler {
       wholeScope: false,
       peakCores: null,
       coresFrom: null,
+      oom: new Map(),
       samples: 0,
     };
     this.runs.set(key, tracked);
@@ -197,6 +216,15 @@ export class RunSampler {
       if (sample.memoryCurrentBytes > top) t.rises.push({ at, current: sample.memoryCurrentBytes });
       t.current = sample.memoryCurrentBytes;
       if (sample.wholeScopes.length > 0) t.wholeScope = true;
+      for (const [unit, kills] of Object.entries(sample.oomKills ?? {})) {
+        const whole = sample.wholeScopes.includes(unit);
+        const seen = t.oom.get(unit);
+        if (seen === undefined) t.oom.set(unit, { first: kills, largest: kills, whole });
+        else {
+          seen.largest = Math.max(seen.largest, kills);
+          if (whole) seen.whole = true;
+        }
+      }
       readCores(t, at, sample);
     } else {
       t.unmeasured = sample.reason;

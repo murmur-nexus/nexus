@@ -19,11 +19,17 @@ import {
   expectedDemand,
   formatGB,
   formatSize,
+  hostMostMemoryBytes,
+  learnedLimitsFile,
   percentile,
+  readLearnedLimits,
   probeMeasurement,
   stillToGrow,
+  type HostFacts,
+  type HostLimits,
   type RunningDemand,
 } from "./resources/index.js";
+import { shownPath } from "./readiness/index.js";
 import { boardRunning, capacityWaits, formatAge, reservationFor } from "./run/index.js";
 import { errorMessage, line } from "../util.js";
 
@@ -161,6 +167,32 @@ async function runningLines(board: BoardService, running: readonly RunningDemand
   return lines;
 }
 
+/**
+ * The `learned limits` section: the memory limits the board learned
+ * (`.nexus/transit/learned-limits.json`), one line per address and capsule, the preset's
+ * addresses first and in its order, then any other, sorted.
+ */
+export function learnedLimitLines(input: { projectDir: string; preset: Preset; facts: HostFacts | null; limits: HostLimits }): string[] {
+  const transitDir = path.join(input.projectDir, ".nexus", "transit");
+  const lines = [`  from ${shownPath(learnedLimitsFile(transitDir), input.projectDir)}; delete it, or an entry, or --set the parameter, to undo`];
+  const read = readLearnedLimits(transitDir);
+  if (!read.ok) return [...lines, `  not read: ${read.why}`];
+  const order = addresses(input.preset).map((a) => a.address);
+  const learned = Object.keys(read.limits.memory);
+  const sorted = [...order.filter((a) => learned.includes(a)), ...learned.filter((a) => !order.includes(a)).sort()];
+  const most = input.facts === null ? null : hostMostMemoryBytes(input.facts, input.limits);
+  for (const address of sorted) {
+    const capsules = read.limits.memory[address];
+    for (const capsule of Object.keys(capsules).sort()) {
+      const { limitBytes, reachedBytes } = capsules[capsule];
+      let text = `  ${address}  ${capsule}  learned: ${formatSize(limitBytes)} after a run reached ${formatSize(reachedBytes)}`;
+      if (most !== null && limitBytes > most) text += `; this host gives at most ${formatSize(most)}, so runs here start at ${formatSize(most)}`;
+      lines.push(text);
+    }
+  }
+  return lines.length === 1 ? [...lines, "  (none)"] : lines;
+}
+
 /** `nexus transit capacity`: 0 printed, 1 no board or preset, 2 usage. */
 export async function runCapacityCommand(args: readonly string[], io: TransitCliIo): Promise<number> {
   let values: { project?: string; preset?: string; help?: boolean };
@@ -207,10 +239,12 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
     const out: string[] = ["host"];
     const limits = preset.capacity;
     let vcpus: number | null = null;
+    let hostFacts: HostFacts | null = null;
     if (probe === null) {
       out.push("  host rules are off for this command");
     } else {
       const facts = probe.read();
+      hostFacts = facts;
       vcpus = facts.vcpus;
       if (facts.source !== "measured") out.push(`  host facts from ${HOST_FACTS_ENV} ${facts.source.file}, not measured`);
       const reserve = `reserve ${limits.memoryReserveText} (capacity.memory_reserve)`;
@@ -244,6 +278,7 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
         limits: limitSource(path.join(projectDir, ".nexus", "transit"), { library: io.presetLibrary ?? defaultPresetLibrary() }),
       }),
     );
+    out.push("", "learned limits", ...learnedLimitLines({ projectDir, preset, facts: hostFacts, limits }));
     const waiting = (await capacityWaits({ board, preset, host: probe, running: machineRunning })).map(capacityWaitingLine);
     out.push("", CAPACITY_WAITING_HEADER, ...(waiting.length === 0 ? ["  (none)"] : waiting.map((w) => `  ${w}`)));
     io.stdout.write(out.map((l) => `${l}\n`).join(""));

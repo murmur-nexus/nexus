@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.0
+
+- **README.md, "Size a new project", says a new project needs nothing more.** When the kernel kills a run at a memory limit on `auto`, nexus raises the limit, runs the card again, and keeps the new limit in `.nexus/transit/learned-limits.json`, which install keeps out of git. A number given with `--set` is never raised. No setting, stage or manifest changes.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files: README.md, this file, VERSION, the version comment in `preset.yaml` and `.preset-install.json`.
+
 ## 0.24.0
 
 - **Medium is the normal effort, and a stage that needs more gets a better model.** Plan runs `claude-opus-5-5` at `medium` (was `claude-sonnet-5-5` at `high`). Build runs at `high` (was `medium`). Review.standard and Verify run at `medium` (were `high`). Review.careful runs at `medium` (was `xhigh`), so it differs from Review.standard by its model only. Ship.rescue runs at `medium` (was `low`). Thinking stays `enabled` on all six, and the manifests do not change. DESIGN.md, "0.24.0: medium effort, and a better model where a stage needs more", has the table and the reasons.

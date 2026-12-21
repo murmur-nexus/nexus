@@ -125,6 +125,40 @@ An unmeasured run does not count toward the three, so its stage keeps using `exp
 capsule's caps.
 `nexus transit capacity` prints the last unmeasured reason beside the stage.
 
+### When a run reaches its memory limit
+
+A capsule's memory limit is its manifest's `capabilities.resources.cgroup_memory_bytes`. When a
+command of the run needs more, the kernel kills it. The driver sees the kill in either of two
+places:
+
+- the `oom_kill` count in the `memory.events` of the run's cgroups went up while the run ran;
+- the session's `trace.jsonl` has an event whose `resource_limit` is `cgroup_memory_bytes`.
+
+What the board does then depends on where the limit came from:
+
+| The limit | What the board does |
+|---|---|
+| `auto`: the preset package sized it from the host, and nobody set it | Raises it, remembers the new limit for the stage, and runs the stage again when the run failed or would stall. A person does nothing |
+| Set with `--set` at install | Leaves it. When the card stalls, the reason names the limit, the peak and the `--set` that raises it |
+| Written into the manifest by hand, or not declared (mur's 4 GiB) | Leaves it. When the card stalls, the reason names the manifest line to change |
+
+The new limit is the larger of twice the old one and the run's peak × 1.5, rounded up to 512 MiB.
+It is at most the host's total memory less `capacity.memory_reserve`. A limit already at that
+ceiling is not raised: the card stalls, and the reason says the project needs a machine with more
+memory.
+
+A run that passed, or that routes elsewhere, keeps its route, and the new limit applies from the
+next run. A run that failed, or would stall, runs the stage again at the new limit, at the same
+stage and visit and in the card's own conversation, as [`nexus transit
+retry`](../reference/cli.md#acting-on-a-card) does. The board raises a limit at most twice in one visit
+of a stage, counted from the visit's start or the newest `retry`, `rerun` or `restart`. A third
+kill stalls the card, in case the stage leaks memory; `retry` allows two more raises.
+
+The board keeps what it learned in [`learned-limits.json`](../reference/cli.md#memory-limits-the-board-learns),
+by stage address and capsule name. Every later run of that stage starts at the learned limit, on any
+host that has the file. Each raise writes a `memory-raised` event and a `raised` line to the
+driver's output; neither needs a person.
+
 ## Where things are kept
 
 Everything Transit keeps for a board lives under `<project>/.nexus/transit/`. The board's process is
@@ -151,6 +185,7 @@ carries only what git carries. [`nexus transit board backup` and
 | A `tmpdir` workspace, or a `git-worktree` branch | No: both live on the old host only | No: backup refuses until the card is finished or archived |
 | Subscribers and operator capsules | No: set them up again on the new home | No: set them up again on the new home |
 | Capsule sessions and traces | No | No |
+| Memory limits the board learned (`learned-limits.json`) | No: install excludes it from git | Yes |
 | Credentials | No: each host pushes and fetches with its own git credentials | No |
 
 ## See also
