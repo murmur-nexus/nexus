@@ -171,3 +171,11 @@ export {
   type PresetNeedsDocument,
 } from "./needs.js";
 export { runPresetNeedsCommand } from "./needsCommand.js";
+export {
+  neededSystemPackages,
+  PACKAGE_SYSTEMS,
+  SYSTEM_PACKAGE_NAMES,
+  systemPackageProblem,
+  type NeededSystemPackages,
+  type PackageSystem,
+} from "./systemPackages.js";

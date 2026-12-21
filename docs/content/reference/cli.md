@@ -595,7 +595,7 @@ value or writes a file, also with `--no-install`. When one is too low, missing o
 refuses and exits 1:
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.21.0 needs mur 0.16.0 or later and this one is 0.15.0.
+nexus transit preset install: runtime-rust-sdlc 0.22.0 needs mur 0.16.0 or later and this one is 0.15.0.
 nothing was written
 ```
 
@@ -688,7 +688,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.21.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.22.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -1021,7 +1021,8 @@ nexus transit preset needs <source> (--project <dir> | --repo <git url | absolut
 
 `preset needs` prints what a preset package needs as one JSON document, so another program can
 check or provide it before an install. It lists the capsules, the credentials they read, the
-harness logins they use and the parameters still to be given. It writes nothing and asks nothing,
+harness logins they use, the system packages the project names and the parameters still to be
+given. It writes nothing and asks nothing,
 and starts no process unless `--repo` is given.
 
 | Argument or flag | Effect |
@@ -1039,8 +1040,8 @@ nexus transit preset needs <presets>/runtime-rust-sdlc --set transport=set1-proc
 The document is one line. It is wrapped here, with four of the six capsules left out:
 
 ```json
-{"schema":1,
- "package":{"name":"runtime-rust-sdlc","version":"0.21.0"},
+{"schema":2,
+ "package":{"name":"runtime-rust-sdlc","version":"0.22.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -1048,17 +1049,19 @@ The document is one line. It is wrapped here, with four of the six capsules left
   {"name":"GITHUB_TOKEN","declaredAs":["github"],"manifests":["capsules/set1-process/shipper/murmur.yaml","capsules/github/murmur.yaml"]}],
  "harnessLogins":[
   {"driver":"murmur/driver-claude-code","harness":"claude-code","tokenVariable":"CLAUDE_CODE_OAUTH_TOKEN","tokenNotAllowedIn":[]}],
- "requires":{"mur":">=0.16.0","nexus":">=0.2.0"},
+ "systemPackages":[],
+ "requires":{"mur":">=0.16.0","nexus":">=0.5.0"},
  "unresolved":[]}
 ```
 
 | Key | Value |
 |---|---|
-| `schema` | `1`. A change of the document's shape changes this number |
+| `schema` | `2`. A change of the document's shape changes this number |
 | `package` | `name`, and `version`: `null` for a folder with no `package.yaml` |
 | `capsules` | Each capsule the preset's stages and tracks name, in preset order, then each one under [`script_capsules`](preset.md#capsules-only-a-script-runs). Each is listed once |
 | `credentials` | Each variable that `package.yaml` declares, or that a listed manifest reads in a `gateway.api_key`, sorted by name |
 | `harnessLogins` | One entry per driver of the listed manifests with `inference.transport: process`, in capsule order |
+| `systemPackages` | One entry per [`system_packages`](preset.md#parameters) parameter whose value holds a package, in `package.yaml` order. `[]` when none does |
 | `requires` | `mur` and `nexus`: the lowest versions [the package needs](preset.md#the-versions-a-package-needs), as `package.yaml` writes them, such as `">=0.16.0"`. `null` for one it does not name. They are not compared with this machine |
 | `unresolved` | The parameters that still need a value, in `package.yaml` order |
 
@@ -1094,6 +1097,17 @@ A token is enough when `tokenVariable` is set and `tokenNotAllowedIn` is empty. 
 harness must be logged in on the host. See
 [Claude Code with a setup token](#claude-code-with-a-setup-token).
 
+Each entry of `systemPackages`, such as
+`{"system":"apt","parameter":"apt_packages","packages":["libseccomp-dev"]}`:
+
+| Key | Value |
+|---|---|
+| `system` | The package manager the packages are for: `apt` |
+| `parameter` | The parameter that holds them |
+| `packages` | The package names, in the order the value gives them |
+
+Nexus installs none of these packages. The program that prepares the machine installs them.
+
 Each parameter takes the first value found:
 
 1. `--set`
@@ -1117,6 +1131,8 @@ A refusal prints one line per problem on stderr, and nothing on stdout. These ar
 
 - a source, `package.yaml`, `--set` name or value that `preset install` refuses. A path must be
   absolute or start with `~/`, and nothing else about it is checked
+- a value of a `system_packages` parameter that holds an item that is not a package name of its
+  system, from `--set`, the record or the default
 - a preset file that does not follow the preset rules once its parameters are filled in. While a
   parameter with no value is named in the preset file, only a `version` nexus does not read and a
   malformed `roster` are refused

@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Document, type Node } from "yaml";
 
+import { PACKAGE_SYSTEMS, systemPackageProblem, type PackageSystem } from "./systemPackages.js";
 import type { ParameterValue } from "./values.js";
 import { errorMessage } from "../../util.js";
 
@@ -59,6 +60,8 @@ export interface PackageParameter {
   min: number | null;
   /** integer only: the largest value allowed; null when there is no bound. */
   max: number | null;
+  /** list only: the system whose package names the items are (`system_packages:`); null for any other parameter. */
+  systemPackages: PackageSystem | null;
 }
 
 /** A credential the package's files name as `{{ credential.<name> }}`; the install writes the variable that holds it, never its value. */
@@ -131,7 +134,7 @@ const TOP_KEYS = new Set(["format", "name", "version", "description", "preset", 
 const REQUIRES_KEYS = ["mur", "nexus"] as const;
 const CONDITIONAL_KEYS = new Set(["path", "when"]);
 const CREDENTIAL_KEYS = new Set(["name", "default", "description"]);
-const PARAMETER_KEYS = new Set(["name", "type", "question", "default", "default_from", "exists", "contains", "create", "pattern", "options", "min", "max"]);
+const PARAMETER_KEYS = new Set(["name", "type", "question", "default", "default_from", "exists", "contains", "create", "pattern", "options", "min", "max", "system_packages"]);
 const GIT_SOURCES = new Set(["origin-github-repo", "origin-head-branch", "user-email"]);
 
 type Path = (string | number)[];
@@ -271,11 +274,17 @@ export function parsePackageText(text: string, file: string, dir: string): Prese
     if (!Array.isArray(top.parameters)) problem(["parameters"], "must be a list");
     else {
       const seen = new Set<string>();
+      const systems = new Map<PackageSystem, string>();
       top.parameters.forEach((raw, i) => {
         const p = readParameter(raw, ["parameters", i], problem, scalarSource);
         if (p === null) return;
         if (seen.has(p.name)) problem(["parameters", i, "name"], `${p.name} is declared twice`);
         seen.add(p.name);
+        if (p.systemPackages !== null) {
+          const first = systems.get(p.systemPackages);
+          if (first !== undefined) problem(["parameters", i, "system_packages"], `${p.systemPackages} is already given to ${first}; a package has one parameter per system`);
+          else systems.set(p.systemPackages, p.name);
+        }
         parameters.push(p);
       });
     }
@@ -512,6 +521,14 @@ function readParameter(
   only("options", ["select"]);
   only("min", ["integer"]);
   only("max", ["integer"]);
+  only("system_packages", ["list"]);
+
+  let systemPackages: PackageSystem | null = null;
+  if (r.system_packages !== undefined && type === "list") {
+    if (typeof r.system_packages !== "string" || !(PACKAGE_SYSTEMS as readonly string[]).includes(r.system_packages)) {
+      fail([...at, "system_packages"], `must be one of ${PACKAGE_SYSTEMS.join(", ")}, got ${JSON.stringify(r.system_packages)}`);
+    } else systemPackages = r.system_packages as PackageSystem;
+  }
 
   let options: string[] | null = null;
   if (type === "select") {
@@ -583,7 +600,11 @@ function readParameter(
       const items: unknown = r.default;
       if (!Array.isArray(items) || !items.every((i) => typeof i === "string" && /^[^\s,]+$/.test(i))) {
         fail([...at, "default"], `must be a list of text items without spaces or commas, such as [], got ${JSON.stringify(items)}`);
-      } else def = items.join(" ");
+      } else {
+        const wrong = systemPackages === null ? undefined : (items as string[]).map((i) => systemPackageProblem(systemPackages!, i)).find((why) => why !== null);
+        if (wrong !== undefined && wrong !== null) fail([...at, "default"], wrong);
+        else def = items.join(" ");
+      }
     } else if (typeof r.default !== "string") {
       fail([...at, "default"], `must be a string (quote it), got ${JSON.stringify(r.default)}`);
     } else if (type === "select" && options !== null && !options.includes(r.default)) {
@@ -601,8 +622,15 @@ function readParameter(
     else fail([...at, "default_from"], `must be env:<NAME>, git:origin-github-repo, git:origin-head-branch or git:user-email, got ${JSON.stringify(v)}`);
   }
 
+  if (systemPackages !== null) {
+    // The system's name rule is the pattern, and the packages belong to the project, not to one machine.
+    if (r.pattern !== undefined) fail([...at, "pattern"], `a system_packages parameter takes no pattern: each item must be ${article(systemPackages)} ${systemPackages} package name`);
+    if (r.default_from !== undefined && r.default_from !== null) fail([...at, "default_from"], "a system_packages parameter takes no default_from: the packages belong to the project");
+    if (r.default === undefined || r.default === null) fail(at, "default is required for a system_packages parameter; [] is none");
+  }
+
   if (before.count > 0) return null;
-  return { name, type, question, default: def, defaultFrom, exists, contains, create, pattern, options, min, max };
+  return { name, type, question, default: def, defaultFrom, exists, contains, create, pattern, options, min, max, systemPackages };
 }
 
 /** "an" before a word starting with a vowel, else "a". */

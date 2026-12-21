@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 
 import type { DefaultFrom, PackageParameter } from "./manifest.js";
+import { systemPackageProblem } from "./systemPackages.js";
 
 /**
  * A value after install: the expanded absolute path for a path, a boolean for a boolean, a
@@ -164,7 +165,8 @@ export function parseWholeNumber(raw: string): number | null {
  * with `create: true` an absent directory passes when it can be made (`cannotMake`), and
  * comes back in `create`. With `onDisk: false` a path is only expanded: the disk is never
  * looked at, and `create` is null. A list's items are separated by spaces or commas, the
- * first of repeated ones is kept, and an empty list is right.
+ * first of repeated ones is kept, and an empty list is right. A `system_packages` list also
+ * holds each item to its system's package-name rule.
  */
 export function checkValue(param: PackageParameter, raw: ParameterValue, opts: { home: string; answering?: boolean; onDisk?: boolean }): CheckResult {
   switch (param.type) {
@@ -200,6 +202,11 @@ export function checkValue(param: PackageParameter, raw: ParameterValue, opts: {
       const whole = param.pattern === null ? null : new RegExp(`^(?:${param.pattern})$`);
       const wrong = whole === null ? undefined : items.find((i) => !whole.test(i));
       if (wrong !== undefined) return { ok: false, why: `holds ${JSON.stringify(wrong)}, which does not match the pattern ${param.pattern}` };
+      if (param.systemPackages !== null) {
+        const system = param.systemPackages;
+        const why = items.map((i) => systemPackageProblem(system, i)).find((w) => w !== null);
+        if (why !== undefined && why !== null) return { ok: false, why };
+      }
       return { ok: true, value: items.join(" "), create: null };
     }
     case "path": {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.0
+
+- **New setting: `apt_packages`,** the Debian or Ubuntu packages this machine must have for the project to compile, such as `libseccomp-dev`. The default is none. Each item must be an apt package name, so `-y`, `foo;rm`, `http://x` or `libfoo=1.0` is refused. README.md, "System packages", says more.
+- **nexus installs none of them.** `nexus transit preset needs runtime-rust-sdlc --project <project> --json` (or `--repo <url>`) lists them under `systemPackages`, for whoever prepares the machine.
+- **Preflight names the missing ones.** When the tests of the trunk do not compile, `board.sh preflight` and `board.sh start` end the `MISSING` line with `; apt_packages names packages this machine does not have: <a>, <b>`, for the packages `dpkg-query` says this machine lacks. Without `dpkg-query` nothing is added.
+- **`requires.nexus` is `>=0.5.0`** (was `>=0.2.0`): an older nexus refuses the package, because it does not know `system_packages`.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …`, adding `--set apt_packages=<packages>` if the project needs some, and commit the changed files: `scripts/board.conf`, `scripts/preflight.sh`, the version comment in `preset.yaml`, `.preset-install.json`, README.md, this file and VERSION.
+
 ## 0.21.0
 
 - **The stages no longer warn `W-RUN-002` on Claude Code 2.1.347 and 2.1.353.** The `set1-process` manifests pin `murmur/driver-claude-code` 0.16.0 (was 0.15.0), which is tested against both. The locks follow.
