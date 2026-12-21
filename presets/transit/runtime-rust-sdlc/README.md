@@ -1,4 +1,4 @@
-# runtime-rust-sdlc 0.21.0
+# runtime-rust-sdlc 0.22.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -25,8 +25,10 @@ pushes holds one, so a project may ignore `contracts/` or use a folder of that n
 
 ## What you need
 
-- `mur` from murmur v0.16.0 or later, and a nexus newer than 0.3.0
+- `mur` from murmur v0.16.0 or later, and nexus 0.5.0 or later
 - rustup with `rustfmt` and `clippy`, `git`, `jq` and a C compiler
+- The system libraries the project links, such as `libseccomp-dev`. Name them in `apt_packages`
+  ("System packages")
 - A Claude Code login, or an Anthropic API key
 - A GitHub token for the project's repository
 
@@ -99,6 +101,27 @@ and any other program that needs more than its name.
 `board.sh start` checks most programs with `<program> --version`. When that fails on this machine too,
 as it does for `openssl` and `tmux`, the program cannot be checked: the start prints a `note` and goes
 on.
+
+## System packages
+
+`apt_packages` names the Debian or Ubuntu packages this machine must have for the project to compile,
+such as a library the project links: `libseccomp-dev`. It is recorded in the project, like every
+setting.
+
+| To | Do |
+|---|---|
+| Name packages | Install again with `--set apt_packages=libseccomp-dev,zlib1g-dev` |
+| Name none | Install again with `--set apt_packages=` |
+| See what a project names | `nexus transit preset needs runtime-rust-sdlc --project <project> --json`, or `--repo <url>`, under `systemPackages` |
+
+Each item must be an apt package name: lower-case letters, digits, `+`, `-` and `.`, starting with a
+letter or digit, at least two characters. The install refuses anything else, such as `-y`, `foo;rm`,
+`http://x` or `libfoo=1.0`, and writes nothing.
+
+nexus installs none of these packages and needs no root. A person, or the program that prepares the
+machine, reads them from `preset needs` and installs them. When the tests of the trunk do not compile,
+`board.sh preflight` and `board.sh start` add the packages that `dpkg-query` says this machine does not
+have to the `MISSING` line. On a machine without `dpkg-query` they add nothing.
 
 ## Build output
 

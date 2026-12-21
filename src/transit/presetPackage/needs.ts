@@ -1,6 +1,6 @@
 // What a preset package needs before an install of it can run: the capsules its preset and
-// scripts run, the credentials those read, the harness logins their drivers use and the mur
-// and nexus versions it asks for. Worked out in memory from the package's own files, the
+// scripts run, the credentials those read, the harness logins their drivers use, the system
+// packages the project names and the mur and nexus versions it asks for. Worked out in memory from the package's own files, the
 // `--set` values, the values and credential variables a project recorded (projectRecord.ts
 // reads them) and the package's defaults: nothing is written, started or asked, no machine's
 // values, folders or environment are read, and a parameter with no value that decides part
@@ -20,11 +20,12 @@ import type { InstallRecord, PackageFile } from "./files.js";
 import { CREDENTIAL_VARIABLE, type PackageParameter, type PackageRequires, type PresetPackage } from "./manifest.js";
 import { isInside, machineParameters, outsideProblem, packageFileProblems, referenceWhere, renderPackageFiles, typedValues } from "./render.js";
 import { parameterPlaceholders, textOf, type SubstitutionValue } from "./substitute.js";
+import { neededSystemPackages, type NeededSystemPackages } from "./systemPackages.js";
 import { packageValues } from "./values.js";
 import { errorMessage } from "../../util.js";
 
 /** The `schema` of `PresetNeedsDocument`. A change of the document's shape is a new number. */
-export const NEEDS_SCHEMA = 1;
+export const NEEDS_SCHEMA = 2;
 
 /** The one document `nexus transit preset needs --json` prints. */
 export interface PresetNeedsDocument {
@@ -36,6 +37,12 @@ export interface PresetNeedsDocument {
   credentials: NeededCredential[];
   /** One per process driver, in capsule order. */
   harnessLogins: NeededLogin[];
+  /**
+   * The system packages the project names: one entry per `system_packages` parameter whose
+   * value holds a package, in `package.yaml` order; empty when none does. nexus installs none
+   * of them: whatever prepares the machine does.
+   */
+  systemPackages: NeededSystemPackages[];
   /** The lowest versions the package declares, as written (">=1.2.0"); null when it names none. */
   requires: PackageRequires;
   /** The parameters with no value that decide something above, in `package.yaml` order. */
@@ -372,6 +379,7 @@ export function presetNeeds(
       capsules,
       credentials: [...needed.values()].sort(byName),
       harnessLogins: logins,
+      systemPackages: neededSystemPackages(pkg.parameters, byParameter),
       requires: pkg.requires,
       unresolved: pkg.parameters.map((p) => p.name).filter((n) => unresolved.has(n)),
     },

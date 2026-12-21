@@ -1,4 +1,4 @@
-// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.21.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, the extra programs its tests run named, contracts kept off the remote, and changelogs left out of the touch lock) with no
+// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.22.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, the extra programs its tests run and the apt packages it compiles with named, contracts kept off the remote, and changelogs left out of the touch lock) with no
 // installer of its own. Installed with every parameter given, it renders every value where
 // the old installer's sed put it, leaves no placeholder, and loads. c1a4b55f: it names its
 // GitHub credential `github`, and a board picks the variable with --credential.
@@ -80,7 +80,7 @@ test("S7: runtime-rust-sdlc installs with every parameter given, renders every v
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /runtime-rust-sdlc 0\.21\.0 into .* \(first install\)/);
+  assert.match(r.out, /runtime-rust-sdlc 0\.22\.0 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
@@ -185,15 +185,16 @@ test("every agent capsule of both manifest sets keeps its conversation, so a ret
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.21.0");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.21.0");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# runtime-rust-sdlc 0\.21\.0\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# runtime-rust-sdlc 0.21.0");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.21.0");
+  assert.equal(pkg.version, "0.22.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.22.0");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# runtime-rust-sdlc 0\.22\.0\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# runtime-rust-sdlc 0.22.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.22.0");
   const buildOutput = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Build output\n([^]*?)^## /m)![1];
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
   assert.equal(pkg.requires.mur, ">=0.16.0");
+  assert.equal(pkg.requires.nexus, ">=0.5.0");
   assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version, pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
     { path: "proving/", when: { proving: true } },
@@ -230,6 +231,9 @@ test("S7: the package declares every parameter with a question, and carries no i
   );
   assert.match(byName.get("transport")!.question, /installed manifest set/);
   assert.deepEqual([byName.get("extra_programs")!.type, byName.get("extra_programs")!.default], ["list", ""]);
+  const apt = byName.get("apt_packages")!;
+  assert.deepEqual([apt.type, apt.systemPackages, apt.default, apt.pattern, apt.defaultFrom], ["list", "apt", "", null, null]);
+  assert.equal(byName.get("extra_programs")!.systemPackages, null);
   assert.match(pkg.afterInstall[0], /^the project needs AGENTS\.md and a committed Cargo\.lock \(README\.md, "What you need"\); /);
   assert.equal(byName.get("trunk")!.default, "main");
   assert.deepEqual(byName.get("trunk")!.defaultFrom, { kind: "git", what: "origin-head-branch" });
@@ -366,4 +370,13 @@ test("7eeef3bb S9: signoff, release_note and allow_merge on render into board.co
   const shipper = parseYaml(fs.readFileSync(path.join(transit, "capsules", "set2-http", "shipper", "murmur.yaml"), "utf8")) as Manifest;
   // The rescue capsule never merges (0.9.3): with allow_merge on, only `ship.sh check` merges, after CI.
   assert.equal(shipper.artifacts.find((a) => a.name === "murmur/tool-github")!.config!.allow_merge, false);
+});
+
+test("e05f7857: no file of the package, and no file of src/transit/presetPackage/, installs a package or runs as root", () => {
+  const forbidden = /apt-get|apt install|dpkg (-i|--install)|\bsudo\b/;
+  const src = path.resolve(import.meta.dirname, "..", "src", "transit", "presetPackage");
+  for (const file of [...walk(PACKAGE), ...walk(src)]) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.equal(forbidden.exec(text)?.[0], undefined, file);
+  }
 });
