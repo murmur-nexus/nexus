@@ -1,0 +1,12 @@
+name: ci
+on:
+  pull_request:
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test
+      # A directory is not a test file to node 22: the quoted glob is expanded by node itself.
+      - run: node --test 'tests/*.test.mjs'

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.0
+
+- **New criterion kind: `ci`.** When a behaviour needs a program no capsule has, such as `node` or `npm`, Plan writes it as kind `ci`, naming the GitHub Actions check that runs it and a line its log prints only when the test ran: ``ci: check `test` shows `llms.txt has no HTML comments` ``. When no workflow runs it on pull requests, it is kind `host`. Plan no longer replaces such a criterion with a search of the source.
+- **Route refuses a `ci` criterion it cannot hold to account:** one whose cell does not have that shape, or whose check no file under `.github/workflows/` names. The card goes back to Plan with the reason.
+- **Verify does not run a `ci` criterion or stand in for it.** Its outcome is `CI`. Verify rejects with `Track: Plan` any criterion about behaviour that only a read or a search of source observes, and any `ci` criterion it could have run itself. A success needs every criterion PASS, NOTE or CI, and at least one PASS or CI.
+- **Ship waits for the named check, whatever `full_suite` is.** The pull request merges, and the card leaves Ship, only when that check succeeded on the head commit and its log shows the line. A new head (a CI fix, a rebase) is proved again. A failed check goes back to Build with its log. A check that never ran, was skipped, or ran without the line stops the card for a person, and so does a pull request a person merged before the check held. Ship's notes name the checks it waits for and what proved each criterion; with `allow_merge=false` the owner note says which checks to wait for. A contract with no `ci` row ships as before.
+- **The pull request body has a section `### Not run by the capsules`,** listing every `ci` and `host` criterion and what proves it, or saying that the capsules ran every criterion.
+- **The proving kit has four more cards** (`verify-ci-criterion`, `verify-rejects-source-search`, `control-ci-criterion`, `planted-source-search`), their fixtures, and a workflow in the proving project: 156 files.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files: `scripts/lib.sh`, `scripts/route.sh`, `scripts/ship.sh`, `capsules/instructions/planner.md`, `verifier.md`, `builder.md` and `reviewer.md`, `preset.yaml`, `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. No manifest changes, so no machine needs its capsule folders refreshed for this.
+
 ## 0.25.0
 
 - **README.md, "Size a new project", says a new project needs nothing more.** When the kernel kills a run at a memory limit on `auto`, nexus raises the limit, runs the card again, and keeps the new limit in `.nexus/transit/learned-limits.json`, which install keeps out of git. A number given with `--set` is never raised. No setting, stage or manifest changes.
