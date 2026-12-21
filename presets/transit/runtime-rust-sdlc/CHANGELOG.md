@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0
+
+- **Medium is the normal effort, and a stage that needs more gets a better model.** Plan runs `claude-opus-5-5` at `medium` (was `claude-sonnet-5-5` at `high`). Build runs at `high` (was `medium`). Review.standard and Verify run at `medium` (were `high`). Review.careful runs at `medium` (was `xhigh`), so it differs from Review.standard by its model only. Ship.rescue runs at `medium` (was `low`). Thinking stays `enabled` on all six, and the manifests do not change. DESIGN.md, "0.24.0: medium effort, and a better model where a stage needs more", has the table and the reasons.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files: the stage settings and version comment in `preset.yaml`, `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. No manifest changes, so no machine needs its capsule folders refreshed for this. A run already started keeps the settings it started with; `nexus transit retry` and `rerun` start on the new ones.
+
 ## 0.23.0
 
 - **The capsules are sized from the host when nobody sets a limit.** Every stage's CPU and memory setting (`plan|build|review|verify|ship_cpu_percent` and `_memory_bytes`) is `auto` by default. On `auto` a capsule manifest declares no `cgroup_cpu_percent`, so the kernel shares the cores among the running capsules, and `cgroup_memory_bytes` is the host's total memory less `capacity.memory_reserve`, divided by `max_concurrent_capsules`, rounded down to 512 MiB. Each machine works the numbers out when it installs. Where the host gives no memory figure, a memory setting on `auto` is 2 GiB. A number given with `--set` is kept as before, and `--set <name>=auto` goes back.
@@ -15,8 +20,7 @@
 - **nexus installs none of them.** `nexus transit preset needs runtime-rust-sdlc --project <project> --json` (or `--repo <url>`) lists them under `systemPackages`, for whoever prepares the machine.
 - **Preflight names the missing ones.** When the tests of the trunk do not compile, `board.sh preflight` and `board.sh start` end the `MISSING` line with `; apt_packages names packages this machine does not have: <a>, <b>`, for the packages `dpkg-query` says this machine lacks. Without `dpkg-query` nothing is added.
 - **`requires.nexus` is `>=0.5.0`** (was `>=0.2.0`): an older nexus refuses the package, because it does not know `system_packages`.
-- **Medium is the normal effort, and a stage that needs more gets a better model.** Plan runs `claude-opus-5-5` at `medium` (was `claude-sonnet-5-5` at `high`). Build runs at `high` (was `medium`). Review.standard and Verify run at `medium` (were `high`). Review.careful runs at `medium` (was `xhigh`), so it differs from Review.standard by its model only. Ship.rescue runs at `medium` (was `low`). Thinking stays `enabled` on all six, and the manifests do not change. DESIGN.md, "0.22.0: medium effort, and a better model where a stage needs more", has the table and the reasons.
-- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …`, adding `--set apt_packages=<packages>` if the project needs some, and commit the changed files: `scripts/board.conf`, `scripts/preflight.sh`, the stage settings and version comment in `preset.yaml`, `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. No manifest changes, so no machine needs its capsule folders refreshed for this. A run already started keeps the settings it started with; `nexus transit retry` and `rerun` start on the new ones.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …`, adding `--set apt_packages=<packages>` if the project needs some, and commit the changed files: `scripts/board.conf`, `scripts/preflight.sh`, the version comment in `preset.yaml`, `.preset-install.json`, README.md, this file and VERSION.
 
 ## 0.21.0
 

@@ -363,7 +363,7 @@ Cost of the fourth: the second of two cards that run side by side is rebased and
 
 ## 0.9.12: effort and thinking per stage
 
-Superseded by 0.22.0: medium effort, and a better model where a stage needs more. Kept as the record of the first values.
+Superseded by 0.24.0: medium effort, and a better model where a stage needs more. Kept as the record of the first values.
 
 The rule: a stage or track that names a `model` in `preset.yaml` also states `effort` and `thinking`. Such a stage takes neither from its manifest, and the manifests set neither, so the value a stage runs at is always the one written beside its model.
 
@@ -529,7 +529,7 @@ Known limits:
 - The rebase before Build keeps both sides of every changelog conflict: two version sections may be mixed, a removed line may come back, and a line both sides edited stands in both wordings. `builder.md` tells Build to check its own entry.
 - A clone Nexus makes again has no attributes until the next script stage, so a changelog conflict before Build stalls that card.
 
-## 0.22.0: medium effort, and a better model where a stage needs more
+## 0.24.0: medium effort, and a better model where a stage needs more
 
 | Stage or track | Model | Effort | Thinking | Was | Why |
 |---|---|---|---|---|---|
@@ -544,8 +544,8 @@ The reasoning: medium is the board's normal effort. Where a stage needs more, it
 
 What a later round should measure:
 
-- Tokens per stage with `nexus transit cost --by stage,track,model`, against the same cards on 0.21.0.
-- Returns to Plan and to Build per card, against 0.21.0.
+- Tokens per stage with `nexus transit cost --by stage,track,model`, against the same cards on 0.23.0.
+- Returns to Plan and to Build per card, against 0.23.0.
 
 ## 11. Validation
 
