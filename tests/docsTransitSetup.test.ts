@@ -44,7 +44,7 @@ after(() => {
 });
 
 const CARD = "crd_0123456789abcdef0123456789abcdef";
-// runtime-rust-sdlc 0.23.0 places both manifest sets; with the CPU and memory limits on auto, worked out on each
+// runtime-rust-sdlc 0.24.0 places both manifest sets; with the CPU and memory limits on auto, worked out on each
 // machine, every capsule manifest of each set is a machine file, the shippers' too.
 const MACHINE_MANIFESTS = ["set1-process", "set2-http"].flatMap((set) =>
   ["builder", "planner", "reviewer", "shipper", "verifier"].map((c) => `.nexus/transit/capsules/${set}/${c}/murmur.yaml`),

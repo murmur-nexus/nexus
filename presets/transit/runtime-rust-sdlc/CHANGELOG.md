@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0
+
+- **Medium is the normal effort, and a stage that needs more gets a better model.** Plan runs `claude-opus-5-5` at `medium` (was `claude-sonnet-5-5` at `high`). Build runs at `high` (was `medium`). Review.standard and Verify run at `medium` (were `high`). Review.careful runs at `medium` (was `xhigh`), so it differs from Review.standard by its model only. Ship.rescue runs at `medium` (was `low`). Thinking stays `enabled` on all six, and the manifests do not change. DESIGN.md, "0.24.0: medium effort, and a better model where a stage needs more", has the table and the reasons.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files: the stage settings and version comment in `preset.yaml`, `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. No manifest changes, so no machine needs its capsule folders refreshed for this. A run already started keeps the settings it started with; `nexus transit retry` and `rerun` start on the new ones.
+
 ## 0.23.0
 
 - **The capsules are sized from the host when nobody sets a limit.** Every stage's CPU and memory setting (`plan|build|review|verify|ship_cpu_percent` and `_memory_bytes`) is `auto` by default. On `auto` a capsule manifest declares no `cgroup_cpu_percent`, so the kernel shares the cores among the running capsules, and `cgroup_memory_bytes` is the host's total memory less `capacity.memory_reserve`, divided by `max_concurrent_capsules`, rounded down to 512 MiB. Each machine works the numbers out when it installs. Where the host gives no memory figure, a memory setting on `auto` is 2 GiB. A number given with `--set` is kept as before, and `--set <name>=auto` goes back.
