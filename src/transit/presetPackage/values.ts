@@ -11,6 +11,17 @@ import path from "node:path";
 import type { DefaultFrom, PackageParameter } from "./manifest.js";
 import { systemPackageProblem } from "./systemPackages.js";
 
+/** The value an integer parameter with `auto:` takes when the host is to size it (auto.ts works it out). */
+export const AUTO = "auto";
+
+/**
+ * What a parameter falls back to when nothing gives it a value: `auto` for a parameter that
+ * declares `auto:`, else its `default` (null when it has none).
+ */
+export function fallbackValue(p: PackageParameter): ParameterValue | null {
+  return p.auto !== null ? AUTO : p.default;
+}
+
 /**
  * A value after install: the expanded absolute path for a path, a boolean for a boolean, a
  * safe integer for an integer, a list's items joined by one space ("" for none), else the text.
@@ -180,6 +191,7 @@ export function checkValue(param: PackageParameter, raw: ParameterValue, opts: {
       return { ok: false, why: opts.answering === true ? "is not yes or no" : "is not true or false" };
     }
     case "integer": {
+      if (param.auto !== null && String(raw).trim() === AUTO) return { ok: true, value: AUTO, create: null };
       const n = typeof raw === "number" ? (Number.isSafeInteger(raw) ? raw : null) : typeof raw === "string" ? parseWholeNumber(raw) : null;
       if (n === null) return { ok: false, why: "is not a whole number" };
       if (param.min !== null && n < param.min) return { ok: false, why: `is below the smallest value ${param.min}` };
@@ -356,7 +368,7 @@ export function packageValues(
   for (const p of parameters) {
     const set = sets.get(p.name);
     const rec = p.type !== "path" && Object.hasOwn(recorded, p.name) ? recorded[p.name] : undefined;
-    const raw = set ?? rec ?? p.default;
+    const raw = set ?? rec ?? fallbackValue(p);
     if (raw === null) {
       out.unset.add(p.name);
       continue;
@@ -374,10 +386,11 @@ export const ANSWER_TRIES = 3;
 
 /** The hint after an integer's question: its range, as far as `min` and `max` give one. */
 function wholeNumberHint(p: PackageParameter): string {
-  if (p.min !== null && p.max !== null) return ` (a whole number from ${p.min} to ${p.max})`;
-  if (p.min !== null) return ` (a whole number, at least ${p.min})`;
-  if (p.max !== null) return ` (a whole number, at most ${p.max})`;
-  return " (a whole number)";
+  const auto = p.auto === null ? "" : `, or ${AUTO}`;
+  if (p.min !== null && p.max !== null) return ` (a whole number from ${p.min} to ${p.max}${auto})`;
+  if (p.min !== null) return ` (a whole number, at least ${p.min}${auto})`;
+  if (p.max !== null) return ` (a whole number, at most ${p.max}${auto})`;
+  return ` (a whole number${auto})`;
 }
 
 function promptFor(p: PackageParameter, fallback: ParameterValue | null): string {
@@ -431,7 +444,8 @@ export async function resolveValues(parameters: readonly PackageParameter[], opt
       const v = defaultFromValue(p.defaultFrom, opts.projectDir, env);
       if (v !== null) fallback = { raw: v, source: { kind: "default-from", from: p.defaultFrom } };
     }
-    if (fallback === null && p.default !== null) fallback = { raw: p.default, source: { kind: "default" } };
+    const fallen = fallbackValue(p);
+    if (fallback === null && fallen !== null) fallback = { raw: fallen, source: { kind: "default" } };
     if (opts.ask !== null) {
       let shownDefault: ParameterValue | null = null;
       if (fallback !== null) {

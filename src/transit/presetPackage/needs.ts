@@ -22,6 +22,7 @@ import { isInside, machineParameters, outsideProblem, packageFileProblems, refer
 import { parameterPlaceholders, textOf, type SubstitutionValue } from "./substitute.js";
 import { neededSystemPackages, type NeededSystemPackages } from "./systemPackages.js";
 import { packageValues } from "./values.js";
+import { boardShareOf, workOutAutoValues } from "./auto.js";
 import { errorMessage } from "../../util.js";
 
 /** The `schema` of `PresetNeedsDocument`. A change of the document's shape is a new number. */
@@ -222,7 +223,8 @@ export function presetNeeds(
 
   // 2. Every file rendered, the placeholders of parameters with no value left as written.
   // Where those stand is judged first, in a render that fills them with a stand-in.
-  const typed = typedValues(pkg, values);
+  // An `auto` value is worked out for no host: each takes its parameter's `default`, and no host fact is read.
+  const typed = typedValues(pkg, values, workOutAutoValues(pkg, values, boardShareOf(""), null));
   const credentials = new Map(declared.credentials.map((c) => [c.name, c.variable]));
   const filled = new Map(typed);
   for (const p of pkg.parameters) if (unset.has(p.name)) filled.set(p.name, standIn(p));

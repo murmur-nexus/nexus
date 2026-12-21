@@ -10,9 +10,14 @@ import { installSource, readInstallRecord, readMatchingMachineRecord, readRegula
 import type { PackageParameter, PresetPackage } from "./manifest.js";
 import { readPackageSource } from "./readSource.js";
 import { compareVersions } from "./version.js";
+import { isAuto } from "./auto.js";
 
-/** How one limit is changed: with a package parameter, or by hand because of `why`. */
-export type LimitParameter = { kind: "set"; parameter: PackageParameter } | { kind: "edit"; why: string };
+/**
+ * How one limit is changed: with a package parameter, or by hand because of `why`. `auto`
+ * is whether the board's tracked record holds `auto` for that parameter: the host sizes it,
+ * and nothing needs setting.
+ */
+export type LimitParameter = { kind: "set"; parameter: PackageParameter; auto: boolean } | { kind: "edit"; why: string };
 
 export interface LimitSource {
   /** The package folder `preset install` takes, absolute; null when no install can apply a value. */
@@ -107,7 +112,7 @@ function parametersOf(manifestFile: string, transitDir: string, record: InstallR
   const behind = (value: unknown): LimitParameter => {
     const named = typeof value === "string" ? WHOLE_PLACEHOLDER.exec(value) : null;
     const parameter = named === null ? undefined : pkg.parameters.find((p) => p.name === named[1] && p.type === "integer");
-    return parameter === undefined ? { kind: "edit", why: NO_SETTING } : { kind: "set", parameter };
+    return parameter === undefined ? { kind: "edit", why: NO_SETTING } : { kind: "set", parameter, auto: parameter.auto !== null && isAuto(record.values[parameter.name]) };
   };
   return { memory: behind(resources.cgroup_memory_bytes), cpu: behind(resources.cgroup_cpu_percent) };
 }

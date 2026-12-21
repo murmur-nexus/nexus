@@ -45,11 +45,11 @@ The board's state, the card files and each machine's own install stay out of git
 | Path | What it is | In git |
 |---|---|---|
 | `preset.yaml`, `templates/`, `capsules/`, `scripts/`, `README.md`, `CHANGELOG.md`, `DESIGN.md`, `VERSION` | The board's process, as `preset install` placed it. Paths in the preset resolve against its own folder | Commit |
-| `capsules/<set>/shipper/murmur.yaml` and every `murmur.lock`, for each installed set | The shipper's manifest and the artifact pins of each capsule | Commit |
+| Every `murmur.lock`, for each installed set | The artifact pins of each capsule | Commit |
 | `capsules/github/` | The capsule the board's scripts use to reach GitHub: `murmur.yaml`, `murmur.lock` and `capsule.wasm`. It names your repository and holds no token | Commit |
 | `.gitignore` | Shipped with the package: lists the board's state and the files nexus writes at run time | Commit |
 | `.preset-install.json` | What [`preset install`](../reference/cli.md#installing-a-preset) placed and the project's values, the same on every machine | Commit |
-| `.preset-install.local.json`, `scripts/machine.conf` and the planner, builder, reviewer and verifier `murmur.yaml` | This machine's own install: the [values of `path` parameters](../reference/cli.md#values-that-belong-to-one-machine) (the rustup, cargo, vendor and verify folders) and the files that name them. Each clone that runs `preset install` writes its own | Listed in `.git/info/exclude` by `preset install` |
+| `.preset-install.local.json`, `scripts/machine.conf` and every capsule `murmur.yaml` of each installed set | This machine's own install: the [values of `path` parameters](../reference/cli.md#values-that-belong-to-one-machine) (the rustup, cargo, vendor and verify folders), the CPU and memory limits [on `auto`](../reference/preset.md#sizing-a-limit-from-the-host-auto), worked out from this host, and the files that hold them. Each clone that runs `preset install` writes its own | Listed in `.git/info/exclude` by `preset install` |
 | `proving/` | The canary kit | Not placed unless you give `--set proving=true` |
 | `cards/` | Card files for `nexus transit import` | Ignored by the project's `.gitignore` ([Ignore lines](#ignore-lines)) |
 | `board/` | The board's state: cards, reports, deliverables, events, log and subscribers. Read it through `nexus transit`, never by hand | Ignored by `.nexus/transit/.gitignore` |
@@ -89,8 +89,7 @@ A project whose `.gitignore` has a `.nexus/` line replaces that line with these:
 ```
 
 A project whose `.gitignore` has a `murmur.yaml` line anchors it to the repository root, so it no
-longer hides `capsules/github/murmur.yaml` and each shipper's `murmur.yaml`, and adds the other two
-lines:
+longer hides `capsules/github/murmur.yaml`, and adds the other two lines:
 
 ```
 /murmur.yaml
@@ -137,7 +136,7 @@ artifacts: this clone never runs the board, and the board's host installs them i
 [Step 2](#provision-the-board-on-the-linux-host).
 
 ```
-nexus transit preset install: runtime-rust-sdlc 0.22.0 into /home/you/src/app/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.23.0 into /home/you/src/app/.nexus/transit (first install)
 parameters
   transport             set1-process                              default
   install_set1_process  true                                      default
@@ -190,11 +189,9 @@ git status --porcelain --untracked-files=all
 …
 ?? .nexus/transit/capsules/set1-process/builder/murmur.lock
 …
-?? .nexus/transit/capsules/set1-process/shipper/murmur.yaml
 ?? .nexus/transit/capsules/set1-process/verifier/murmur.lock
 ?? .nexus/transit/capsules/set2-http/builder/murmur.lock
 …
-?? .nexus/transit/capsules/set2-http/shipper/murmur.yaml
 ?? .nexus/transit/capsules/set2-http/verifier/murmur.lock
 ?? .nexus/transit/preset.yaml
 ?? .nexus/transit/scripts/board.conf
@@ -202,10 +199,11 @@ git status --porcelain --untracked-files=all
 ?? .nexus/transit/templates/verify-briefing.md
 ```
 
-That is the `.gitignore` change and 45 files under `.nexus/transit/`, including both capsule
-manifest sets, `capsules/set1-process/` and `capsules/set2-http/`. Nothing under `board/` or
-`cards/`, no `.preset-install.local.json`, no `scripts/machine.conf`, no planner, builder, reviewer or
-verifier `murmur.yaml` and no `proving/`. None of the 45 holds a path of this machine.
+That is the `.gitignore` change and 43 files under `.nexus/transit/`, including the artifact pins of
+both capsule manifest sets, `capsules/set1-process/` and `capsules/set2-http/`. Nothing under
+`board/` or `cards/`, no `.preset-install.local.json`, no `scripts/machine.conf`, no capsule
+`murmur.yaml` of either set and no `proving/`. None of the 43 holds a path or a limit of this
+machine.
 
 Commit and push, or open a pull request when the trunk takes changes only through one:
 
@@ -257,8 +255,8 @@ JSON document:
 |---|---|
 | `boardId` | The board's id, such as `brd_01a27847a64273f5b705a72af1305f23` |
 | `project` | The board's folder, such as `/home/you/.nexus/transit/boards/app`. Every board command on the host takes it as `--project` |
-| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.22.0 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
-| `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown |
+| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.23.0 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
+| `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown. A limit recorded as `auto` shows `auto`, and is worked out on this host |
 | `state` | `ready`, or `needs-person` with the items under `handOver` |
 
 Each `handOver` item is this host's own setup, with the `command` that does it:
@@ -451,7 +449,7 @@ its tests run.
 | Feature / setting | How it works |
 |---|---|
 | What is committed | `.gitignore` and the files `preset install` places under `.nexus/transit/` that are the same on every machine, `.preset-install.json` included |
-| Machine files | `.preset-install.local.json`, `scripts/machine.conf` and the four capsule manifests that name this machine's folders, kept out through `.git/info/exclude` |
+| Machine files | `.preset-install.local.json`, `scripts/machine.conf` and the capsule manifests that name this machine's folders or hold its CPU and memory limits, kept out through `.git/info/exclude` |
 | Not committed | `board/` (cards and their state), `cards/` (card files) and `.nexus/transit-run/`, through the [ignore lines](#ignore-lines). Never a `!` line under `.nexus/transit/` |
 | Where the board runs | One Linux host, in `~/.nexus/transit/boards/<id>/`, made by `nexus transit target provision local --board <id> --preset runtime-rust-sdlc --repo <url>` |
 | Host setup | mur's AppArmor profile on Ubuntu, a Claude Code login or a setup token, a GitHub token in mur's credentials, and for a private repository a git credential that can read it. Each `handOver` item names a command to run on the host; then run the same `provision` again |

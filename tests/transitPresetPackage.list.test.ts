@@ -89,7 +89,7 @@ test("a condition may not name a list parameter", () => {
 // ── Values ─────────────────────────────────────────────────────────────────
 
 function list(over: Partial<PackageParameter> = {}): PackageParameter {
-  return { name: "tools", type: "list", question: "Which tools?", default: null, defaultFrom: null, exists: null, contains: [], create: false, pattern: null, options: null, min: null, max: null, systemPackages: null, ...over };
+  return { name: "tools", type: "list", question: "Which tools?", default: null, defaultFrom: null, exists: null, contains: [], create: false, pattern: null, options: null, min: null, max: null, systemPackages: null, auto: null, ...over };
 }
 
 test("checkValue splits on spaces and commas, keeps the first of repeated items, and takes an empty list", () => {

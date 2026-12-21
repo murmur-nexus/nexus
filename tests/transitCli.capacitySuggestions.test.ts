@@ -547,6 +547,8 @@ test("runtime-rust-sdlc: every capsule address has both settings, under either t
       "github_repo=example/tally",
       `rustup_home=${rustup}`,
       ...["cargo_home", "vendor_dir", "verify_dir"].map((name) => `${name}=${path.join(HOME, name)}`),
+      // The limits as numbers: on auto they are information only (the auto test below).
+      ...Object.entries({ plan: 200, build: 400, review: 400, ship: 100, verify: 400 }).flatMap(([r, cpu]) => [`${r}_cpu_percent=${cpu}`, `${r}_memory_bytes=2147483648`]),
     ]);
     const preset = (await loadPreset(transit(project, "preset.yaml"))).preset;
     const found: string[] = [];
@@ -576,4 +578,37 @@ test("runtime-rust-sdlc: every capsule address has both settings, under either t
     assert.equal(new Set(sets.map((s) => s.split("=")[0])).size, 10);
     assert.equal((await cli(applyArgv(lines).slice(2))).code, 0);
   }
+});
+
+test("7fe1c8be: a limit on auto shows as auto, from the host, its suggestion for information only, and no apply line", async () => {
+  const autoYaml = packageYaml()
+    .replaceAll("question: \"Memory?\"", "auto: memory, question: \"Memory?\"")
+    .replaceAll("question: \"CPU?\"", "auto: cpu, question: \"CPU?\"");
+  const pkg = makePackage({ "package.yaml": autoYaml });
+  const project = await installed(pkg);
+  const record = JSON.parse(fs.readFileSync(transit(project, INSTALL_RECORD), "utf8")) as { values: Record<string, unknown> };
+  assert.deepEqual([record.values.build_memory_bytes, record.values.build_cpu_percent], ["auto", "auto"]);
+  // The probe's 64 GiB less the 1 GiB reserve, one capsule; no CPU cap.
+  const resources = (parseYaml(fs.readFileSync(transit(project, "capsules/builder/murmur.yaml"), "utf8")) as { capabilities: { resources: unknown } }).capabilities.resources;
+  assert.deepEqual(resources, { cgroup_memory_bytes: 63 * GiB });
+  await measure(project, "Build", capsule(project, "builder"), [{ memory: 2_000_000_000, cores: 1500 }]);
+  const lines = await suggestions(project);
+  assert.deepEqual(lines, [
+    FIRST_LINE,
+    "  Plan  no measured run yet, so nothing to suggest",
+    "  Build  measured in 1 run: peak 2.0 GB, 1.5 cores",
+    "    memory  3 GiB, based on 1 run (now auto, from the host): for information only; build_memory_bytes is auto, so nothing needs setting",
+    "    cpu  2.5 cores, based on 1 run (now auto, from the host): for information only; build_cpu_percent is auto, so nothing needs setting",
+    "  Review.standard  no measured run yet, so nothing to suggest",
+    "  Review.careful  no measured run yet, so nothing to suggest",
+  ]);
+
+  // A number given for one of them brings back its --set and the apply line, for that one alone.
+  const mixed = await installed(pkg, ["build_memory_bytes=2147483648"]);
+  await measure(mixed, "Build", capsule(mixed, "builder"), [{ memory: 2_000_000_000, cores: 1500 }]);
+  assert.deepEqual((await suggestions(mixed)).filter((l) => l.startsWith("    ") || l.startsWith("  apply")), [
+    "    memory  3 GiB, based on 1 run (now 2 GiB): --set build_memory_bytes=3221225472",
+    "    cpu  2.5 cores, based on 1 run (now auto, from the host): for information only; build_cpu_percent is auto, so nothing needs setting",
+    `  apply  nexus transit preset install ${pkg} --project ${mixed} --set build_memory_bytes=3221225472`,
+  ]);
 });

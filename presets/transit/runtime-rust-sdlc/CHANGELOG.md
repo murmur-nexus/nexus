@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.0
+
+- **The capsules are sized from the host when nobody sets a limit.** Every stage's CPU and memory setting (`plan|build|review|verify|ship_cpu_percent` and `_memory_bytes`) is `auto` by default. On `auto` a capsule manifest declares no `cgroup_cpu_percent`, so the kernel shares the cores among the running capsules, and `cgroup_memory_bytes` is the host's total memory less `capacity.memory_reserve`, divided by `max_concurrent_capsules`, rounded down to 512 MiB. Each machine works the numbers out when it installs. Where the host gives no memory figure, a memory setting on `auto` is 2 GiB. A number given with `--set` is kept as before, and `--set <name>=auto` goes back.
+- **`RSDLC_CAPSULE_JOBS` moved from `scripts/board.conf` to `scripts/machine.conf`.** It is still the smaller of Build's and Review's CPU in cores, at least 1; on `auto` that is the host's vCPUs divided by `max_concurrent_capsules`.
+- **Route may run for an hour by default.** `route_timeout_secs` is 3600 (was 900), so a cold build of a large workspace finishes.
+- **`nexus transit capacity` shows a setting on `auto` as `auto, from the host`,** and its suggestion as information only, with no `--set`.
+- **`requires.nexus` stays `>=0.5.0`:** nexus 0.5.0 is the first that knows `auto`.
+- **Upgrading:** an existing board keeps the numbers its record holds, Route's 900 included, until `--set <name>=auto`. Install again with `nexus transit preset install runtime-rust-sdlc …` on every machine, because the capsule manifests are files of each machine. When install lists a file git already tracks that became a machine file (the shipper manifests, once their settings are `auto`), run the `git rm --cached` line it prints under "left to do", and commit.
+
 ## 0.22.0
 
 - **New setting: `apt_packages`,** the Debian or Ubuntu packages this machine must have for the project to compile, such as `libseccomp-dev`. The default is none. Each item must be an apt package name, so `-y`, `foo;rm`, `http://x` or `libfoo=1.0` is refused. README.md, "System packages", says more.

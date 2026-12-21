@@ -23,6 +23,8 @@ import {
   type PresetPackage,
   type ResolvedValue,
 } from "../presetPackage/index.js";
+import { autoHostOf, autoValuesFor, type WorkedOut } from "../presetPackage/auto.js";
+import { defaultHostProbe } from "../resources/host.js";
 import { nexusVersionRefusal } from "../run/nexusVersionCheck.js";
 import { loadProvingSet, type ProvingSet } from "./canary.js";
 import type { ReportPackage } from "./report.js";
@@ -178,7 +180,14 @@ export async function renderPackageSource(
     ...(opts.home === undefined ? {} : { home: opts.home }),
   });
   if (resolution.problems.length > 0) return { ok: false, lines: prefixed(resolution.problems) };
-  const render = renderPackageFiles(listed.files, typedValues(pkg, resolution.values), defaultCredentials(pkg));
+  // An `auto` value is worked out on this host, as an install here would.
+  let worked: Map<string, WorkedOut>;
+  try {
+    worked = autoValuesFor(pkg, listed.files, resolution.values, defaultCredentials(pkg), () => autoHostOf(defaultHostProbe().read()));
+  } catch (err) {
+    return { ok: false, lines: prefixed([errorMessage(err)]) };
+  }
+  const render = renderPackageFiles(listed.files, typedValues(pkg, resolution.values, worked), defaultCredentials(pkg));
   if (render.problems.length > 0) return { ok: false, lines: prefixed(render.problems) };
   return { ok: true, files: render.files, values: resolution.values };
 }
