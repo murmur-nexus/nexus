@@ -44,7 +44,7 @@ after(() => {
 });
 
 const CARD = "crd_0123456789abcdef0123456789abcdef";
-// runtime-rust-sdlc 0.20.0 places both manifest sets; each set's four granting manifests are machine files.
+// runtime-rust-sdlc 0.21.0 places both manifest sets; each set's four granting manifests are machine files.
 const MACHINE_MANIFESTS = ["set1-process", "set2-http"].flatMap((set) =>
   ["builder", "planner", "reviewer", "verifier"].map((c) => `.nexus/transit/capsules/${set}/${c}/murmur.yaml`),
 );

@@ -4,7 +4,7 @@ version: "1.0.0"
 artifacts:
   - name: murmur/driver-claude-code
     runtime: driver
-    version: "0.15.0"
+    version: "0.16.0"
   - name: murmur/tool-transit-board-relay
     runtime: tool
     version: "0.1.0"

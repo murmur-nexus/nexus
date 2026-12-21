@@ -1,4 +1,4 @@
-<   - { name: murmur/driver-claude-code, runtime: driver, version: "0.15.0" }
+<   - { name: murmur/driver-claude-code, runtime: driver, version: "0.16.0" }
 >   - name: murmur/driver-anthropic
 >     runtime: driver
 >     version: "0.26.0"
