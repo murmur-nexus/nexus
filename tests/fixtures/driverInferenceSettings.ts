@@ -1,6 +1,7 @@
 // The effort and thinking values each driver Nexus writes into a manifest declares, copied from
 // the murmur-artifacts release v0.54.0's `drivers/<name>/murmur.yaml` on 2026-12-14
 // (`version`, `serves_only_listed_models`, `inference_settings` and every `models:` entry).
+// driver-claude-code is at v0.57.0's 0.16.0, which declares the same values.
 //
 // A snapshot, not a live read: refresh it by hand when a release changes what a driver declares
 // or Nexus writes a model it does not list (tests/inferenceSettings.test.ts checks MODEL_TABLE
@@ -76,7 +77,7 @@ export const DECLARING_DRIVERS: Readonly<Record<string, DeclaringDriver>> = {
     },
   },
   "murmur/driver-claude-code": {
-    version: "0.15.0",
+    version: "0.16.0",
     servesOnlyListedModels: false,
     inferenceSettings: { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled"] },
     models: {
