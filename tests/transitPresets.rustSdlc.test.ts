@@ -1,4 +1,4 @@
-// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.23.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, the extra programs its tests run and the apt packages it compiles with named, contracts kept off the remote, changelogs left out of the touch lock, and its capsules sized from the host when nobody sets a limit) with no
+// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.24.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, the extra programs its tests run and the apt packages it compiles with named, contracts kept off the remote, changelogs left out of the touch lock, its capsules sized from the host when nobody sets a limit, and medium effort with a better model where a stage needs more) with no
 // installer of its own. Installed with every parameter given, it renders every value where
 // the old installer's sed put it, leaves no placeholder, and loads. c1a4b55f: it names its
 // GitHub credential `github`, and a board picks the variable with --credential.
@@ -80,7 +80,7 @@ test("S7: runtime-rust-sdlc installs with every parameter given, renders every v
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /runtime-rust-sdlc 0\.23\.0 into .* \(first install\)/);
+  assert.match(r.out, /runtime-rust-sdlc 0\.24\.0 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
@@ -186,11 +186,11 @@ test("every agent capsule of both manifest sets keeps its conversation, so a ret
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.23.0");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.23.0");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# runtime-rust-sdlc 0\.23\.0\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# runtime-rust-sdlc 0.23.0");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.23.0");
+  assert.equal(pkg.version, "0.24.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.24.0");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# runtime-rust-sdlc 0\.24\.0\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# runtime-rust-sdlc 0.24.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.24.0");
   const buildOutput = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Build output\n([^]*?)^## /m)![1];
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
