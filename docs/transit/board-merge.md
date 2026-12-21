@@ -84,9 +84,9 @@ Every table in `CONTENT_MIGRATIONS`:
 | `cards`, same card changed on both sides | A conflict on the row | Only an out card may change on the box. The box's row wins, whole. If the box deleted the card, it stays deleted | M4, M5 |
 | `cards`, a number used twice | A violation of `UNIQUE (board_id, number)` when both sides created cards | The local card keeps its number. Each box card, in number order, gets the next free number, counting from the higher of the two `next_number`s | M2, M3 |
 | `cards`, a legacy ID used twice | A violation of `cards_by_legacy_id` | The local card keeps it. The box's card loses it | M6 |
-| `card_fields`, `card_stage_notes`, `card_unknown_keys` | A conflict when both sides set the same key of the same card | The card rule: the box's row wins for an out card | M4 |
+| `card_fields`, `card_stage_notes`, `card_unknown_keys` | A conflict when both sides set the same key of the same card | The card rule: the box's row wins for an out card | M4, for `card_fields` only |
 | `card_deps` | No row conflict in practice. Two sides can each add one edge and make a loop | The card rule for a conflict. A loop is refused with `dependency-cycle` | M9 |
-| `reports`, `transitions`, `deliverables` | Rows are added under new IDs, so both sides' rows are kept. A deliverable can conflict when both sides mark it superseded | The card rule | M1 |
+| `reports`, `transitions`, `deliverables` | Rows are added under new IDs, so both sides' rows are kept. A deliverable can conflict when both sides mark it superseded | The card rule | M1, for `transitions` only |
 | `events` | Rows are added under new, time-ordered IDs, so both sides' rows are kept. Triggers refuse any UPDATE or DELETE | No rule is needed. A conflict here is refused with `unexpected-conflict` | M1 |
 | `needs_human` | A conflict when both sides raise an item on the same card | Ignore both rows. Rebuild the table from every event, as `rebuildNeedsHumanRows` does | M4 |
 | `run_profiles` | Rows are added under new IDs, so both sides' rows are kept | No rule is needed. A conflict here is refused with `unexpected-conflict` | — |
