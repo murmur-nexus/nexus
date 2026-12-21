@@ -1,0 +1,7 @@
+name: mr-builder
+version: "0.1.0"
+inference:
+  model: claude-sonnet-4-5
+capabilities:
+  resources:
+    cgroup_memory_bytes: "{{ param.build_memory_bytes }}"

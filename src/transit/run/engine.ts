@@ -82,7 +82,32 @@ import {
   type WorkspaceRebaseResult,
   type BoardFilesResult,
 } from "../workspace/index.js";
-import { RunSampler, SAMPLE_EVERY_MS, capsuleKeyOf, type CgroupReader, type HostProbe, type RunDemand, type RunUsage } from "../resources/index.js";
+import {
+  MAX_RAISES_PER_VISIT,
+  RunSampler,
+  SAMPLE_EVERY_MS,
+  capsuleKeyOf,
+  formatGB,
+  formatSize,
+  hostMostMemoryBytes,
+  isAutoMemory,
+  raisedMemoryBytes,
+  wantedMemoryBytes,
+  writeLearnedLimit,
+  learnedLimitsFile,
+  type CgroupReader,
+  type HostFacts,
+  type HostProbe,
+  type LaunchMemory,
+  type RunDemand,
+  type RunUsage,
+} from "../resources/index.js";
+import { countMemoryLimitKills } from "../trace/traceFile.js";
+import { limitSource } from "../presetPackage/limitParameters.js";
+import { defaultPresetLibrary } from "../presetPackage/source.js";
+import { shownPath } from "../readiness/capsules.js";
+import { shellQuote } from "../host/shell.js";
+import { LaunchMemoryResolver, learnedProblemText } from "./launchMemory.js";
 import { currentTrack } from "./addressing.js";
 import { cardWorkspacePaths, goneRequiredPath, requiredKinds } from "./deliverableFiles.js";
 import { demandFor, gatherAdmissionFacts, promotionOf, reservationFor, WorkspaceHolders, type ChosenBy, type Promotion } from "./admit.js";
@@ -99,7 +124,7 @@ import {
 } from "./confirmCheck.js";
 import { transitContextId } from "./contextId.js";
 import { cardEffect, EFFECT_EVENT_KINDS, effectExtra, effectRaiseReason, measureEffect, type EffectOutcome } from "./effect.js";
-import { manifestInferenceAt, prepareInferenceManifest } from "./modelManifest.js";
+import { manifestInferenceAt, prepareLaunchManifest } from "./modelManifest.js";
 import { launchInference, NO_RUN_INFERENCE, type RunInference } from "./runModel.js";
 import { daemonIdFor } from "./driverLock.js";
 import {
@@ -273,6 +298,11 @@ export interface TickEngineOptions {
    * board's runs summed as `nexus transit cost` sums them. Never called without a cap.json.
    */
   capTokensUsed?: () => Promise<number>;
+  /**
+   * Where the package a board was installed from is found when its own folder is gone, for
+   * the parameter behind a capsule's memory limit (`limitSource`). Default `defaultPresetLibrary()`.
+   */
+  presetLibrary?: string | null;
 }
 
 /** One run this engine launched and has not yet reaped. */
@@ -353,6 +383,12 @@ interface Flight {
   end: RunEnd | null;
   /** The profile key of the capsule it runs; null for a script. */
   capsuleKey: string | null;
+  /** The memory limit a manifest's run launched with; null for a script, an installed capsule or a team. */
+  launchMemory: LaunchMemory | null;
+  /** What its samples saw, once its profile was recorded; null when it was not sampled. */
+  usage?: RunUsage | null;
+  /** What its reap does about a kill at its memory limit, once decided, so a reap that is retried does not decide again. */
+  memoryPlan?: MemoryPlan | null;
   /** Epoch ms, by the engine clock, when it launched. */
   startedAt: number;
   /** Set once its profile has been recorded (or decided against), so a reap that is retried does not record it twice. */
@@ -377,6 +413,30 @@ interface Flight {
    * the removal, and a write that is retried does not remove again.
    */
   sweeping?: PendingSweep;
+}
+
+/** A run the kernel killed a process of at its memory limit, and which signal saw it. */
+interface MemoryHit {
+  by: "cgroup" | "trace" | "both";
+  oomKills: number;
+  /** The largest memory.peak sampled; null when never measured. */
+  peakBytes: number | null;
+}
+
+/**
+ * What a reap does about a memory hit, decided before its result write. `raise`: the limit
+ * learned, and the `memory-raised` event written with the result. `rerun`: the route
+ * decision is replaced, and the card stays idle at its stage to run it again. `text`: why
+ * the limit was not raised, or not run again, added to a stall's reason, else a warning;
+ * `stall` makes the route decision a stall.
+ */
+interface MemoryPlan {
+  launch: LaunchMemory;
+  hit: MemoryHit | null;
+  raise: { fromBytes: number; toBytes: number; raisesThisVisit: number | null } | null;
+  rerun: boolean;
+  stall: boolean;
+  text: string | null;
 }
 
 /** What a run's reap read before its result write. */
@@ -711,6 +771,8 @@ class Engine implements TickEngine {
   private readonly sampler: RunSampler | null;
   private readonly readiness: StageReadinessView | null;
   private readonly capTokensUsed: () => Promise<number>;
+  private readonly launchMemory: LaunchMemoryResolver;
+  private readonly presetLibrary: string | null;
   /** The cap gate of the dispatch pass in progress; null outside one, and without a cap. */
   private capGate: CapGate | null = null;
 
@@ -737,6 +799,8 @@ class Engine implements TickEngine {
     this.host = opts.host ?? null;
     this.cgroups = opts.cgroups ?? null;
     this.readiness = opts.readiness ?? null;
+    this.presetLibrary = opts.presetLibrary === undefined ? defaultPresetLibrary() : opts.presetLibrary;
+    this.launchMemory = new LaunchMemoryResolver(this.board.paths.transitDir, this.presetLibrary);
     this.capTokensUsed =
       opts.capTokensUsed ??
       (async () => {
@@ -1098,6 +1162,7 @@ class Engine implements TickEngine {
     if (flight.profiled) return [];
     flight.profiled = true;
     const usage = this.sampler?.finish(flight.key) ?? null;
+    flight.usage = usage;
     if (flight.capsuleKey === null || end.stoppedByTransit === "stop") return [];
     const measured = usage !== null && usage.measured && usage.memoryPeakBytes !== null;
     try {
@@ -1181,6 +1246,11 @@ class Engine implements TickEngine {
       flight.sweeping ??= await this.startSweep(flight, { judged, profileNotes, contents, choice });
       if (flight.sweeping.problems === null) return [];
     }
+    // The route the write takes, decided here too (routeRun is pure): a run killed at its
+    // memory limit may replace it, and what that does is read and learned before the write.
+    const decided = mode === "fan_out" ? null : routeRun(flight.preset, { stage, track }, outcome, summary, choice);
+    if (flight.memoryPlan === undefined) flight.memoryPlan = await this.planMemory(flight, end, outcome, decided);
+    const plan = flight.memoryPlan;
     const entries: TickEntry[] = [
       {
         kind: "ended",
@@ -1236,7 +1306,17 @@ class Engine implements TickEngine {
         if (now.archivedAt !== null || now.status !== "idle") return { fenced: "card-changed" };
 
         const ended = { exitCode: end.exitCode, signal: end.signal, stoppedByTransit: end.stoppedByTransit };
-        const done = { track: run.track, fence: run.fence, ...cols, ...ended, endedAt: end.endedAt };
+        const memoryLimit =
+          plan === null
+            ? {}
+            : {
+                memoryLimit: {
+                  bytes: plan.launch.bytes,
+                  source: plan.launch.source,
+                  reached: plan.hit === null ? null : { by: plan.hit.by, oomKills: plan.hit.oomKills, peakBytes: plan.hit.peakBytes },
+                },
+              };
+        const done = { track: run.track, fence: run.fence, ...cols, ...ended, endedAt: end.endedAt, ...memoryLimit };
         tx.appendEvent({
           cardId: flight.cardId,
           kind: "sessionId" in cols ? "capsule-done" : "formationId" in cols ? "formation-stop" : "script-done",
@@ -1329,9 +1409,24 @@ class Engine implements TickEngine {
           cols,
           reportId: report.reportId,
         };
-        if (mode === "fan_out") return { entries: [...measured, ...this.applyJoin(tx, flight, from, facts)] };
-        const decision = routeRun(flight.preset, { stage, track }, outcome, summary, choice);
-        return { entries: [...measured, this.applyDecision(tx, flight, from, decision, outcome, summary, facts, attached)] };
+        // A fan_out track's raise only learns: the join routes as before, and anything else is a warning.
+        const memoryWarning = (text: string): TickEntry => ({ kind: "warning", stage: stage.name, message: `card ${flight.number} at ${run.track}: ${text}` });
+        const raised = (): TickEntry[] => (plan?.raise == null ? [] : [this.writeRaised(tx, flight, plan, outcome)]);
+        if (mode === "fan_out") {
+          return {
+            entries: [...measured, ...this.applyJoin(tx, flight, from, facts), ...raised(), ...(plan?.text == null ? [] : [memoryWarning(plan.text)])],
+          };
+        }
+        // Run again at the raised limit: the card stays idle at its stage and visit, as a retry leaves it.
+        if (plan?.rerun === true) return { entries: [...measured, ...raised()] };
+        let decision = decided!;
+        const notes: TickEntry[] = [];
+        if (plan?.text != null) {
+          if (plan.stall) decision = { kind: "stall", reason: `${decision.kind === "stall" ? decision.reason : summary}; ${plan.text}` };
+          else if (decision.kind === "stall") decision = { ...decision, reason: `${decision.reason}; ${plan.text}` };
+          else notes.push(memoryWarning(plan.text));
+        }
+        return { entries: [...measured, this.applyDecision(tx, flight, from, decision, outcome, summary, facts, attached), ...raised(), ...notes] };
       });
     } catch (err) {
       // Any other failure leaves the run in flight, so the next pass writes its result.
@@ -1356,6 +1451,167 @@ class Engine implements TickEngine {
       entries.push(...result.entries);
     }
     return entries;
+  }
+
+  /**
+   * Whether the kernel killed a process of the run at its memory limit: its cgroups'
+   * `oom_kill` went up while it ran, or a session's trace names `cgroup_memory_bytes` as the
+   * limit a command hit. Null when neither saw a kill.
+   */
+  private async memoryHitOf(flight: Flight): Promise<MemoryHit | null> {
+    const cgroup = flight.usage?.oomKills ?? null;
+    let trace = 0;
+    for (const session of flight.launched.sessions) {
+      if (session.recordsDir === null) continue;
+      trace += (await countMemoryLimitKills(session.recordsDir)) ?? 0;
+    }
+    const byCgroup = cgroup !== null && cgroup > 0;
+    const byTrace = trace > 0;
+    if (!byCgroup && !byTrace) return null;
+    return {
+      by: byCgroup && byTrace ? "both" : byCgroup ? "cgroup" : "trace",
+      oomKills: Math.max(cgroup ?? 0, trace),
+      peakBytes: flight.usage?.memoryPeakBytes ?? null,
+    };
+  }
+
+  /**
+   * The `memory-raised` events with `rerun` of this visit at the run's address, after the
+   * card's newest retry, rerun or restart, oldest first.
+   */
+  private async raisesThisVisit(flight: Flight): Promise<{ fromBytes: number; toBytes: number }[]> {
+    const events = await this.board.listEvents({ cardId: flight.cardId });
+    let from = 0;
+    events.forEach((e, i) => {
+      if (e.kind === "card-retried" || e.kind === "card-rerun" || e.kind === "card-restarted") from = i + 1;
+    });
+    const raises: { fromBytes: number; toBytes: number }[] = [];
+    for (const e of events.slice(from)) {
+      const p = (e.payload ?? {}) as Record<string, unknown>;
+      if (e.kind !== "memory-raised" || p.rerun !== true || p.track !== flight.run.track || p.visit !== flight.visit) continue;
+      raises.push({ fromBytes: Number(p.fromBytes), toBytes: Number(p.toBytes) });
+    }
+    return raises;
+  }
+
+  /**
+   * What the reap of a manifest's run does about its memory limit, decided before the result
+   * write; null for any other run. With no kill the plan changes nothing. A kill at an `auto`
+   * limit raises it (`raisedMemoryBytes`) and learns it, here, before the write; a run that
+   * failed or would stall then runs again, at most MAX_RAISES_PER_VISIT times a visit. A kill
+   * at any other limit, or one the board cannot raise, adds why to a stall's reason, or
+   * stalls a run that would have run again; otherwise it is a warning.
+   */
+  private async planMemory(flight: Flight, end: RunEnd, outcome: ReportOutcome, decided: RouteDecision | null): Promise<MemoryPlan | null> {
+    const launch = flight.launchMemory;
+    if (launch === null) return null;
+    const hit = end.stoppedByTransit === "stop" ? null : await this.memoryHitOf(flight);
+    const plan: MemoryPlan = { launch, hit, raise: null, rerun: false, stall: false, text: null };
+    if (hit === null) return plan;
+    const wouldRerun = flight.mode !== "fan_out" && (outcome === "failed" || decided?.kind === "stall");
+    const limit = formatSize(launch.bytes);
+    const peak = hit.peakBytes === null ? "not measured" : formatGB(hit.peakBytes);
+    let facts: HostFacts | null = null;
+    try {
+      facts = this.host?.read() ?? null;
+    } catch {
+      facts = null;
+    }
+    const capacity = flight.preset.capacity;
+    const hostMost = facts === null ? null : hostMostMemoryBytes(facts, capacity);
+    const raised = hostMost === null || hostMost <= 0 ? null : raisedMemoryBytes({ limitBytes: launch.bytes, peakBytes: hit.peakBytes, hostMostBytes: hostMost });
+    if (!isAutoMemory(launch.source)) {
+      const toBytes = raised?.kind === "raise" ? raised.toBytes : wantedMemoryBytes(launch.bytes, hit.peakBytes);
+      plan.text = this.fixedLimitText(launch, toBytes, limit, peak);
+      return plan;
+    }
+    if (raised === null) {
+      plan.text = `the run reached its memory limit of ${limit}, and the host's memory is not known, so the board does not raise it`;
+      plan.stall = wouldRerun;
+      return plan;
+    }
+    if (raised.kind === "at-host-most") {
+      plan.text =
+        `the run reached its memory limit of ${limit}, all this host can give (${formatSize(facts!.memTotalBytes)} less capacity.memory_reserve ${capacity.memoryReserveText}): ` +
+        "the project needs a machine with more memory";
+      plan.stall = wouldRerun;
+      return plan;
+    }
+    const earlier = wouldRerun ? await this.raisesThisVisit(flight) : [];
+    if (earlier.length >= MAX_RAISES_PER_VISIT) {
+      const steps = [earlier[0].fromBytes, ...earlier.slice(0, MAX_RAISES_PER_VISIT).map((r) => r.toBytes)].map(formatSize);
+      const last = steps[steps.length - 1];
+      plan.text =
+        `the run reached its memory limit of ${limit} again (peak ${peak}); the board raised it twice in this visit (${steps.join(" → ")}) and raises it no further on its own, ` +
+        `in case the stage leaks memory: nexus transit retry ${flight.number} runs it again at ${last} and allows two more raises`;
+      plan.stall = true;
+      return plan;
+    }
+    const written =
+      launch.capsule === null
+        ? { ok: false as const, file: learnedLimitsFile(this.board.paths.transitDir), why: `${launch.manifest} has no name: to key it by` }
+        : writeLearnedLimit(this.board.paths.transitDir, flight.run.track, launch.capsule, { limitBytes: raised.toBytes, reachedBytes: launch.bytes });
+    if (!written.ok) {
+      plan.text = `the run reached its memory limit of ${limit}, and the learned limit could not be written to ${written.file}: ${written.why}`;
+      plan.stall = wouldRerun;
+      return plan;
+    }
+    plan.raise = { fromBytes: launch.bytes, toBytes: raised.toBytes, raisesThisVisit: wouldRerun ? earlier.length + 1 : null };
+    plan.rerun = wouldRerun;
+    return plan;
+  }
+
+  /** Why the board leaves a limit that is not `auto`, and what raises it to `toBytes`. */
+  private fixedLimitText(launch: LaunchMemory, toBytes: number, limit: string, peak: string): string {
+    const head = `the run reached its memory limit of ${limit} (peak ${peak}) and the kernel killed a process in it`;
+    if (launch.parameter.kind === "set") {
+      const name = launch.parameter.parameter.name;
+      const source = limitSource(this.board.paths.transitDir, { library: this.presetLibrary }).source;
+      const how =
+        source === null
+          ? `install the preset again with --set ${name}=${toBytes}`
+          : `${shellQuote(["nexus", "transit", "preset", "install", source, "--project", this.projectDir, "--set", `${name}=${toBytes}`])} raises it`;
+      return `${head}; ${name} was set with --set, so the board leaves it: ${how}`;
+    }
+    return `${head}; set capabilities.resources.cgroup_memory_bytes: ${toBytes} in ${shownPath(launch.manifest, this.projectDir)}`;
+  }
+
+  /** Appends `memory-raised` for `plan`'s raise, and returns its entry. */
+  private writeRaised(tx: ContentTx, flight: Flight, plan: MemoryPlan, outcome: ReportOutcome): TickEntry {
+    const raise = plan.raise!;
+    const hit = plan.hit!;
+    tx.appendEvent({
+      cardId: flight.cardId,
+      kind: "memory-raised",
+      payload: {
+        track: flight.run.track,
+        stage: flight.stage.name,
+        visit: flight.visit,
+        fence: flight.run.fence,
+        runId: runIdText(flight.launched.runId),
+        capsule: plan.launch.capsule,
+        fromBytes: raise.fromBytes,
+        toBytes: raise.toBytes,
+        peakBytes: hit.peakBytes,
+        by: hit.by,
+        oomKills: hit.oomKills,
+        outcome,
+        rerun: plan.rerun,
+        raisesThisVisit: raise.raisesThisVisit,
+      },
+      needsHuman: false,
+    });
+    return {
+      kind: "memory-raised",
+      cardId: flight.cardId,
+      number: flight.number,
+      stage: flight.stage.name,
+      address: flight.run.track,
+      fromBytes: raise.fromBytes,
+      toBytes: raise.toBytes,
+      peakBytes: hit.peakBytes,
+      rerun: plan.rerun,
+    };
   }
 
   /**
@@ -2741,11 +2997,18 @@ class Engine implements TickEngine {
       // counted. Rules 1–6 are the card's; capacity is this key's, with its own reservation.
       const facts = await this.facts();
       const current = facts.cards.find((c) => c.cardId === card.cardId) ?? card;
+      // The memory limit a manifest's run launches with: the manifest's, or one the board learned.
+      let launchMemory: LaunchMemory | null = null;
+      if (executor.type === "roster") {
+        const found = this.launchMemory.resolve(executor.roster, candidate.address, facts.host?.facts ?? null, this.preset.capacity);
+        launchMemory = found.memory;
+        if (found.problem !== null) entries.push({ kind: "warning", stage: stage.name, message: learnedProblemText(found.problem) });
+      }
       // What the run is expected to need: read only when the host rules are on, and never for a script.
       let demand: RunDemand | null = null;
       if (this.host !== null && capsuleProblem === null) {
         try {
-          demand = await demandFor({ board: this.board, stage, address: candidate.address, executor, capsules });
+          demand = await demandFor({ board: this.board, stage, address: candidate.address, executor, capsules, launchMemory });
         } catch (err) {
           entries.push({ kind: "warning", stage: stage.name, message: `the expected need of ${candidate.address} was not read: ${message(err)}` });
         }
@@ -2775,7 +3038,7 @@ class Engine implements TickEngine {
           continue;
         }
       }
-      const entry = await this.claimAndLaunch(candidate, request, capsuleProblem, probed, entries);
+      const entry = await this.claimAndLaunch(candidate, request, capsuleProblem, probed, entries, launchMemory);
       if (entry !== null) entries.push(entry);
     }
   }
@@ -2907,6 +3170,7 @@ class Engine implements TickEngine {
     capsuleProblem: string | null,
     probed: PreflightCache,
     notes: TickEntry[],
+    launchMemory: LaunchMemory | null = null,
   ): Promise<TickEntry | null> {
     const { card, stage, executor, address } = candidate;
     // The stage the run is dispatched at is this preset's; a later usePreset does not change it.
@@ -3097,29 +3361,34 @@ class Engine implements TickEngine {
       }
     }
 
-    // The inference settings the run launches with. A preset's `executor.model`, `effort` and
-    // `thinking` reach mur through a copy of the manifest beside it; admission, readiness and
-    // the report store keep the original.
+    // The inference settings and memory limit the run launches with. A preset's
+    // `executor.model`, `effort` and `thinking`, and a memory limit the board learned, reach
+    // mur through one copy of the manifest beside it; admission, readiness, the profile key
+    // and the report store keep the original.
     let launchManifest = roster.kind === "manifest" ? roster.manifest : null;
     let inference: RunInference & { modelManifest?: string } = NO_RUN_INFERENCE;
+    const memory = roster.kind === "manifest" ? launchMemory : null;
     if (roster.kind === "manifest") {
       const override = { model: executor.model, effort: executor.effort, thinking: executor.thinking };
-      if (override.model !== null || override.effort !== null || override.thinking !== null) {
-        const prepared = prepareInferenceManifest(roster.manifest, override);
+      const setsInference = override.model !== null || override.effort !== null || override.thinking !== null;
+      const memoryBytes = memory !== null && memory.declaredBytes !== null && memory.bytes !== memory.declaredBytes ? memory.bytes : null;
+      if (setsInference || memoryBytes !== null) {
+        const prepared = prepareLaunchManifest(roster.manifest, { inference: setsInference ? override : null, memoryBytes });
         if (!prepared.ok) {
-          return this.stallClaimed(
-            run,
-            ref,
-            stallTrack,
-            `the manifest with the preset's inference settings could not be prepared: ${roster.manifest}: ${prepared.reason}`,
-          );
+          const what =
+            !setsInference ? "the learned memory limit" : memoryBytes === null ? "the preset's inference settings" : "the preset's inference settings and the learned memory limit";
+          return this.stallClaimed(run, ref, stallTrack, `the manifest with ${what} could not be prepared: ${roster.manifest}: ${prepared.reason}`);
         }
         launchManifest = prepared.manifestPath;
-        inference = { ...launchInference(override, prepared.manifest), ...(prepared.copy ? { modelManifest: prepared.manifestPath } : {}) };
+        inference = {
+          ...launchInference(setsInference ? override : { model: null, effort: null, thinking: null }, prepared.manifest),
+          ...(prepared.copy ? { modelManifest: prepared.manifestPath } : {}),
+        };
       } else {
         inference = launchInference({ model: null, effort: null, thinking: null }, manifestInferenceAt(roster.manifest));
       }
     }
+    const memoryLimit = memory === null ? {} : { memoryLimit: { bytes: memory.bytes, source: memory.source } };
 
     // The starting mark, under the run's fence: nothing is spawned unless it is written.
     const what =
@@ -3133,7 +3402,7 @@ class Engine implements TickEngine {
         tx.appendEvent({
           cardId: card.cardId,
           kind: "capsule-starting",
-          payload: { track: address, fence: run.fence, visit: candidate.visit, ...what },
+          payload: { track: address, fence: run.fence, visit: candidate.visit, ...what, ...memoryLimit },
         });
       });
     } catch (err) {
@@ -3194,6 +3463,7 @@ class Engine implements TickEngine {
       scriptDeliverables: null,
       end: null,
       capsuleKey: capsuleKeyOf(roster),
+      launchMemory: memory,
       startedAt: this.clock(),
       profiled: false,
       published: null,
@@ -3221,6 +3491,7 @@ class Engine implements TickEngine {
                   sessionId: runId.sessionId,
                   ...(roster.kind === "manifest" ? { manifest: roster.manifest } : { capsule: roster.capsule, version: roster.version }),
                   ...inference,
+                  ...memoryLimit,
                   ...marks,
                   sessions: launched.sessions.map((s) => ({ ...s })),
                 },
@@ -3367,6 +3638,7 @@ class Engine implements TickEngine {
       scriptDeliverables: deliverables,
       end: null,
       capsuleKey: null,
+      launchMemory: null,
       startedAt: this.clock(),
       profiled: false,
       published: null,

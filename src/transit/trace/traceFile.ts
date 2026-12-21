@@ -224,3 +224,42 @@ export async function readTraceSummary(recordsDir: string): Promise<TraceSummary
   }
   return acc.finish();
 }
+
+/** The `resource_limit` mur writes on a command the kernel killed at the scope's memory limit. */
+export const MEMORY_LIMIT_RESOURCE = "cgroup_memory_bytes";
+
+/**
+ * How many lines of `<recordsDir>/trace.jsonl` carry a top-level `resource_limit` of
+ * `cgroup_memory_bytes`, whatever their `event_type`: mur writes it on a `shell` event, or a
+ * background command's completion, whose command the kernel killed at the session scope's
+ * memory limit while no other command ran there (murmur docs, reference/resource-limits.md,
+ * "Which limit a subprocess hit"). A line that does not parse is skipped. Null when the file
+ * is missing or cannot be read. Never rejects.
+ */
+export async function countMemoryLimitKills(recordsDir: string): Promise<number | null> {
+  const file = path.join(recordsDir, "trace.jsonl");
+  let kills = 0;
+  let stream: fs.ReadStream | null = null;
+  let lines: readline.Interface | null = null;
+  try {
+    stream = fs.createReadStream(file, { encoding: "utf8" });
+    lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    for await (const text of lines) {
+      // A cheap test first: most lines never name a limit.
+      if (!text.includes(MEMORY_LIMIT_RESOURCE)) continue;
+      let event: unknown;
+      try {
+        event = JSON.parse(text);
+      } catch {
+        continue;
+      }
+      if (typeof event === "object" && event !== null && (event as { resource_limit?: unknown }).resource_limit === MEMORY_LIMIT_RESOURCE) kills++;
+    }
+  } catch {
+    return null;
+  } finally {
+    lines?.close();
+    stream?.destroy();
+  }
+  return kills;
+}

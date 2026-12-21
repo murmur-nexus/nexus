@@ -181,6 +181,7 @@ const EXCLUDED = [
   "/.nexus/transit/**/murmur.nexus-launch.yaml",
   "/.nexus/transit/**/murmur.nexus-chat.yaml",
   "/.nexus/transit/**/*.nexus-model-*.yaml",
+  "/.nexus/transit/learned-limits.json",
 ];
 
 test("the split: the preset keeps the machine placeholder, the machine files are rendered, both records, the exclude lines once", async () => {

@@ -6,6 +6,7 @@ import {
 import { cleanText } from "../cleanText.js";
 import { EVERY_RUN_SOURCE, formatLaunch, RERUN_FROM_MAIN_SOURCE } from "../run/index.js";
 import { redactUrl } from "../workspace/index.js";
+import { formatGB, formatSize } from "../resources/index.js";
 import { isRecord } from "../../util.js";
 
 // One line of words per board event, for `logs` and `show`. Every kind the
@@ -843,6 +844,13 @@ export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> =
   "effect-met": effectLine,
   "effect-missed": effectLine,
   "effect-not-measurable": effectLine,
+  "memory-raised": (p) => {
+    const size = (v: unknown) => (typeof v === "number" && v > 0 ? formatSize(v) : "?");
+    const peak = typeof p.peakBytes === "number" ? formatGB(p.peakBytes) : "not measured";
+    const by = str(p.by) ?? "?";
+    const then = p.rerun === true ? "runs again" : "keeps its route";
+    return { fields: fields(address(p), `memory ${size(p.fromBytes)} to ${size(p.toBytes)}, peak ${peak}, seen by ${by}; ${then}; learned for next time`) };
+  },
   "workspace-fetch-failed": (p) => ({
     fields: fields(str(p.stage), str(p.reason)),
     actor: actorOf(p),

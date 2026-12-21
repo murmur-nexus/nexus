@@ -53,7 +53,8 @@ The board's state, the card files and each machine's own install stay out of git
 | `proving/` | The canary kit | Not placed unless you give `--set proving=true` |
 | `cards/` | Card files for `nexus transit import` | Ignored by the project's `.gitignore` ([Ignore lines](#ignore-lines)) |
 | `board/` | The board's state: cards, reports, deliverables, events, log and subscribers. Read it through `nexus transit`, never by hand | Ignored by `.nexus/transit/.gitignore` |
-| `scripts/crd_*/`, `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Script stages' logs, and the manifests nexus writes beside a capsule's own when it launches or resumes it. A `.nexus-model-` copy carries a preset's [`model`](../reference/preset.md#choosing-the-model-for-a-stage-or-track) | Ignored by `.nexus/transit/.gitignore` |
+| `scripts/crd_*/`, `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Script stages' logs, and the manifests nexus writes beside a capsule's own when it launches or resumes it. A `.nexus-model-` copy carries a preset's [`model`](../reference/preset.md#choosing-the-model-for-a-stage-or-track), or a memory limit the board learned | Ignored by `.nexus/transit/.gitignore` |
+| `learned-limits.json` | The [memory limits the board learned](../reference/cli.md#memory-limits-the-board-learns) after the kernel killed a run at its `auto` limit. It holds no host fact: copy it into another clone to start that clone's runs at the same limits | Listed in `.git/info/exclude` by `preset install` |
 | `<project>/.nexus/transit-run/` | runtime-rust-sdlc's run data on the board's host: seals, evidence, and each merged card's contract (what had to be true) as `contracts/<card number>.md`. The board never commits that file | Ignored by the project's `.gitignore` |
 
 A preset that ships no `.gitignore` gets one from the first `nexus transit` command that opens the
@@ -136,7 +137,7 @@ artifacts: this clone never runs the board, and the board's host installs them i
 [Step 2](#provision-the-board-on-the-linux-host).
 
 ```
-nexus transit preset install: runtime-rust-sdlc 0.24.0 into /home/you/src/app/.nexus/transit (first install)
+nexus transit preset install: runtime-rust-sdlc 0.25.0 into /home/you/src/app/.nexus/transit (first install)
 parameters
   transport             set1-process                              default
   install_set1_process  true                                      default
@@ -155,6 +156,7 @@ git
   excluded  /.nexus/transit/capsules/set1-process/builder/murmur.yaml
   …
   excluded  /.nexus/transit/**/*.nexus-model-*.yaml
+  excluded  /.nexus/transit/learned-limits.json
 artifacts
   skipped (--no-install): install the listed capsule artifacts with mur install before running the board
 readiness
@@ -255,7 +257,7 @@ JSON document:
 |---|---|
 | `boardId` | The board's id, such as `brd_01a27847a64273f5b705a72af1305f23` |
 | `project` | The board's folder, such as `/home/you/.nexus/transit/boards/app`. Every board command on the host takes it as `--project` |
-| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.24.0 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
+| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.25.0 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
 | `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown. A limit recorded as `auto` shows `auto`, and is worked out on this host |
 | `state` | `ready`, or `needs-person` with the items under `handOver` |
 

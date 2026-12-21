@@ -1,4 +1,4 @@
-# runtime-rust-sdlc 0.24.0
+# runtime-rust-sdlc 0.25.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -77,6 +77,12 @@ nexus transit preset install <this folder> --project <project> \
 
 The board never changes a number you give: every later install keeps it. `--set <name>=auto` gives
 the setting back to the host.
+
+A new project needs nothing more. When the kernel kills a run at a memory limit on `auto`, the board
+raises that stage's limit, runs the card again, and keeps the new limit for the next run in
+`.nexus/transit/learned-limits.json`, which install keeps out of git. A limit you give with `--set` is never
+raised: the card stalls with the `--set` that gives the stage more. `nexus transit capacity` lists
+what the board learned under `learned limits`; delete the file, or an entry, to undo it.
 
 To measure a project, run one card through the board, then `nexus transit capacity --project
 <project>`. Under `suggested limits` it shows what each stage used at its peak, and suggests a limit

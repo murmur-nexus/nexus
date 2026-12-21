@@ -18,6 +18,7 @@ import { makeProject } from "./support/transitBoard.js";
 import { AGENT_MANIFEST, dmn, loadTestPreset, makeRunProject, seedCards, type RunProject } from "./support/transitRun.js";
 
 const GiB = 2 ** 30;
+const LEARNED_FROM = "from .nexus/transit/learned-limits.json; delete it, or an entry, or --set the parameter, to undo";
 
 function probe(facts: Partial<HostFacts>): HostProbe {
   return { read: () => ({ memAvailableBytes: 5 * GiB, memoryUnknown: null, memTotalBytes: 16 * GiB, vcpus: 4, source: "measured", ...facts }) };
@@ -92,14 +93,15 @@ test("capacity prints the host, what running capsules hold, each stage's profile
     const run = await cli(busy.project.dir, ["capacity"], { host: busy.host, machineFile: busy.machineFile });
     assert.equal(run.code, 0, run.err);
     const sections = run.out.split("\n\n");
-    assert.deepEqual(sections.map((s) => s.split("\n")[0]), ["host", "running", "profiles", "suggested limits", CAPACITY_WAITING_HEADER]);
-    const [host, running, profiles, , waiting] = sections;
+    assert.deepEqual(sections.map((s) => s.split("\n")[0]), ["host", "running", "profiles", "suggested limits", "learned limits", CAPACITY_WAITING_HEADER]);
+    const [host, running, profiles, , learned, waiting] = sections;
     assert.match(host!, /^ {2}memory {2}5\.4 GB available of 17\.2 GB; reserve 1 GiB \(capacity\.memory_reserve\)$/m);
     assert.match(host!, /^ {2}cpu {2}4 vCPUs × 1\.25 = 5\.0 cores \(capacity\.cpu_factor\)$/m);
     assert.match(host!, /^ {2}measurement {2}(runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included|unavailable: .+; expected peaks are each capsule's caps)$/m);
     assert.match(running!, /^ {2}#1 "first" \(Work\) {2}holds unknown, may still use 3\.2 GB, 1\.0 cores, running \d+s$/m);
     assert.match(running!, /^ {2}total {2}1 run hold 0\.0 GB measured, may still use 3\.2 GB, 1\.0 cores expected$/m);
     assert.equal(profiles, "profiles\n  Work  caps (0 of 3 runs measured): 3 GiB, 1.0 cores");
+    assert.equal(learned, `learned limits\n  ${LEARNED_FROM}\n  (none)`);
     assert.equal(waiting, `${CAPACITY_WAITING_HEADER}\n  #2 "second" (Work): ${MEMORY_WAIT}\n  #3 "third" (Work): ${MEMORY_WAIT}\n`);
   } finally {
     await busy.close();
@@ -300,4 +302,60 @@ test("capacity's profile line under expected_memory or caps counts the measured 
     await profilesWith([{ unmeasured: FOREIGN }, { wholeScope: false }, { unmeasured: FOREIGN }]),
     `profiles\n  Work  caps (1 of 3 runs measured): 4 GiB, 1.0 cores; last unmeasured: ${FOREIGN}`,
   );
+});
+
+// f3316fa8: the memory limits the board learned, after suggested limits.
+function learnedSection(out: string): string {
+  const section = out.split("\n\n").find((s) => s.startsWith("learned limits\n"));
+  assert.ok(section !== undefined, out);
+  return section;
+}
+
+test("capacity's learned limits: one line per entry in preset address order, others after and sorted, and the host's ceiling when a limit is above it", async () => {
+  const fs = await import("node:fs");
+  const project = makeRunProject({ stages: [{ name: "Work" }, { name: "Done", roster: null }] });
+  const board = await openBoard({ projectDir: project.dir });
+  await board.close();
+  fs.writeFileSync(
+    path.join(project.dir, ".nexus", "transit", "learned-limits.json"),
+    JSON.stringify({
+      schema: 1,
+      memory: {
+        Zed: { "mr-z": { limitBytes: GiB, reachedBytes: GiB / 2 } },
+        Alpha: { "mr-a": { limitBytes: 2 * GiB, reachedBytes: GiB } },
+        Work: { "mr-work": { limitBytes: 4 * GiB, reachedBytes: 2 * GiB }, "mr-big": { limitBytes: 64 * GiB, reachedBytes: 32 * GiB } },
+      },
+    }),
+  );
+  const machineFile = path.join(makeProject("cli-capacity-learned"), "machine.sqlite");
+  // 16 GiB less the 1 GiB reserve: this host gives at most 15 GiB.
+  const run = await cli(project.dir, ["capacity"], { host: probe({}), machineFile });
+  assert.equal(run.code, 0, run.err);
+  assert.equal(
+    learnedSection(run.out),
+    [
+      "learned limits",
+      `  ${LEARNED_FROM}`,
+      "  Work  mr-big  learned: 64 GiB after a run reached 32 GiB; this host gives at most 15 GiB, so runs here start at 15 GiB",
+      "  Work  mr-work  learned: 4 GiB after a run reached 2 GiB",
+      "  Alpha  mr-a  learned: 2 GiB after a run reached 1 GiB",
+      "  Zed  mr-z  learned: 1 GiB after a run reached 512 MiB",
+    ].join("\n"),
+  );
+  // With the host rules off there is no ceiling to name.
+  const off = await cli(project.dir, ["capacity"], { host: null, machineFile });
+  assert.equal(off.code, 0, off.err);
+  assert.ok(learnedSection(off.out).includes("\n  Work  mr-big  learned: 64 GiB after a run reached 32 GiB\n"), off.out);
+});
+
+test("capacity's learned limits: a file that does not read says why, and capacity still exits 0", async () => {
+  const fs = await import("node:fs");
+  const project = makeRunProject({ stages: [{ name: "Work" }, { name: "Done", roster: null }] });
+  const board = await openBoard({ projectDir: project.dir });
+  await board.close();
+  fs.writeFileSync(path.join(project.dir, ".nexus", "transit", "learned-limits.json"), JSON.stringify({ schema: 7, memory: {} }));
+  const machineFile = path.join(makeProject("cli-capacity-learned-bad"), "machine.sqlite");
+  const run = await cli(project.dir, ["capacity"], { host: probe({}), machineFile });
+  assert.equal(run.code, 0, run.err);
+  assert.equal(learnedSection(run.out), `learned limits\n  ${LEARNED_FROM}\n  not read: its schema is 7, and this nexus reads schema 1`);
 });

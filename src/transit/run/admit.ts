@@ -18,6 +18,7 @@ import {
   capsuleKeyOf,
   expectedDemand,
   type HostProbe,
+  type LaunchMemory,
   type RunDemand,
   type RunningDemand,
 } from "../resources/index.js";
@@ -25,6 +26,8 @@ import { createWorkspaceProvider, type WorkspaceProvider } from "../workspace/in
 import { currentTrack } from "./addressing.js";
 import { cardWorkspacePaths, goneRequiredPath, requiredKinds } from "./deliverableFiles.js";
 import { declaredMemberCount } from "./launcher.js";
+import { launchMemoryFor } from "./launchMemory.js";
+import { defaultPresetLibrary } from "../presetPackage/source.js";
 import { errorMessage } from "../../util.js";
 
 // The I/O side of admission: the facts the pure rules read, gathered from the
@@ -197,7 +200,8 @@ export function boardRunning(live: readonly Lease[]): RunningDemand[] {
  * caps until PROFILE_MIN_RUNS runs of it at this address were measured, then
  * their PROFILE_PERCENTILE; spacing from the
  * stage's `start_spacing_secs`, else learned. `stage` is the address's stage
- * (a track's spacing is its stage's).
+ * (a track's spacing is its stage's). A `launchMemory` the board learned
+ * (`learned` or `learned-capped`) replaces the caps' memory: the run launches with it.
  */
 export async function demandFor(opts: {
   board: BoardService;
@@ -205,14 +209,18 @@ export async function demandFor(opts: {
   address: string;
   executor: Executor;
   capsules: number;
+  /** The run's launch memory (launchMemory.ts); absent or null leaves the caps as the manifest declares them. */
+  launchMemory?: LaunchMemory | null;
 }): Promise<RunDemand | null> {
   const { board, stage, address, executor } = opts;
   if (executor.type === "script") return null;
   const roster = executor.roster;
   const capsuleKey = capsuleKeyOf(roster);
   const profiles = await board.listRunProfiles({ address, capsuleKey, limit: PROFILE_WINDOW });
+  const caps = capsOf(roster, opts.capsules);
+  const learned = opts.launchMemory?.source === "learned" || opts.launchMemory?.source === "learned-capped";
   return expectedDemand({
-    caps: capsOf(roster, opts.capsules),
+    caps: learned ? { ...caps, memoryBytes: opts.launchMemory!.bytes } : caps,
     profiles,
     spacingSetting: stage.startSpacingSecs,
     memorySetting: stage.expectedMemoryBytes,
@@ -512,8 +520,17 @@ async function admissionIn(board: BoardService, preset: Preset, card: Card, fact
     } catch {
       // The tick claims with 1 and then stalls the card on the unreadable roster.
     }
+    const launchMemory =
+      facts.host !== null && executor !== null && executor.type !== "script"
+        ? launchMemoryFor(executor.roster, address, {
+            transitDir: board.paths.transitDir,
+            library: defaultPresetLibrary(),
+            facts: facts.host.facts,
+            limits: facts.host.limits,
+          }).memory
+        : null;
     const demand =
-      facts.host !== null && executor !== null ? await demandFor({ board, stage, address, executor, capsules }) : null;
+      facts.host !== null && executor !== null ? await demandFor({ board, stage, address, executor, capsules, launchMemory }) : null;
     return {
       point: "dispatch",
       destination: stage,

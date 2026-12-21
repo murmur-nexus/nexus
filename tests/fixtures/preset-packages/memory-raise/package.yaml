@@ -1,0 +1,12 @@
+format: 1
+name: memory-raise
+version: "0.1.0"
+description: "A package whose Build capsule's memory limit is auto: the host sizes it, and the board raises it when the kernel kills the run at it."
+parameters:
+  - name: build_memory_bytes
+    type: integer
+    auto: memory
+    question: "How much memory may Build use, in bytes?"
+    default: 2147483648
+    min: 268435456
+    max: 137438953472

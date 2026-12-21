@@ -68,7 +68,7 @@ test("S1: a capsule run writes capsule-starting, then its ready mark with the la
     const events = await s.board.listEvents({ cardId: card.cardId });
     assert.deepEqual(events.map((e) => e.kind), ["capsule-starting", "capsule-spawned", "card-claimed"]);
     const [starting, spawned, claimed] = events;
-    assert.deepEqual(payload(starting), { track: "Build", fence: 1, visit: 1, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null });
+    assert.deepEqual(payload(starting), { track: "Build", fence: 1, visit: 1, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null, memoryLimit: { bytes: 4 * 1024 ** 3, source: "default" } });
     const sessionId = s.launcher.launches[0].runId.sessionId!;
     assert.deepEqual(payload(spawned), {
       track: "Build",
@@ -81,6 +81,7 @@ test("S1: a capsule run writes capsule-starting, then its ready mark with the la
       effortFrom: null,
       thinking: null,
       thinkingFrom: null,
+      memoryLimit: { bytes: 4 * 1024 ** 3, source: "default" },
       startedAt: T0,
       readyAt: T0 + LAUNCH_MS,
       launchMs: LAUNCH_MS,

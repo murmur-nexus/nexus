@@ -1,5 +1,5 @@
 // What the host can carry and what each capsule run is expected to need
-// (ADR 0018). Pure but for host.ts, cgroup.ts and caps.ts, which read files.
+// (ADR 0018). Pure but for host.ts, cgroup.ts, caps.ts and learned.ts, which read files.
 // Nothing here imports the board; the board imports from here.
 
 export { parseByteSize, formatGB, formatSize } from "./units.js";
@@ -63,3 +63,26 @@ export {
   type MemoryAdmission,
   type RunningDemand,
 } from "./fit.js";
+export {
+  LEARNED_LIMITS_FILE,
+  LEARNED_LIMITS_SCHEMA,
+  RAISE_FACTOR,
+  MAX_RAISES_PER_VISIT,
+  learnedLimitsFile,
+  readLearnedLimits,
+  writeLearnedLimit,
+  learnedLimitsText,
+  hostMostMemoryBytes,
+  wantedMemoryBytes,
+  raisedMemoryBytes,
+  isAutoMemory,
+  manifestCapsuleName,
+  launchMemoryOf,
+  type LearnedLimit,
+  type LearnedLimits,
+  type LearnedLimitsRead,
+  type LearnedLimitWrite,
+  type RaisedMemory,
+  type LaunchMemory,
+  type LaunchMemorySource,
+} from "./learned.js";

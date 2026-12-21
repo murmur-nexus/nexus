@@ -163,13 +163,13 @@ test("two cards through Build and Check under max_concurrent_capsules: 1, furthe
   assert.match(briefingOf(single), new RegExp(`Workspace: ${path.join(s.workspaceRoot, c1.cardId)}`));
   const [starting, spawned, claimed, done] = await s.board.listEvents({ cardId: c1.cardId });
   const manifest = path.join(s.dir, "capsule", "murmur.yaml");
-  assert.deepEqual(starting.payload, { track: "Build", fence: 1, visit: 1, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null });
+  assert.deepEqual(starting.payload, { track: "Build", fence: 1, visit: 1, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null, memoryLimit: { bytes: 4 * 1024 ** 3, source: "default" } });
   const { startedAt, readyAt, launchMs, ...ready } = spawned.payload as Record<string, number>;
-  assert.deepEqual(ready, { track: "Build", fence: 1, sessionId: single.runId.sessionId, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null, sessions: single.sessions });
+  assert.deepEqual(ready, { track: "Build", fence: 1, sessionId: single.runId.sessionId, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null, memoryLimit: { bytes: 4 * 1024 ** 3, source: "default" }, sessions: single.sessions });
   assert.equal(launchMs, readyAt - startedAt);
   const { endedAt, ...ended } = done.payload as Record<string, unknown>;
   assert.equal(typeof endedAt, "number");
-  assert.deepEqual(ended, { track: "Build", fence: 1, sessionId: single.runId.sessionId, exitCode: 0, signal: null, stoppedByTransit: null });
+  assert.deepEqual(ended, { track: "Build", fence: 1, sessionId: single.runId.sessionId, exitCode: 0, signal: null, stoppedByTransit: null, memoryLimit: { bytes: 4 * 1024 ** 3, source: "default", reached: null } });
   assert.ok([spawned, claimed, done].every((e) => !e.needsHuman && e.reason === null));
   assert.deepEqual(claimed.payload, {
     track: "Build",
