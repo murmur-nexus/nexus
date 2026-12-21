@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.0
+
+- **README.md, "Size a new project", says a new project needs nothing more.** When the kernel kills a run at a memory limit on `auto`, nexus raises the limit, runs the card again, and keeps the new limit in `.nexus/transit/learned-limits.json`, which install keeps out of git. A number given with `--set` is never raised. No setting, stage or manifest changes.
+- **Upgrading:** install again with `nexus transit preset install runtime-rust-sdlc …` and commit the changed files: README.md, this file, VERSION, the version comment in `preset.yaml` and `.preset-install.json`.
+
 ## 0.24.0
 
 - **Medium is the normal effort, and a stage that needs more gets a better model.** Plan runs `claude-opus-5-5` at `medium` (was `claude-sonnet-5-5` at `high`). Build runs at `high` (was `medium`). Review.standard and Verify run at `medium` (were `high`). Review.careful runs at `medium` (was `xhigh`), so it differs from Review.standard by its model only. Ship.rescue runs at `medium` (was `low`). Thinking stays `enabled` on all six, and the manifests do not change. DESIGN.md, "0.24.0: medium effort, and a better model where a stage needs more", has the table and the reasons.
@@ -11,7 +16,6 @@
 - **`RSDLC_CAPSULE_JOBS` moved from `scripts/board.conf` to `scripts/machine.conf`.** It is still the smaller of Build's and Review's CPU in cores, at least 1; on `auto` that is the host's vCPUs divided by `max_concurrent_capsules`.
 - **Route may run for an hour by default.** `route_timeout_secs` is 3600 (was 900), so a cold build of a large workspace finishes.
 - **`nexus transit capacity` shows a setting on `auto` as `auto, from the host`,** and its suggestion as information only, with no `--set`.
-- **A memory limit on `auto` that the kernel reaches is raised and learned.** nexus runs the card again with more memory and keeps the limit in `.nexus/transit/learned-limits.json`, which install keeps out of git; README.md, "Size a new project", says more. A number given with `--set` is never raised.
 - **`requires.nexus` stays `>=0.5.0`:** nexus 0.5.0 is the first that knows `auto`.
 - **Upgrading:** an existing board keeps the numbers its record holds, Route's 900 included, until `--set <name>=auto`. Install again with `nexus transit preset install runtime-rust-sdlc …` on every machine, because the capsule manifests are files of each machine. When install lists a file git already tracks that became a machine file (the shipper manifests, once their settings are `auto`), run the `git rm --cached` line it prints under "left to do", and commit.
 
