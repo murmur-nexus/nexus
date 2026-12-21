@@ -2053,6 +2053,7 @@ naming the field and its line, and nothing is written.
 | `create` | path | `true`: an absent directory is accepted and made at install when its nearest existing parent is a writable folder; otherwise it is refused with `cannot be made: <parent> is not a directory` or `is not writable`. Not with `exists: file` |
 | `min` | integer | The smallest value allowed: a whole number, unquoted |
 | `max` | integer | The largest value allowed: a whole number, unquoted, not below `min` |
+| `system_packages` | list | The package manager the items are package names for: `apt`. Each item must be an apt package name (lower-case letters, digits, `+`, `-` and `.`, starting with a letter or digit, at least two characters), whatever gave the value. Not with `pattern` or `default_from`; `default` is required (`[]` for none). One parameter per system |
 
 | Type | Accepts | Written as |
 |---|---|---|
@@ -2065,6 +2066,13 @@ naming the field and its line, and nothing is written.
 
 [Where each value comes from](cli.md#where-each-value-comes-from) lists the order `--set`, the
 recorded value, an answer, `default_from` and `default` are tried in.
+
+A `system_packages` parameter names the system packages the project needs on the machine that
+builds it, such as `libseccomp-dev`. An install refuses `-y`, `foo;rm`, `http://x` or
+`libfoo=1.0` in it. Nexus installs none of these packages:
+[`preset needs`](cli.md#what-a-preset-package-needs) reports them under `systemPackages`, for the
+program that prepares the machine. A package that uses the key needs nexus 0.5.0 or later; an
+older nexus refuses it as an unknown key, so give it `requires: { nexus: ">=0.5.0" }`.
 
 ### Credentials
 

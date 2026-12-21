@@ -128,6 +128,25 @@ When a program is a script, name its interpreter too, such as `python3` for a Py
 | `npm`, `node` | They need more than their name allowed; the preset's `README.md` says what, under "Extra programs" |
 | `g++`, `python3.12` | A name holds only letters, digits, `_` and `-` |
 
+### System packages
+
+When the project links a system library, such as `libseccomp-dev`, name the Debian or Ubuntu
+packages it needs:
+
+```bash
+nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set apt_packages=libseccomp-dev
+```
+
+Separate packages with commas, and `--set apt_packages=` empties the list. Each must be an apt
+package name, so `-y`, `foo;rm` or `libfoo=1.0` is refused. Nexus installs none of them and needs
+no root: install them on the machine yourself, or let the program that prepares the machine read
+them under `systemPackages` from
+[`nexus transit preset needs`](../reference/cli.md#what-a-preset-package-needs):
+
+```bash
+nexus transit preset needs runtime-rust-sdlc --project <project> --json
+```
+
 ### The token and the checks
 
 The install's `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the board's GitHub
@@ -151,6 +170,10 @@ It checks:
   `extra_programs` start inside the Build, Review and Verify capsules
 - that the trunk's tests compile offline, from the vendored dependencies. The first compile can take
   as long as a full build; later ones compile only what changed
+- when they do not compile, which packages of `apt_packages` this machine lacks, as `dpkg-query`
+  says. The `MISSING` line then ends with
+  `; apt_packages names packages this machine does not have: <a>, <b>`. Without `dpkg-query`
+  nothing is added
 
 Most programs are checked with `<program> --version`. When that fails on this machine too, as it does
 for `openssl`, the program cannot be checked: the check prints a `note` and goes on.

@@ -387,6 +387,7 @@ const targetFile = (board: string) => path.join(BOARDS, board, ".nexus/transit/b
 test("S12, S13: provision installs what needs --repo reported, and shows the values it took from the repository", async () => {
   const p = recorded({ values: { transport: "set2-http", extra: true, level: 3, label: "https://someone:secret@example.invalid/x", tools: "/opt/tools" }, machineParameters: undefined });
   const doc = JSON.parse(await printed(["--repo", p.url])) as PresetNeedsDocument;
+  assert.equal(doc.schema, 2);
   assert.equal(doc.capsules[0].manifest, "capsules/set2-http/murmur.yaml");
   assert.equal(brief(JSON.stringify(doc)), "set2-http,extra,level ANTHROPIC_API_KEY,GITHUB_TOKEN -");
 

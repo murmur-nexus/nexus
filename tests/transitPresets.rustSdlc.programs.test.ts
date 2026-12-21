@@ -145,6 +145,46 @@ test("a missing library is named by its -l name", async () => {
   assertStopped(w, r, [`the tests of main do not compile: unable to find library -lfoo error: linking with \`cc\` failed: exit status: 1 (cargo's output: ${path.join(w.dir, "cache", `${clones(w)[0]}.log`)})`]);
 });
 
+/** A stand-in dpkg-query that records each package asked about: `installed` for zlib1g-dev, exit 1 for libseccomp-dev, else `not-installed`; with `code`, only that exit. */
+function dpkgQuery(w: World, code?: number): void {
+  const answer = code !== undefined
+    ? `exit ${code}`
+    : `case "$3" in zlib1g-dev) printf installed ;; libseccomp-dev) echo "dpkg-query: no packages found matching $3" >&2; exit 1 ;; *) printf not-installed ;; esac`;
+  write(path.join(w.github.bin, "dpkg-query"), `#!/bin/sh\necho "$*" >> "${w.dir}/dpkg-query.log"\n${answer}\n`, 0o755);
+}
+
+test("e05f7857: tests that do not compile name the apt packages dpkg-query says this machine lacks, in apt_packages order", async () => {
+  const w = programsWorld("apt-missing", { ...CRATE, "tests/adds.rs": "NOLIB\n" });
+  setting(w, "RSDLC_APT_PACKAGES", "libseccomp-dev zlib1g-dev libfoo-dev");
+  dpkgQuery(w);
+  const r = await board(w, "preflight");
+  const log = path.join(w.dir, "cache", `${clones(w)[0]}.log`);
+  assertStopped(w, r, [
+    `the tests of main do not compile: unable to find library -lfoo error: linking with \`cc\` failed: exit status: 1 (cargo's output: ${log}); apt_packages names packages this machine does not have: libseccomp-dev, libfoo-dev`,
+  ]);
+  assert.deepEqual(lines(w, "dpkg-query.log"), ["libseccomp-dev", "zlib1g-dev", "libfoo-dev"].map((p) => `-W -f=\${db:Status-Status} ${p}`));
+});
+
+test("e05f7857: a dpkg-query that cannot answer adds nothing to the line", async () => {
+  const w = programsWorld("apt-unknown", { ...CRATE, "tests/adds.rs": "NOLIB\n" });
+  setting(w, "RSDLC_APT_PACKAGES", "libseccomp-dev zlib1g-dev");
+  dpkgQuery(w, 2);
+  const r = await board(w, "start");
+  assertStopped(w, r, [`the tests of main do not compile: unable to find library -lfoo error: linking with \`cc\` failed: exit status: 1 (cargo's output: ${path.join(w.dir, "cache", `${clones(w)[0]}.log`)})`]);
+  assert.equal(lines(w, "dpkg-query.log").length, 2);
+});
+
+test("e05f7857: tests that compile never ask dpkg-query", async () => {
+  const w = programsWorld("apt-compiles");
+  setting(w, "RSDLC_APT_PACKAGES", "libseccomp-dev");
+  dpkgQuery(w);
+  const r = await board(w, "preflight");
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.deepEqual(checked(r).slice(-2), ["ok       the tests of main compile", "preflight: all present"]);
+  assert.deepEqual(lines(w, "dpkg-query.log"), []);
+  w.clean();
+});
+
 test("a program that needs more than its name is refused, and said to leave extra_programs", async () => {
   const w = programsWorld("npm", CRATE, { extraPrograms: "npm" });
   w.github.update((s) => void (s.doctor.refuses = { npm: { cause: "interpreter-runtime-needed", reason: "npm, or a program it runs, cannot read /usr/bin/env, which no grant reaches; it exited 126" } }));
