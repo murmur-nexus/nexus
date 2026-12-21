@@ -1,0 +1,18 @@
+version: 2
+name: memory raise
+mode: transit
+workspace_provider: { type: tmpdir }
+max_concurrent_capsules: 2
+capacity:
+  memory_reserve: 1GiB
+stages:
+  - name: Build
+    executor:
+      type: roster
+      roster: { manifest: capsules/builder/murmur.yaml }
+      template: templates/briefing.md
+      stage_intent: "Build it."
+    advance_on: executor_success
+  - name: Done
+    executor: null
+    advance_on: manual

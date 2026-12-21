@@ -288,6 +288,20 @@ export const TRANSIT_EVENT_KINDS = [
   "effect-met",
   "effect-missed",
   "effect-not-measurable",
+  /**
+   * The kernel killed a process of a capsule run at its `auto` memory limit, and the board
+   * raised the limit and learned it in `.nexus/transit/learned-limits.json`
+   * (src/transit/resources/learned.ts), in the run's result write: payload { track, stage,
+   * visit, fence, runId, capsule, fromBytes, toBytes, peakBytes, by, oomKills, outcome,
+   * rerun, raisesThisVisit }. `track` is the run's address, `capsule` the manifest's `name:`,
+   * `fromBytes` the limit the run had and `toBytes` the learned one, `peakBytes` the largest
+   * `memory.peak` measured or null, `by` `cgroup`, `trace` or `both` (which signal saw the
+   * kill), `oomKills` how many kills it saw, `outcome` the run's. `rerun` true: the card stayed
+   * idle at its stage and visit and runs it again at `toBytes`, and `raisesThisVisit` is this
+   * raise's number in the visit (1 or 2); false: the card routed as usual, and
+   * `raisesThisVisit` is null. Never raises needs_human.
+   */
+  "memory-raised",
 ] as const;
 
 /** Frames of the event stream. They describe the stream, not the board, and are never stored. */

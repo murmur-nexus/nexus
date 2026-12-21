@@ -1289,6 +1289,47 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
       `${TS}  effect-met  Observe · launch-p50 · expected below 900 ms · measured 812 ms  by ${DAEMON}`,
     ],
   ],
+  // f3316fa8: a run killed at its auto memory limit; the board raised the limit and learned it.
+  "memory-raised": [
+    [
+      ev("memory-raised", {
+        track: "Build",
+        stage: "Build",
+        visit: 1,
+        fence: 4,
+        runId: SES,
+        capsule: "rsdlc-builder",
+        fromBytes: 2147483648,
+        toBytes: 4294967296,
+        peakBytes: 2147483648,
+        by: "cgroup",
+        oomKills: 1,
+        outcome: "failed",
+        rerun: true,
+        raisesThisVisit: 1,
+      }),
+      `${TS}  memory-raised  Build · memory 2 GiB to 4 GiB, peak 2.1 GB, seen by cgroup; runs again; learned for next time`,
+    ],
+    [
+      ev("memory-raised", {
+        track: "Build.api",
+        stage: "Build",
+        visit: 2,
+        fence: 7,
+        runId: SES,
+        capsule: "rsdlc-builder",
+        fromBytes: 536870912,
+        toBytes: 1073741824,
+        peakBytes: null,
+        by: "trace",
+        oomKills: 1,
+        outcome: "success",
+        rerun: false,
+        raisesThisVisit: null,
+      }),
+      `${TS}  memory-raised  Build.api · memory 512 MiB to 1 GiB, peak not measured, seen by trace; keeps its route; learned for next time`,
+    ],
+  ],
   "effect-missed": [
     [
       ev("effect-missed", { ...EFFECT_PAYLOAD, result: "missed", measured: "912 ms", exitCode: 1 }, { needsHuman: true, reason: EFFECT_MISSED_REASON }),

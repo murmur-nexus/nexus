@@ -527,7 +527,18 @@ async function runDriver(command: DriverCommand, args: string[], io: TransitCliI
       daemonId,
       rerun,
     });
-    engine = await createTickEngine({ board, preset, projectDir, daemonId, machine, stops: io.interventions, host, cgroups, readiness: gate.view() });
+    engine = await createTickEngine({
+      board,
+      preset,
+      projectDir,
+      daemonId,
+      machine,
+      stops: io.interventions,
+      host,
+      cgroups,
+      readiness: gate.view(),
+      ...(io.presetLibrary === undefined ? {} : { presetLibrary: io.presetLibrary }),
+    });
     process.on("SIGINT", onSignal);
     process.on("SIGTERM", onSignal);
 

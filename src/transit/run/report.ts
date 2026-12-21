@@ -14,6 +14,7 @@ import type { VerdictSource } from "./verdict.js";
 import { capReached, type CapLimit } from "./cap.js";
 import { effectResultWords, type EffectResult } from "./effect.js";
 import { cleanText } from "../cleanText.js";
+import { formatGB, formatSize } from "../resources/index.js";
 
 interface CardRef {
   cardId: string;
@@ -159,6 +160,13 @@ export type TickEntry =
   | (CardRef & { kind: "awaiting"; confirmedBy: string; confirmationTimeoutSecs: number | null })
   | (CardRef & { kind: "stalled"; reason: string })
   /**
+   * The kernel killed a process of the run at its `auto` memory limit, and the board raised
+   * the limit from `fromBytes` to `toBytes` and learned it. `rerun`: the card stays idle at
+   * its stage and runs it again at the new limit; else its route stands. `peakBytes` is the
+   * largest memory.peak measured, or null. Printed as `raised`.
+   */
+  | (CardRef & { kind: "memory-raised"; address: string; fromBytes: number; toBytes: number; peakBytes: number | null; rerun: boolean })
+  /**
    * The card's `git-clone` workspace could not fetch its start point from
    * origin (`fetch-failed`): the claim was released and nothing changed on the
    * card, so the next tick tries again. Printed under `waiting`. `reason` is
@@ -275,6 +283,7 @@ export const ACTIVE_KINDS: ReadonlySet<TickEntryKind> = new Set<TickEntryKind>([
   "held",
   "awaiting",
   "stalled",
+  "memory-raised",
   "fenced-out",
   "released",
   "shelved",
@@ -406,6 +415,11 @@ function detail(entry: TickEntry): string {
           : `${entry.runId} ${how}${error}`;
       return `${end}  ${verdictText(entry.verdict)}`;
     }
+    case "memory-raised":
+      return (
+        `memory ${formatSize(entry.fromBytes)} to ${formatSize(entry.toBytes)}, peak ${entry.peakBytes === null ? "not measured" : formatGB(entry.peakBytes)}, ` +
+        `after the kernel killed a process at the limit; ${entry.rerun ? "runs again" : "its route stands"}; learned for next time`
+      );
     case "advanced":
       return `to ${entry.to}`;
     case "bypassed":
@@ -466,7 +480,9 @@ export function formatEntry(entry: TickEntry): string {
       ? "waiting"
       : entry.kind === "commits-rewritten"
         ? "rewrote"
-        : entry.kind
+        : entry.kind === "memory-raised"
+          ? "raised"
+          : entry.kind
   ).padEnd(10);
   if (entry.kind === "warning") return `${verb} stage ${entry.stage}  ${detail(entry)}`;
   if (entry.kind === "subscriber") return `${verb} ${entry.name}  ${detail(entry)}`;
@@ -483,7 +499,7 @@ export function addToTotals(totals: TickTotals, report: TickReport): void {
 }
 
 const QUIET_ALWAYS: readonly TickEntryKind[] = ["dispatched", "advanced", "completed", "stalled"];
-const QUIET_IF_ANY: readonly TickEntryKind[] = ["capped", "rebased", "refreshed", "bypassed", "routed", "joined", "held", "awaiting", "checked", "measured", "confirmed", "timed-out", "reconciled", "expired", "fenced-out", "released", "shelved", "kept"];
+const QUIET_IF_ANY: readonly TickEntryKind[] = ["memory-raised", "capped", "rebased", "refreshed", "bypassed", "routed", "joined", "held", "awaiting", "checked", "measured", "confirmed", "timed-out", "reconciled", "expired", "fenced-out", "released", "shelved", "kept"];
 
 function totalsParts(totals: TickTotals): string {
   const parts = QUIET_ALWAYS.map((kind) => `${totals[kind] ?? 0} ${kind}`);

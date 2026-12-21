@@ -2112,6 +2112,10 @@ parameters:
 - An `auto` value is a [machine value](cli.md#values-that-belong-to-one-machine): each machine works
   it out when it installs, and every file that uses the parameter is a machine file.
 - The preset file may not use an `auto` parameter.
+- When the kernel kills a capsule's command at an `auto: memory` limit, the board raises the limit
+  and keeps the new one for that stage in
+  [`learned-limits.json`](cli.md#memory-limits-the-board-learns). A number given with `--set` is
+  never raised.
 
 An `auto: cpu` placeholder that stands alone may stand only as the whole value of a key in a block
 mapping, on that key's own line, which holds nothing else but a comment:

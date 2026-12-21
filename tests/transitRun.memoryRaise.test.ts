@@ -1,0 +1,439 @@
+// f3316fa8: a card killed at its memory limit runs again with more memory. The tick engine
+// over a board installed from tests/fixtures/preset-packages/memory-raise (Build's limit is
+// the `auto: memory` parameter build_memory_bytes), with planted cgroup samples, a fake host
+// and the fake launcher. No mur, no model, no real cgroup: the real kill is
+// transitRun.memoryRaise.cgroup.test.ts.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+import { parse, stringify } from "yaml";
+
+import { retryTx } from "../src/transit/intervene/writes.js";
+import { shellQuote } from "../src/transit/host/shell.js";
+import { LEARNED_LIMITS_FILE, capsuleKeyOf, readLearnedLimits } from "../src/transit/resources/index.js";
+import { formatEntry, transitContextId, type TickEntry } from "../src/transit/run/index.js";
+import { fakeLauncher } from "./support/fakeLauncher.js";
+import {
+  BUILD_MANIFEST,
+  GiB,
+  MEMORY_RAISE_FIXTURE,
+  entriesOf,
+  installedProject,
+  pidOf,
+  raiseDriver,
+  scopeSample,
+  scratchDir,
+  stubMur,
+  transitPath,
+  type RaiseDriver,
+} from "./support/memoryRaise.js";
+
+const made: string[] = [];
+const mur = stubMur();
+after(() => {
+  mur.restore();
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** The board's learned limit for Build's mr-builder; null when none, or the file does not read. */
+function learnedAt(dir: string, address = "Build"): number | null {
+  const read = readLearnedLimits(transitPath(dir));
+  return read.ok ? (read.limits.memory[address]?.["mr-builder"]?.limitBytes ?? null) : null;
+}
+
+async function project(name: string, opts: Parameters<typeof installedProject>[1]): Promise<string> {
+  const dir = await installedProject(name, opts);
+  made.push(dir);
+  return dir;
+}
+
+async function events(d: RaiseDriver, kind: string): Promise<Record<string, unknown>[]> {
+  return (await d.board.listEvents({ cardId: d.cardId })).filter((e) => e.kind === kind).map((e) => e.payload as Record<string, unknown>);
+}
+
+function single(d: RaiseDriver, i: number) {
+  const launch = d.launcher.launches[i];
+  assert.ok(launch !== undefined && launch.kind === "single", `launch ${i}`);
+  return launch.request;
+}
+
+/** The cgroup_memory_bytes of the manifest launch `i` ran with. */
+function launchedMemory(d: RaiseDriver, i: number): unknown {
+  const manifest = parse(fs.readFileSync(single(d, i).manifestPath!, "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: unknown } } };
+  return manifest.capabilities.resources.cgroup_memory_bytes;
+}
+
+function kinds(entries: readonly TickEntry[]): string[] {
+  return entries.map((e) => e.kind);
+}
+
+test("S2: an auto limit the kernel killed the run at is raised 2 GiB → 4 GiB, learned, and run again under the same conversation; the card advances after", async () => {
+  const dir = await project("s2", { installGiB: 5 });
+  const d = await raiseDriver(dir, { hostGiB: 32 });
+  try {
+    const installed = transitPath(dir, ...BUILD_MANIFEST.split("/"));
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 1));
+    const first = await d.engine.tick();
+    assert.deepEqual(kinds(first.entries), ["dispatched"], JSON.stringify(first.entries, null, 2));
+    assert.equal(single(d, 0).manifestPath, installed, "the auto limit launches the installed manifest");
+    assert.deepEqual((await events(d, "capsule-starting"))[0]!.memoryLimit, { bytes: 2 * GiB, source: "auto" });
+
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const second = await d.engine.tick();
+    assert.deepEqual(kinds(second.entries), ["ended", "memory-raised", "dispatched"], JSON.stringify(second.entries, null, 2));
+    const [raised] = entriesOf(second, "memory-raised");
+    assert.equal(
+      formatEntry(raised!),
+      "raised     card 1  Build  memory 2 GiB to 4 GiB, peak 2.0 GB, after the kernel killed a process at the limit; runs again; learned for next time",
+    );
+
+    // The run's end records the kill; the card stayed idle where it was, with its report.
+    const [done] = await events(d, "capsule-done");
+    assert.deepEqual(done!.memoryLimit, { bytes: 2 * GiB, source: "auto", reached: { by: "cgroup", oomKills: 1, peakBytes: 2e9 } });
+    const [event] = await events(d, "memory-raised");
+    assert.deepEqual(event, {
+      track: "Build",
+      stage: "Build",
+      visit: 1,
+      fence: 1,
+      runId: d.launcher.launches[0]!.runId.sessionId,
+      capsule: "mr-builder",
+      fromBytes: 2 * GiB,
+      toBytes: 4 * GiB,
+      peakBytes: 2e9,
+      by: "cgroup",
+      oomKills: 1,
+      outcome: "failed",
+      rerun: true,
+      raisesThisVisit: 1,
+    });
+    assert.equal((await events(d, "card-reported")).length, 1);
+    assert.deepEqual(await events(d, "card-stalled"), []);
+    assert.deepEqual(await d.board.needsHuman(), [], "a raise needs no person");
+
+    // Learned for next time, in the exact shape.
+    assert.equal(
+      fs.readFileSync(transitPath(dir, LEARNED_LIMITS_FILE), "utf8"),
+      '{\n  "schema": 1,\n  "memory": {\n    "Build": {\n      "mr-builder": {\n        "limitBytes": 4294967296,\n        "reachedBytes": 2147483648\n      }\n    }\n  }\n}\n',
+    );
+
+    // Run again at 4 GiB, from a copy beside the installed manifest, under the card's own conversation.
+    const again = single(d, 1);
+    assert.equal(path.dirname(again.manifestPath!), path.dirname(installed));
+    assert.match(path.basename(again.manifestPath!), /^murmur\.nexus-model-[0-9a-f]{12}\.yaml$/);
+    assert.equal(launchedMemory(d, 1), 4 * GiB);
+    assert.equal(fs.readFileSync(installed, "utf8").includes("2147483648"), true, "the installed manifest is never written");
+    const { boardId } = await d.board.info();
+    assert.equal(again.contextId, transitContextId(boardId, d.cardId, "Build"));
+    assert.equal(again.contextId, single(d, 0).contextId);
+    const starting = await events(d, "capsule-starting");
+    assert.deepEqual(starting[1]!.memoryLimit, { bytes: 4 * GiB, source: "learned" });
+    assert.deepEqual((await events(d, "capsule-spawned"))[1]!.memoryLimit, { bytes: 4 * GiB, source: "learned" });
+    assert.equal(starting[1]!.visit, 1, "the same visit");
+
+    // The run at 4 GiB passes and the card moves on.
+    d.samples.set(pidOf(1), scopeSample(pidOf(1), 2.5e9));
+    d.launcher.end(1, { exitCode: 0, endedAt: d.clock() });
+    const third = await d.engine.tick();
+    assert.deepEqual(kinds(third.entries), ["ended", "advanced"], JSON.stringify(third.entries, null, 2));
+    assert.deepEqual((await events(d, "capsule-done"))[1]!.memoryLimit, { bytes: 4 * GiB, source: "learned", reached: null });
+    assert.equal((await d.board.getCard(d.cardId)).stage, "Done");
+
+    // Both runs' profiles are the installed manifest's: the raise started no new profile.
+    const key = (await events(d, "capsule-starting")).length > 0 ? capsuleKeyOf({ kind: "manifest", manifest: installed }) : "";
+    const profiles = await d.board.listRunProfiles({ address: "Build", capsuleKey: key });
+    assert.equal(profiles.length, 2);
+    assert.equal(new Set(profiles.map((p) => p.capsuleKey)).size, 1);
+  } finally {
+    await d.close();
+  }
+});
+
+test("S3: a limit set with --set is never raised: the stall names the limit, the peak and the exact install command that raises it", async () => {
+  const dir = await project("s3", { installGiB: 5, sets: { build_memory_bytes: String(2 * GiB) } });
+  const d = await raiseDriver(dir, { hostGiB: 32 });
+  try {
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 1));
+    await d.engine.tick();
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const report = await d.engine.tick();
+    assert.deepEqual(kinds(report.entries), ["ended", "stalled"], JSON.stringify(report.entries, null, 2));
+    const command = shellQuote(["nexus", "transit", "preset", "install", MEMORY_RAISE_FIXTURE, "--project", dir, "--set", `build_memory_bytes=${4 * GiB}`]);
+    const [stall] = entriesOf(report, "stalled");
+    assert.ok(
+      stall!.reason.endsWith(
+        `; the run reached its memory limit of 2 GiB (peak 2.0 GB) and the kernel killed a process in it; build_memory_bytes was set with --set, so the board leaves it: ${command} raises it`,
+      ),
+      stall!.reason,
+    );
+    assert.deepEqual((await events(d, "capsule-done"))[0]!.memoryLimit, { bytes: 2 * GiB, source: "set", reached: { by: "cgroup", oomKills: 1, peakBytes: 2e9 } });
+    assert.deepEqual(await events(d, "memory-raised"), []);
+    assert.equal(fs.existsSync(transitPath(dir, LEARNED_LIMITS_FILE)), false, "nothing is learned");
+    assert.equal(d.launcher.launches.length, 1);
+    assert.equal((await d.board.needsHuman()).length, 1, "the stall needs a person");
+  } finally {
+    await d.close();
+  }
+});
+
+test("S3: a manifest edited by hand is left too, and the stall says which line of which file raises it", async () => {
+  const dir = await project("s3-edit", { installGiB: 5 });
+  const manifest = transitPath(dir, ...BUILD_MANIFEST.split("/"));
+  fs.writeFileSync(manifest, `${fs.readFileSync(manifest, "utf8")}# tuned by hand\n`);
+  const d = await raiseDriver(dir, { hostGiB: 32 });
+  try {
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 3e9, 2));
+    await d.engine.tick();
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const report = await d.engine.tick();
+    const [stall] = entriesOf(report, "stalled");
+    assert.ok(stall, JSON.stringify(report.entries, null, 2));
+    // max(2 × 2 GiB, 3.0 GB × 1.5 = 4.5 GB) rounds up to 4.5 GiB.
+    assert.ok(
+      stall.reason.endsWith(
+        `; the run reached its memory limit of 2 GiB (peak 3.0 GB) and the kernel killed a process in it; set capabilities.resources.cgroup_memory_bytes: ${4.5 * GiB} in .nexus/transit/capsules/builder/murmur.yaml`,
+      ),
+      stall.reason,
+    );
+    assert.deepEqual((await events(d, "capsule-done"))[0]!.memoryLimit, { bytes: 2 * GiB, source: "manifest", reached: { by: "cgroup", oomKills: 2, peakBytes: 3e9 } });
+    assert.equal(fs.existsSync(transitPath(dir, LEARNED_LIMITS_FILE)), false);
+  } finally {
+    await d.close();
+  }
+});
+
+test("S4: raised 2 → 4 → 8 GiB in one visit, the third kill stalls, and retry allows a new raise", async () => {
+  const dir = await project("s4", { installGiB: 5 });
+  const d = await raiseDriver(dir, { hostGiB: 32 });
+  try {
+    for (let i = 0; i < 4; i++) d.samples.set(pidOf(i), scopeSample(pidOf(i), 1e9, 1));
+    await d.engine.tick();
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    assert.deepEqual(kinds((await d.engine.tick()).entries), ["ended", "memory-raised", "dispatched"]);
+    assert.equal(launchedMemory(d, 1), 4 * GiB);
+    d.launcher.end(1, { exitCode: 1, endedAt: d.clock() });
+    assert.deepEqual(kinds((await d.engine.tick()).entries), ["ended", "memory-raised", "dispatched"]);
+    assert.equal(launchedMemory(d, 2), 8 * GiB);
+    assert.deepEqual(
+      (await events(d, "memory-raised")).map((e) => [e.fromBytes, e.toBytes, e.raisesThisVisit]),
+      [
+        [2 * GiB, 4 * GiB, 1],
+        [4 * GiB, 8 * GiB, 2],
+      ],
+    );
+
+    d.launcher.end(2, { exitCode: 1, endedAt: d.clock() });
+    const third = await d.engine.tick();
+    assert.deepEqual(kinds(third.entries), ["ended", "stalled"], JSON.stringify(third.entries, null, 2));
+    const [stall] = entriesOf(third, "stalled");
+    assert.ok(
+      stall!.reason.endsWith(
+        "; the run reached its memory limit of 8 GiB again (peak 1.0 GB); the board raised it twice in this visit (2 GiB → 4 GiB → 8 GiB) and raises it no further on its own, " +
+          "in case the stage leaks memory: nexus transit retry 1 runs it again at 8 GiB and allows two more raises",
+      ),
+      stall!.reason,
+    );
+    assert.equal(learnedAt(dir), 8 * GiB);
+
+    // A person retries: the run starts again at the learned 8 GiB, and the next kill raises again.
+    await d.board.write((tx) => retryTx(tx, { cardId: d.cardId, actor: "robin via nexus transit retry", resolves: null }));
+    const retried = await d.engine.tick();
+    assert.deepEqual(kinds(retried.entries), ["dispatched"]);
+    assert.equal(launchedMemory(d, 3), 8 * GiB);
+    d.launcher.end(3, { exitCode: 1, endedAt: d.clock() });
+    const fourth = await d.engine.tick();
+    assert.deepEqual(kinds(fourth.entries), ["ended", "memory-raised", "dispatched"], JSON.stringify(fourth.entries, null, 2));
+    const last = (await events(d, "memory-raised")).at(-1)!;
+    assert.deepEqual([last.fromBytes, last.toBytes, last.raisesThisVisit], [8 * GiB, 16 * GiB, 1]);
+  } finally {
+    await d.close();
+  }
+});
+
+test("S5: on a host whose ceiling is 8 GiB, 6 GiB is raised to 8 GiB, then a kill at 8 GiB stalls: the project needs a machine with more memory", async () => {
+  // Installed where auto gave 6 GiB; the daemon's host has 9 GiB less the 1 GiB reserve.
+  const dir = await project("s5", { installGiB: 13 });
+  const d = await raiseDriver(dir, { hostGiB: 9 });
+  try {
+    for (let i = 0; i < 2; i++) d.samples.set(pidOf(i), scopeSample(pidOf(i), 6e9, 1));
+    await d.engine.tick();
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const second = await d.engine.tick();
+    const [raised] = entriesOf(second, "memory-raised");
+    assert.deepEqual([raised?.fromBytes, raised?.toBytes], [6 * GiB, 8 * GiB], JSON.stringify(second.entries, null, 2));
+    assert.equal(launchedMemory(d, 1), 8 * GiB);
+    assert.deepEqual((await events(d, "capsule-starting"))[1]!.memoryLimit, { bytes: 8 * GiB, source: "learned" });
+
+    d.launcher.end(1, { exitCode: 1, endedAt: d.clock() });
+    const third = await d.engine.tick();
+    assert.deepEqual(kinds(third.entries), ["ended", "stalled"]);
+    const [stall] = entriesOf(third, "stalled");
+    assert.ok(
+      stall!.reason.endsWith(
+        "; the run reached its memory limit of 8 GiB, all this host can give (9 GiB less capacity.memory_reserve 1 GiB): the project needs a machine with more memory",
+      ),
+      stall!.reason,
+    );
+    assert.equal(learnedAt(dir), 8 * GiB);
+    assert.equal((await events(d, "memory-raised")).length, 1);
+  } finally {
+    await d.close();
+  }
+});
+
+test("S6: a run that passed although the kernel killed a process learns the raise, keeps its route, and the card advances", async () => {
+  const dir = await project("s6", { installGiB: 5 });
+  const d = await raiseDriver(dir, { hostGiB: 32 });
+  try {
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 1.5e9, 1));
+    await d.engine.tick();
+    d.launcher.end(0, { exitCode: 0, endedAt: d.clock() });
+    const report = await d.engine.tick();
+    assert.deepEqual(kinds(report.entries), ["ended", "advanced", "memory-raised"], JSON.stringify(report.entries, null, 2));
+    assert.equal(
+      formatEntry(entriesOf(report, "memory-raised")[0]!),
+      "raised     card 1  Build  memory 2 GiB to 4 GiB, peak 1.5 GB, after the kernel killed a process at the limit; its route stands; learned for next time",
+    );
+    const [event] = await events(d, "memory-raised");
+    assert.deepEqual([event!.rerun, event!.raisesThisVisit, event!.outcome], [false, null, "success"]);
+    assert.equal((await d.board.getCard(d.cardId)).stage, "Done");
+    assert.equal(d.launcher.launches.length, 1);
+    assert.equal(learnedAt(dir), 4 * GiB);
+  } finally {
+    await d.close();
+  }
+});
+
+test("S7: a kill only the trace saw (resource_limit cgroup_memory_bytes) raises the limit too", async () => {
+  const dir = await project("s7", { installGiB: 5 });
+  const records = scratchDir("records");
+  made.push(records);
+  const launcher = fakeLauncher({ pidOf, recordsDir: (session) => path.join(records, session) });
+  const d = await raiseDriver(dir, { hostGiB: 32, launcher });
+  try {
+    // Measured, but no memory.events: the 5-second sampler missed the kill.
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9));
+    await d.engine.tick();
+    const session = path.join(records, d.launcher.launches[0]!.runId.sessionId!);
+    fs.mkdirSync(session, { recursive: true });
+    fs.writeFileSync(
+      path.join(session, "trace.jsonl"),
+      [
+        JSON.stringify({ event_type: "session_start", timestamp: "2026-12-21T10:00:00Z" }),
+        JSON.stringify({ event_type: "shell", command: "cargo build", exit_code: 137, resource_limit: "cgroup_memory_bytes" }),
+        JSON.stringify({ event_type: "shell", command: "ls", exit_code: 0 }),
+        "",
+      ].join("\n"),
+    );
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const report = await d.engine.tick();
+    assert.deepEqual(kinds(report.entries), ["ended", "memory-raised", "dispatched"], JSON.stringify(report.entries, null, 2));
+    assert.deepEqual((await events(d, "capsule-done"))[0]!.memoryLimit, { bytes: 2 * GiB, source: "auto", reached: { by: "trace", oomKills: 1, peakBytes: 2e9 } });
+    assert.equal((await events(d, "memory-raised"))[0]!.by, "trace");
+    assert.equal(launchedMemory(d, 1), 4 * GiB);
+  } finally {
+    await d.close();
+  }
+});
+
+test("no kill changes nothing: a failed run stalls as before, with memoryLimit reached null", async () => {
+  const dir = await project("none", { installGiB: 5 });
+  const d = await raiseDriver(dir, { hostGiB: 32 });
+  try {
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 0));
+    await d.engine.tick();
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const report = await d.engine.tick();
+    assert.deepEqual(kinds(report.entries), ["ended", "stalled"]);
+    assert.ok(!entriesOf(report, "stalled")[0]!.reason.includes("memory limit"));
+    assert.deepEqual((await events(d, "capsule-done"))[0]!.memoryLimit, { bytes: 2 * GiB, source: "auto", reached: null });
+    assert.equal(fs.existsSync(transitPath(dir, LEARNED_LIMITS_FILE)), false);
+  } finally {
+    await d.close();
+  }
+});
+
+test("a host whose memory is not known: an auto limit is not raised, and the stall says why", async () => {
+  const dir = await project("no-host", { installGiB: 5 });
+  const d = await raiseDriver(dir, { hostGiB: null });
+  try {
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 1));
+    await d.engine.tick();
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const [stall] = entriesOf(await d.engine.tick(), "stalled");
+    assert.ok(stall!.reason.endsWith("; the run reached its memory limit of 2 GiB, and the host's memory is not known, so the board does not raise it"), stall!.reason);
+    assert.equal(fs.existsSync(transitPath(dir, LEARNED_LIMITS_FILE)), false);
+  } finally {
+    await d.close();
+  }
+});
+
+test("a learned file that does not read: the run starts at its auto limit, with one warning until the file changes", async () => {
+  const dir = await project("unreadable", { installGiB: 5 });
+  fs.writeFileSync(transitPath(dir, LEARNED_LIMITS_FILE), "{ not json");
+  const d = await raiseDriver(dir, { hostGiB: 32, cards: 2 });
+  try {
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 1));
+    const first = await d.engine.tick();
+    const warnings = entriesOf(first, "warning");
+    assert.equal(warnings.length, 1, JSON.stringify(first.entries, null, 2));
+    assert.match(warnings[0]!.message, /^the learned memory limits in .*learned-limits\.json were not read, so runs start at their auto limit: it is not JSON/);
+    assert.equal(entriesOf(first, "dispatched").length, 2);
+    assert.deepEqual(
+      (await d.board.listEvents({})).filter((e) => e.kind === "capsule-starting").map((e) => (e.payload as { memoryLimit: unknown }).memoryLimit),
+      [
+        { bytes: 2 * GiB, source: "auto" },
+        { bytes: 2 * GiB, source: "auto" },
+      ],
+    );
+    // A kill now cannot learn: the file is never overwritten, and the run that would run again stalls.
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const second = await d.engine.tick();
+    const [stall] = entriesOf(second, "stalled");
+    assert.match(stall!.reason, /; the run reached its memory limit of 2 GiB, and the learned limit could not be written to .*learned-limits\.json: it does not read, so it is not overwritten: it is not JSON/);
+    assert.equal(fs.readFileSync(transitPath(dir, LEARNED_LIMITS_FILE), "utf8"), "{ not json");
+    assert.equal(entriesOf(second, "warning").length, 0, "said once");
+  } finally {
+    await d.close();
+  }
+});
+
+test("fan_out: a track killed at its limit learns the raise for its address, and the join routes as before", async () => {
+  const dir = await project("fan-out", { installGiB: 5 });
+  const presetFile = transitPath(dir, "preset.yaml");
+  const doc = parse(fs.readFileSync(presetFile, "utf8")) as { stages: Record<string, unknown>[] };
+  const executor = (doc.stages[0] as { executor: unknown }).executor;
+  doc.stages[0] = {
+    name: "Build",
+    mode: "fan_out",
+    tracks: [
+      { name: "a", executor },
+      { name: "b", executor },
+    ],
+    advance_on: "executor_success",
+  };
+  doc.stages[1] = { ...doc.stages[1], join: "all" };
+  fs.writeFileSync(presetFile, stringify(doc));
+  const d = await raiseDriver(dir, { hostGiB: 32 });
+  try {
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 1));
+    d.samples.set(pidOf(1), scopeSample(pidOf(1), 1e9, 0));
+    const first = await d.engine.tick();
+    assert.deepEqual(entriesOf(first, "dispatched").map((e) => e.address), ["Build.a", "Build.b"]);
+    d.launcher.end(0, { exitCode: 0, endedAt: d.clock() });
+    const second = await d.engine.tick();
+    assert.deepEqual(kinds(second.entries), ["ended", "joining", "memory-raised"], JSON.stringify(second.entries, null, 2));
+    assert.equal(entriesOf(second, "memory-raised")[0]!.rerun, false);
+    d.launcher.end(1, { exitCode: 0, endedAt: d.clock() });
+    const third = await d.engine.tick();
+    assert.deepEqual(kinds(third.entries), ["ended", "joined", "advanced"]);
+    const learned = readLearnedLimits(transitPath(dir));
+    assert.ok(learned.ok);
+    assert.deepEqual(learned.limits.memory, { "Build.a": { "mr-builder": { limitBytes: 4 * GiB, reachedBytes: 2 * GiB } } });
+    assert.equal(d.launcher.launches.length, 2, "no track runs again");
+  } finally {
+    await d.close();
+  }
+});

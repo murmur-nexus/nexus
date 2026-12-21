@@ -78,6 +78,12 @@ nexus transit preset install <this folder> --project <project> \
 The board never changes a number you give: every later install keeps it. `--set <name>=auto` gives
 the setting back to the host.
 
+A new project needs nothing more. When the kernel kills a run at a memory limit on `auto`, the board
+raises that stage's limit, runs the card again, and keeps the new limit for the next run in
+`.nexus/transit/learned-limits.json`, a file of this machine. A limit you give with `--set` is never
+raised: the card stalls with the `--set` that gives the stage more. `nexus transit capacity` lists
+what the board learned under `learned limits`; delete the file, or an entry, to undo it.
+
 To measure a project, run one card through the board, then `nexus transit capacity --project
 <project>`. Under `suggested limits` it shows what each stage used at its peak, and suggests a limit
 for each. A suggestion for a setting on `auto` is for information only. For a number, it names the

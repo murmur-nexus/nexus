@@ -43,6 +43,12 @@ export type CgroupSample =
       units: string[];
       /** The units counted whole as the run's own Murmur scope (`murmur-<pid>-<n>.scope` for a pid of the run's tree); sorted, `[]` when none. */
       wholeScopes: string[];
+      /**
+       * Each unit's `oom_kill` count from its `memory.events`: how many processes the kernel
+       * killed for reaching the unit's memory limit since the cgroup was made. A unit whose
+       * file or line is absent is left out, and the key is absent when every unit is.
+       */
+      oomKills?: Readonly<Record<string, number>>;
     };
 
 export interface CgroupReader {
@@ -79,6 +85,12 @@ function readNumber(file: string): number | null {
   if (text === null) return null;
   const n = Number(text.trim());
   return Number.isFinite(n) ? n : null;
+}
+
+/** The `oom_kill` line of a `memory.events` file; null when there is none. */
+function oomKillsIn(events: string | null): number | null {
+  const match = events === null ? null : /^oom_kill\s+(\d+)/m.exec(events);
+  return match === null ? null : Number(match[1]);
 }
 
 function usageUsec(cpuStat: string | null): number {
@@ -273,6 +285,7 @@ export function cgroupReader(opts: CgroupReaderOptions = {}): CgroupReader {
       let memoryCurrentBytes = 0;
       let memoryPeakBytes = 0;
       let cpuUsec = 0;
+      const oomKills: Record<string, number> = {};
       for (const unit of maximal) {
         const dir = dirOf(unit);
         const peak = readNumber(path.join(dir, "memory.peak"));
@@ -283,9 +296,19 @@ export function cgroupReader(opts: CgroupReaderOptions = {}): CgroupReader {
         memoryPeakBytes += peak;
         memoryCurrentBytes += current;
         cpuUsec += usageUsec(readText(path.join(dir, "cpu.stat")));
+        const kills = oomKillsIn(readText(path.join(dir, "memory.events")));
+        if (kills !== null) oomKills[unit] = kills;
       }
       const wholeScopes = maximal.filter((unit) => scopes.has(unit));
-      return { measured: true, memoryCurrentBytes, memoryPeakBytes, cpuUsec, units: maximal, wholeScopes };
+      return {
+        measured: true,
+        memoryCurrentBytes,
+        memoryPeakBytes,
+        cpuUsec,
+        units: maximal,
+        wholeScopes,
+        ...(Object.keys(oomKills).length === 0 ? {} : { oomKills }),
+      };
     },
   };
 }
