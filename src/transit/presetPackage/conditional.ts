@@ -84,10 +84,19 @@ function holds(entry: ConditionalFiles, values: ReadonlyMap<string, ParameterVal
  * parameter its `when` names has another value, else `undecided` when one has none, else
  * `placed`.
  */
-export function entryState(entry: ConditionalFiles, values: ReadonlyMap<string, ParameterValue>, unset: ReadonlySet<string>): "placed" | "leftOut" | "undecided" {
+export function entryState(entry: Pick<ConditionalFiles, "when">, values: ReadonlyMap<string, ParameterValue>, unset: ReadonlySet<string>): "placed" | "leftOut" | "undecided" {
   const when = Object.entries(entry.when);
   if (when.some(([name, value]) => !unset.has(name) && values.get(name) !== value)) return "leftOut";
   return when.some(([name]) => unset.has(name)) ? "undecided" : "placed";
+}
+
+/**
+ * The credentials of `pkg` the values select: each with no `when`, and each whose `when`
+ * holds under `values` (`entryState` is `placed`). Every credential still renders; only these
+ * are reported, checked and listed in "left to do".
+ */
+export function selectedCredentials<C extends { when: Readonly<Record<string, ParameterValue>> | null }>(credentials: readonly C[], values: ReadonlyMap<string, ParameterValue>): C[] {
+  return credentials.filter((c) => c.when === null || entryState({ when: c.when }, values, new Set()) === "placed");
 }
 
 /**

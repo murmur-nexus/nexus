@@ -1,0 +1,30 @@
+name: pk-builder
+version: "0.1.0"
+runtime: capsule
+artifacts:
+  - name: murmur/driver-anthropic
+    runtime: driver
+    version: "0.26.0"
+    gateway:
+      endpoint: https://api.anthropic.com
+      api_key: ${{{ credential.key }}}   # the key credential's variable
+  - { name: murmur/tool-read, runtime: tool, version: "0.6.0" }
+  - name: murmur/tool-report
+    runtime: tool
+    version: "0.10.0"
+    config:
+      config_version: 1
+      deliverables:
+        kinds: [plan, build-record]
+capabilities:
+  network:
+    allow: []
+  shell:
+    allow: [bash, git]
+  resources:
+    cgroup_memory_bytes: "{{ param.build_memory_bytes }}"
+inference:
+  transport: http
+  model: claude-sonnet-5-5
+  driver:
+    artifact: murmur/driver-anthropic

@@ -2161,6 +2161,23 @@ gives the order.
 | `name` | Required: starts with a lowercase letter, then lowercase letters, digits and `_`. A credential may share a parameter's name |
 | `default` | Required: the variable read when no install names another. Upper-case letters, digits and `_`, not starting with a digit, such as `GITHUB_TOKEN` |
 | `description` | Optional: what the credential must be. It may hold `{{ '{{ param.<name> }}' }}`, and stands in the `mur config set` command the install prints when the variable is not set (`<value>` without it) |
+| `when` | Optional: a mapping of parameter name to value, as a [`conditional_files`](#files-placed-only-for-some-values) `when` takes it. The credential is needed only when every parameter named has that value |
+
+A credential with a `when` that does not hold is still written into every file that names it, but
+`preset install` does not report it, check it or list it under `left to do`, and
+[`preset needs`](cli.md#what-a-preset-package-needs) leaves it out. `preset-runtime-rust-sdlc` needs
+its Anthropic key only for the HTTP set:
+
+```yaml
+credentials:
+  - name: anthropic
+    default: ANTHROPIC_API_KEY
+    description: "an Anthropic API key, read by the set2-http capsules (murmur/driver-anthropic)"
+    when: { transport: set2-http }
+```
+
+A package that uses `when` on a credential needs a nexus that reads it; an older nexus refuses the
+package as having an unknown key.
 
 A capsule manifest's gateway reads the credential through mur's own `${…}` reference:
 
@@ -2339,6 +2356,80 @@ These paths belong to the board itself, and a package holding one is refused: `b
 `.operator-init.json`. A symlink is
 refused too. `.git/` and `.murmur/` folders are skipped. A file executable in the package is
 executable once installed.
+
+## Packed presets
+
+[`nexus transit preset pack`](cli.md#packing-a-preset) makes one file of a package,
+`<name>-<version>.mur.zip`, that `mur install` stores and
+[`preset install`](cli.md#installing-a-packed-preset) installs. It holds:
+
+| Entry | What it is |
+|---|---|
+| `murmur.yaml` | Made from `package.yaml`: `name`, `version`, `description`, `runtime: preset` and `requires`, each version written out. It is the only entry `mur` reads |
+| `murmur-summary.json` | What the package needs, read from its files alone; below |
+| `package.yaml` and every other file | The package as it is, templates unfilled |
+
+```yaml
+name: preset-runtime-rust-sdlc
+version: 0.28.0
+description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
+runtime: preset
+requires:
+  mur: 0.18.0
+  nexus: 0.7.0
+```
+
+The same package always gives the same bytes: the entries are sorted by name and dated 1980-01-01,
+and a file is `644`, or `755` when it is executable. The package must have a `version` and a
+name that starts with `preset-`, and may not hold a `murmur.yaml` or `murmur-summary.json` of its
+own. Every capsule folder a roster or [`script_capsules`](#capsules-only-a-script-runs) names ships
+its `murmur.lock`, pinning each artifact its `murmur.yaml` names, and the members are installed
+with `mur install --frozen`.
+
+### `murmur-summary.json`
+
+The summary is a JSON object with its keys sorted, `schema: 1`:
+
+| Key | What it holds |
+|---|---|
+| `schema`, `type` | `1`, and `"preset"` |
+| `name`, `version`, `description` | From `package.yaml` |
+| `requires` | `mur` and `nexus`, each version written out, or `null` |
+| `settings` | Every parameter with every key, `null` where unset. `machine` is `true` for a `path` or one with `auto`: its value differs from machine to machine |
+| `credentials` | Every credential: `name`, `default`, `description` and `when` |
+| `conditional_files` | Each entry: `path` and `when` |
+| `rosters` | Each roster folder a stage or track binds: `path`, `stages` (each `stage` and `track` that binds it, `track` `null` for a stage) and `variants` |
+| `script_capsules` | Each entry: `manifest`, its `member` (`source`, `capsule`, `requires`, `pins`, `permissions`) and `templated` |
+| `scripts` | Each script executor: `stage`, `track`, `apply`, `reverse`, `timeout_secs` and `templated` |
+
+A roster has one variant for each combination of the values of the settings its members' `source`
+paths name, so such a setting must be a `select` or a `boolean`. A variant's `roster` is the roster
+as mur summarizes it: its `reachability`, and each member's `name`, `entry`, `reads_lead`,
+`overrides`, `source` and its `capsule`, `requires`, `pins` and `permissions`, read from its folder's
+`murmur.yaml` and `murmur.lock`.
+Templates stay unfilled, and `templated` lists the JSON pointers of every value that holds one:
+
+```json
+{
+  "path": "rosters/build",
+  "stages": [{ "stage": "Build", "track": null }],
+  "variants": [
+    {
+      "roster": { "members": [ { "name": "builder", "entry": true, "capsule": { "name": "rsdlc-builder", "version": "0.1.0" }, "…": "…" } ] },
+      "templated": [
+        "/members/0/permissions/resources/cgroup_cpu_percent",
+        "/members/0/permissions/resources/cgroup_memory_bytes",
+        "…"
+      ],
+      "when": { "transport": "set1-process" }
+    },
+    { "…": "…", "when": { "transport": "set2-http" } }
+  ]
+}
+```
+
+`preset install` makes `murmur.yaml` and the summary again from the archive's other files, and
+refuses an archive whose entries differ.
 
 ## Proving a preset
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.0
+
+- **The package packs as one artifact.** `nexus transit preset pack presets/transit/preset-runtime-rust-sdlc` writes `preset-runtime-rust-sdlc-0.28.0.mur.zip`; `mur install -g` stores it, and `nexus transit preset install local/preset-runtime-rust-sdlc@0.28.0 …` installs it as the folder installs.
+- **The Anthropic API key is a declared credential, `anthropic`** (default `ANTHROPIC_API_KEY`), selected when `transport` is `set2-http`. The five set2-http manifests read it as `${{{ credential.anthropic }}}`, so `--credential anthropic=<VARIABLE>` picks another variable. With the default every installed file has the same bytes as 0.27.0's. With `transport=set2-http` the install lists the credential, checks it and prints its `mur config set` line under "left to do"; with `set1-process` it does not.
+- **`requires.nexus` is `">=0.7.0"`** (was `>=0.6.0`): an older nexus does not read `credentials[].when`.
+- **Upgrading:** install again with nexus 0.7.0 or later, `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files: `.preset-install.json` (it records the `anthropic` credential's variable), the version comment in `preset.yaml`, README.md, this file and VERSION. No installed manifest changes with the default variable, so no machine needs its capsule folders refreshed for this.
+
 ## 0.27.0
 
 - **The package is renamed `preset-runtime-rust-sdlc`** (was `runtime-rust-sdlc`). Install it with `nexus transit preset install preset-runtime-rust-sdlc …`. A project that installed `runtime-rust-sdlc` is refused until it moves, as under **Upgrading**.

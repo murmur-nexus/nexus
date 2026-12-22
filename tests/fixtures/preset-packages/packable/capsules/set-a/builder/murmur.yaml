@@ -1,0 +1,25 @@
+name: pk-builder
+version: "0.1.0"
+runtime: capsule
+artifacts:
+  - { name: murmur/driver-claude-code, runtime: driver, version: "0.16.0" }
+  - { name: murmur/tool-read, runtime: tool, version: "0.6.0" }
+  - name: murmur/tool-report
+    runtime: tool
+    version: "0.10.0"
+    config:
+      config_version: 1
+      deliverables:
+        kinds: [plan, build-record]
+capabilities:
+  network:
+    allow: []
+  shell:
+    allow: [bash, git]
+  resources:
+    cgroup_memory_bytes: "{{ param.build_memory_bytes }}"
+inference:
+  transport: process
+  model: claude-sonnet-5-5
+  driver:
+    artifact: murmur/driver-claude-code

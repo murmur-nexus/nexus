@@ -9,7 +9,7 @@ artifacts:
     version: "0.26.0"
     gateway:
       endpoint: https://api.anthropic.com
-      api_key: ${ANTHROPIC_API_KEY}        # read from credentials.ANTHROPIC_API_KEY in ~/.murmur/config.yaml; the model never sees it
+      api_key: ${{{ credential.anthropic }}}        # read from credentials.ANTHROPIC_API_KEY in ~/.murmur/config.yaml; the model never sees it
   - { name: murmur/tool-read, runtime: tool, version: "0.6.0" }
   - { name: murmur/tool-find, runtime: tool, version: "0.6.0" }
   - { name: murmur/tool-write, runtime: tool, version: "0.6.0" }

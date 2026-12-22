@@ -81,6 +81,12 @@ export interface PackageCredential {
   default: string;
   /** What the credential must be, for the `mur config set` line; may hold `{{ param.<name> }}`. */
   description: string | null;
+  /**
+   * The parameter values under which the package reads the credential, as `conditional_files[].when`
+   * takes them; null when it is always read. Install and `preset needs` report only the selected
+   * credentials; every credential still renders.
+   */
+  when: Readonly<Record<string, ParameterValue>> | null;
 }
 
 /**
@@ -142,7 +148,7 @@ function yamlMessage(message: string): string {
 const TOP_KEYS = new Set(["format", "name", "version", "description", "preset", "requires", "parameters", "credentials", "after_install", "conditional_files", "script_capsules"]);
 const REQUIRES_KEYS = ["mur", "nexus"] as const;
 const CONDITIONAL_KEYS = new Set(["path", "when"]);
-const CREDENTIAL_KEYS = new Set(["name", "default", "description"]);
+const CREDENTIAL_KEYS = new Set(["name", "default", "description", "when"]);
 const PARAMETER_KEYS = new Set(["name", "type", "question", "default", "default_from", "exists", "contains", "create", "pattern", "options", "min", "max", "system_packages", "auto"]);
 const GIT_SOURCES = new Set(["origin-github-repo", "origin-head-branch", "user-email"]);
 
@@ -315,7 +321,7 @@ export function parsePackageText(text: string, file: string, dir: string): Prese
     else {
       const seen = new Set<string>();
       top.credentials.forEach((raw, i) => {
-        const c = readCredential(raw, ["credentials", i], problem);
+        const c = readCredential(raw, ["credentials", i], parameters, problem, scalarSource);
         if (c === null) return;
         if (seen.has(c.name)) problem(["credentials", i, "name"], `${c.name} is declared twice`);
         seen.add(c.name);
@@ -404,25 +410,42 @@ function readConditional(
     if (why !== null) fail([...at, "path"], why);
     else filePath = path.posix.normalize(r.path.replaceAll("\\", "/"));
   }
-  const when: Record<string, ParameterValue> = {};
+  let when: Record<string, ParameterValue> = {};
   if (r.when === undefined || r.when === null) fail(at, "when is required: the parameter values under which the files are placed, such as when: { proving: true }");
-  else if (typeof r.when !== "object" || Array.isArray(r.when)) fail([...at, "when"], "must be a mapping of parameter name to value, such as { proving: true }");
-  else if (Object.keys(r.when).length === 0) fail([...at, "when"], "must name at least one parameter");
-  else {
-    for (const [name, value] of Object.entries(r.when as Record<string, unknown>)) {
-      const p = [...at, "when", name];
-      const param = parameters.find((q) => q.name === name);
-      if (param === undefined) {
-        fail(p, `names no parameter the package declares${parameters.length === 0 ? "" : `; it declares ${parameters.map((q) => q.name).join(", ")}`}`);
-        continue;
-      }
-      const why = whenValueProblem(param, value, scalarSource(p));
-      if (why !== null) fail(p, why);
-      else when[name] = value as ParameterValue;
-    }
-  }
+  else when = readWhen(r.when, [...at, "when"], parameters, fail, scalarSource);
   if (failed) return null;
   return { path: filePath, when };
+}
+
+/** A `when:` mapping of parameter name to value, each checked against its parameter; every problem goes to `fail`. */
+function readWhen(
+  raw: unknown,
+  at: Path,
+  parameters: readonly PackageParameter[],
+  fail: (p: Path, message: string) => void,
+  scalarSource: (p: Path) => string | undefined,
+): Record<string, ParameterValue> {
+  const when: Record<string, ParameterValue> = {};
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    fail(at, "must be a mapping of parameter name to value, such as { proving: true }");
+    return when;
+  }
+  if (Object.keys(raw).length === 0) {
+    fail(at, "must name at least one parameter");
+    return when;
+  }
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    const p = [...at, name];
+    const param = parameters.find((q) => q.name === name);
+    if (param === undefined) {
+      fail(p, `names no parameter the package declares${parameters.length === 0 ? "" : `; it declares ${parameters.map((q) => q.name).join(", ")}`}`);
+      continue;
+    }
+    const why = whenValueProblem(param, value, scalarSource(p));
+    if (why !== null) fail(p, why);
+    else when[name] = value as ParameterValue;
+  }
+  return when;
 }
 
 /** Null when `value` suits `param` as a `when` value, else why not. */
@@ -453,7 +476,13 @@ function whenValueProblem(param: PackageParameter, value: unknown, source: strin
   }
 }
 
-function readCredential(raw: unknown, at: Path, problem: (p: Path, message: string) => void): PackageCredential | null {
+function readCredential(
+  raw: unknown,
+  at: Path,
+  parameters: readonly PackageParameter[],
+  problem: (p: Path, message: string) => void,
+  scalarSource: (p: Path) => string | undefined,
+): PackageCredential | null {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     problem(at, "must be a mapping (name, default, description)");
     return null;
@@ -480,8 +509,10 @@ function readCredential(raw: unknown, at: Path, problem: (p: Path, message: stri
     if (typeof r.description !== "string" || r.description.trim() === "") fail([...at, "description"], "must be a non-empty string");
     else description = r.description;
   }
+  let when: Record<string, ParameterValue> | null = null;
+  if (r.when !== undefined && r.when !== null) when = readWhen(r.when, [...at, "when"], parameters, fail, scalarSource);
   if (failed) return null;
-  return { name: r.name as string, default: r.default as string, description };
+  return { name: r.name as string, default: r.default as string, description, when };
 }
 
 function readParameter(

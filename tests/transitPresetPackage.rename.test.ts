@@ -20,6 +20,8 @@ import { loadPreset } from "../src/transit/preset/index.js";
 import { installMurStub } from "./support/murStub.js";
 
 const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
+/** The version the package is at now: the move ends on it. */
+const CURRENT = fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim();
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-rename-")));
 const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
@@ -187,10 +189,10 @@ test("S10: a project that installed runtime-rust-sdlc is refused by the new name
   for (const name of Object.keys(SETS)) sets[name] = String(values[name]);
   const moved = await install(project, sets);
   assert.equal(moved.code, 0, `${moved.out}\n${moved.err}`);
-  assert.match(moved.out, /preset-runtime-rust-sdlc 0\.27\.0 into .* \(first install\)/);
+  assert.match(moved.out, new RegExp(`preset-runtime-rust-sdlc ${CURRENT.replaceAll(".", "\\.")} into .* \\(first install\\)`));
   assert.deepEqual(filesUnder(project).filter((f) => f.endsWith(".new")), [], "no file is kept beside a fresh copy");
   const record = readRecord(path.join(transit, ".preset-install.json"));
-  assert.deepEqual(record.package, { name: "preset-runtime-rust-sdlc", version: "0.27.0" });
+  assert.deepEqual(record.package, { name: "preset-runtime-rust-sdlc", version: CURRENT });
   for (const [name, value] of Object.entries(oldValues)) {
     const now = { ...record.values, ...readRecord(path.join(transit, ".preset-install.local.json")).values }[name];
     assert.deepEqual(now, value, `${name} is kept`);
@@ -212,7 +214,7 @@ test("S10: a project that installed runtime-rust-sdlc is refused by the new name
   assert.ok(status.includes("?? .nexus/transit/rosters/plan/roster.yaml"), status.join("\n"));
   assert.ok(status.includes("?? .nexus/transit/capsules/set1-process/planner/instructions.md"), status.join("\n"));
   git(project, "add", "-A");
-  git(project, "commit", "-qm", "preset-runtime-rust-sdlc 0.27.0");
+  git(project, "commit", "-qm", `preset-runtime-rust-sdlc ${CURRENT}`);
   const again = await install(project, {});
   assert.equal(again.code, 0, `${again.out}\n${again.err}`);
   assert.equal(git(project, "status", "--porcelain"), "", again.out);

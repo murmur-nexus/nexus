@@ -1,0 +1,13 @@
+name: pk-tool
+version: "0.1.0"
+runtime: capsule
+artifacts:
+  - name: murmur/tool-github
+    runtime: tool
+    version: "0.18.0"
+    gateway:
+      endpoint: https://api.github.com
+      api_key: ${{{ credential.gh }}}
+capabilities:
+  network:
+    allow: [https://api.github.com]

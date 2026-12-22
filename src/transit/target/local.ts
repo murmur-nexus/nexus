@@ -711,6 +711,7 @@ function installSourceOf(target: LocalTarget, preset: NonNullable<TargetRequest[
 async function unmetRequirements(from: ReturnType<typeof installSourceOf>, project: string, record: TargetRecord | null): Promise<string[]> {
   const read = readPackageSource(from.source, { cwd: project, library: from.library, libraryOnly: true });
   if (!read.ok) return [];
+  read.release();
   const { pkg } = read;
   if (record !== null && (pkg.name !== record.preset.name || pkg.version !== record.preset.version)) return [];
   return requirementProblems(pkg, { nexusVersion: from.nexusVersion });
@@ -1206,6 +1207,7 @@ export async function setLocal(target: LocalTarget, request: TargetRequest, io: 
   // 3. The install. A library package that has a version the board's has not would change the version too.
   const from = installSourceOf(target, record.preset, io);
   const source = record.preset.version === null ? readPackageSource(from.source, { cwd: project, library: from.library, libraryOnly: true }) : null;
+  if (source?.ok === true) source.release();
   if (source?.ok === true && source.pkg.version !== null) {
     return refused("preset", `the preset could not be installed: the library holds ${packageTitle(source.pkg.name, source.pkg.version)}, not ${record.preset.name} with no version`);
   }

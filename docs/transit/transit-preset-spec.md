@@ -2923,6 +2923,36 @@ wrote. No driver, read command, readiness check or board reads it, so the board'
 fully determined by the files on disk and every value stays individually editable. `preset export`
 and `preset import` above are not built.
 
+A credential may carry a `when`, the mapping `conditional_files` takes; only a credential whose `when`
+holds is reported, checked, listed under `left to do` and counted by `preset needs`, and every
+credential is still filled in. `preset-runtime-rust-sdlc` 0.28.0 declares `anthropic`
+(`ANTHROPIC_API_KEY`) with `when: { transport: set2-http }`, read by its five set2-http manifests.
+
+#### Packed presets (ADR 0022 §6)
+
+`nexus transit preset pack <source> [--out <dir>]` writes one artifact,
+`<out>/<name>-<version>.mur.zip`, that `mur install` stores as it is (see
+`docs/content/reference/cli.md`, "Packing a preset", and `docs/content/reference/preset.md`,
+"Packed presets"). Its entries are a root `murmur.yaml` made from `package.yaml` (`runtime: preset`,
+`requires` as exact versions), `murmur-summary.json` (schema 1: the settings, credentials,
+conditional files, each roster's variants as mur summarizes a roster, script capsules and scripts,
+templates unfilled and listed by JSON pointer), `package.yaml` and every package file. The bytes are a
+function of the package's files: sorted entries, no folder entries, a fixed 1980-01-01 date, modes 644
+and 755, no data descriptor and no zip64. A package that cannot be one artifact (a name without
+`preset-`, a capsule folder without a `murmur.lock` pinning its artifacts, a templated artifact name or
+version or roster path, a source outside the package, a source path chosen by a setting that is not a
+`select` or `boolean`, a `${VAR}` no credential declares) is refused and nothing is written.
+
+`preset install`, `preset needs` and `preset verify --package` also take a `.mur.zip` path or a store
+reference `<scope>/<name>@<version>`, read from `~/.murmur/artifacts/<scope>/<name>/<version>/`, else
+`<project>/.murmur/artifacts/…`. The archive is checked whole before any value is filled: the
+`.sha256` beside it, every entry by mur's rules (no absolute, `..` or backslash name, no link or
+special file, no duplicate, stored or deflated only, at most `MURMUR_MAX_ARTIFACT_DECOMPRESSED_BYTES`,
+500 MiB by default, unpacked), its `murmur.yaml` and summary made again from its files, and the
+reference against the name and version it holds. It is then unpacked into a `nexus-preset-` temporary
+folder, removed when the command ends, and installs as its folder would; the install record's `source`
+is the archive's path.
+
 What presets needed and the runtime did not have:
 
 - the tick ran no `script` executor when the first presets shipped. It runs a script stage's

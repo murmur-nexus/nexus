@@ -48,6 +48,7 @@ export const TRANSIT_USAGE = `
     $ nexus transit preset verify [--project <dir>] [--package <source> [--set <name>=<value>]...] [--json]
     $ nexus transit preset needs <source> [--set <name>=<value>]... --json
     $ nexus transit preset needs <source> (--project <dir> | --repo <git url | absolute path>) [--set <name>=<value>]... --json
+    $ nexus transit preset pack <source> [--out <dir>]
     $ nexus transit prove        <preset> [--set <name>=<value>]... [--live] [--repeat <n>] [--deadline <secs>] [--out <dir>] [--keep] [--json]
     $ nexus transit target provision <target> --board <id> --preset <name>[@<version>] [--set <name>=<value>]... [--operator] [--max-cards <n>|none] [--max-tokens <n>|none] [--repo <git url | absolute path>]
     $ nexus transit target set       <target> --board <id> --set <name>=<value>... [--reason <text>]
@@ -194,7 +195,11 @@ export const TRANSIT_USAGE = `
              refreshes each file it wrote and keeps one you changed, writing the fresh copy beside it as <file>.new
              (.operator-init.json records what it wrote). When an artifact will not resolve, it writes nothing.
     preset install  Install a preset package into <project>/.nexus/transit/. <source> is a folder (the package),
-             a file in it, or <name>[@<version>] from presets/transit/ when nexus runs from its repository. The package's
+             a file in it, <name>[@<version>] from presets/transit/ when nexus runs from its repository, a packed
+             preset <file>.mur.zip (preset pack), or <scope>/<name>@<version>, the packed preset mur install -g stored
+             in ~/.murmur/artifacts/ (else in <project>/.murmur/artifacts/). A packed preset is checked whole before
+             any value is filled (the .sha256 beside it, every entry, its murmur.yaml and murmur-summary.json made
+             again from its files) and refused if it differs; it then installs as its folder would. The package's
              package.yaml declares its parameters; each value comes from --set <name>=<value>, the value an earlier
              install recorded, an answer (at a terminal, without --yes), default_from, then default, and is checked
              against its type. A missing or wrong value, a package error, or a preset that does not load once its
@@ -213,7 +218,8 @@ export const TRANSIT_USAGE = `
              install once; machine files git already tracks get a git rm --cached line under left to do. package.yaml may also declare credentials by name: each
              {{ credential.<name> }} becomes the variable this board reads (--credential <name>=<VARIABLE>, else the one
              an earlier install recorded, else the package's default), and the install says which are not set, with the
-             mur config set command for each, never a value; it also warns when a bound capsule's tool-report cannot
+             mur config set command for each, never a value (only the credentials whose when holds, when package.yaml
+             gives one); it also warns when a bound capsule's tool-report cannot
              file a deliverable kind its stage produces. Neither changes the exit code. Never opens the board, starts
              a daemon or writes a credential.
     preset verify  Say whether <project>/.nexus/transit/ still holds the files preset install placed: each file
@@ -228,7 +234,7 @@ export const TRANSIT_USAGE = `
              does not read, or a --package that does not read or render.
     preset needs  Print what a preset package needs, as one JSON document: the capsules its stages, tracks and
              script_capsules name, the credentials they read, the harness logins they use, and the parameters that
-             decide one of these and have no value. <source> is what preset install takes. Each parameter takes its
+             decide one of these and have no value. <source> is what preset install takes, a packed preset included. Each parameter takes its
              --set value, else its default; nothing is asked, and no recorded value, default_from or folder of this
              machine is read. Writes nothing and starts no process. With --project or --repo, the values and
              credential variables in that project's .nexus/transit/.preset-install.json come after --set and before
@@ -238,6 +244,17 @@ export const TRANSIT_USAGE = `
              record preset install would refuse is refused. Every error goes to stderr and leaves stdout empty. Exits
              0 with the document, 1 when the package, the project or the repository is refused, 2 on a usage error
              (--json is required: it is the only form).
+    preset pack  Pack a preset package into one artifact, <out>/<name>-<version>.mur.zip (--out defaults to the
+             current folder), which mur install stores as it is. <source> is a package folder or <name>[@<version>].
+             The archive holds a murmur.yaml made from package.yaml (name, version, description, runtime: preset,
+             requires as exact versions), murmur-summary.json (the settings, credentials, rosters with one variant per
+             value of a setting their sources name, script capsules and scripts, templates unfilled), package.yaml and
+             every package file; the same package gives the same bytes. Refused, naming every problem and writing
+             nothing, for a name that does not start with preset-, a root murmur.yaml or murmur-summary.json, any
+             problem preset install finds, a capsule folder without a murmur.lock pinning each artifact its
+             murmur.yaml names, a templated artifact name or version, a templated roster path, a source outside the
+             package, a setting in a source path that is not a select or a boolean, or a \${VAR} no credential
+             declares. Exits 0 packed, 1 refused, 2 on a usage error.
     prove    Run the preset's own proving folder (proving/ beside the preset file: project/, cards/*.toml canaries,
              fixtures/) on a throwaway board in a private temporary folder, and report every stage, track, outcome,
              loop, forward exit, cap and gate as exercised or not, each canary against its expectation, and what was

@@ -1,0 +1,7 @@
+roster_version: 1
+members:
+  - name: builder
+    source: ../../capsules/{{ param.transport }}/builder
+    entry: true
+    model: claude-sonnet-5-5
+    effort: medium

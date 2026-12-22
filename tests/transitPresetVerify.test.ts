@@ -385,10 +385,10 @@ test("V4: exit codes 0, 1, 3, each usage error 2 with the hint, --help 0", async
   }
   const none = await cli(["preset"]);
   assert.equal(none.code, 2);
-  assert.match(none.err, /nexus transit preset: name a subcommand: install, verify or needs\n/);
+  assert.match(none.err, /nexus transit preset: name a subcommand: install, verify, needs or pack\n/);
   const unknown = await cli(["preset", "check"]);
   assert.equal(unknown.code, 2);
-  assert.match(unknown.err, /unknown subcommand "check"; subcommands: install, verify, needs\n/);
+  assert.match(unknown.err, /unknown subcommand "check"; subcommands: install, verify, needs, pack\n/);
 });
 
 test("V5: --json prints one document whose lists equal the text output's", async () => {

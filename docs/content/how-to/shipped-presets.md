@@ -29,7 +29,7 @@ The presets pin different drivers, and each driver needs its own `mur`:
 | Preset | Driver its capsules pin | `mur` it needs |
 |---|---|---|
 | `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.18.0 or later, and nexus 0.6.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing |
-| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.6.0 or later, refused the same way |
+| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.7.0 or later, refused the same way |
 
 Research's capsules run Claude Code on your login. Install, once per machine,
 the exact versions its capsule manifests pin:
@@ -76,6 +76,18 @@ head branch:
 nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set allow_merge=false
 ```
 
+To install it on a machine without the clone, [pack it](../reference/cli.md#packing-a-preset) into
+one file, store that with `mur install -g`, and install from the store:
+
+```bash
+nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.28.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.28.0 --project <project>
+```
+
+`research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
+`murmur.lock`.
+
 Both manifest sets are installed, so switching the set that runs changes only the six rosters'
 `source:` lines, `scripts/board.conf` and `.preset-install.json`, and checks only the new set's login
 or key. `transport` takes `set1-process` or `set2-http`; any other value is refused, naming both:
@@ -83,11 +95,13 @@ or key. `transport` takes `set1-process` or `set2-http`; any other value is refu
 | Set | `transport` | Needs |
 |---|---|---|
 | `capsules/set1-process/` | `set1-process` (the default) | The `claude` CLI, logged in (`claude auth login`) or with a [setup token](../reference/cli.md#claude-code-with-a-setup-token) in `CLAUDE_CODE_OAUTH_TOKEN` |
-| `capsules/set2-http/` | `set2-http` | `ANTHROPIC_API_KEY` in mur's credentials |
+| `capsules/set2-http/` | `set2-http` | An Anthropic API key in mur's credentials: the `anthropic` credential, `ANTHROPIC_API_KEY` unless `--credential anthropic=<VARIABLE>` names another |
 
 ```bash
 nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set transport=set2-http
 ```
+
+The install reports and checks the `anthropic` credential only with `transport: set2-http`.
 
 Each capsule's CPU and memory are [`auto`](../reference/preset.md#sizing-a-limit-from-the-host-auto)
 by default, sized from the host on each machine at install:
