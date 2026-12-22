@@ -5,9 +5,11 @@
 // nobody takes them for mur's.
 
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { manifestLogin, type HarnessLogin } from "../../harnessLogins.js";
-import type { BoundCapsule } from "./capsules.js";
+import { readRoster } from "../preset/rosterMembers.js";
+import { shownPath, type BoundCapsule } from "./capsules.js";
 import type { DoctorFinding } from "./doctorJson.js";
 
 /** An error: mur reports the harness the capsule's driver runs not installed or not logged in. */
@@ -65,12 +67,33 @@ export function harnessGuidance(driver: string, login: HarnessLogin, problem: Ha
   };
 }
 
-/** Transit's own login findings for one bound capsule, given mur's; [] for anything but a readable process manifest. */
-export function loginFindings(capsule: BoundCapsule, findings: readonly DoctorFinding[]): DoctorFinding[] {
-  if (capsule.kind !== "manifest" || capsule.path === null) return [];
+/**
+ * Transit's own login findings for one bound capsule, given mur's: for a manifest, its
+ * driver's; for a mur roster, each `source:` member's, each message prefixed
+ * `member <name> (<manifest>): `. [] for an installed capsule and for a manifest or roster
+ * that cannot be read (mur's doctor reports it). `projectDir` shortens a member's manifest path.
+ */
+export function loginFindings(capsule: BoundCapsule, findings: readonly DoctorFinding[], projectDir?: string): DoctorFinding[] {
+  if (capsule.path === null) return [];
+  if (capsule.kind === "manifest") return manifestLoginFindings(capsule.path, findings);
+  if (capsule.kind !== "roster") return [];
+  let read;
+  try {
+    read = readRoster(path.join(capsule.path, "roster.yaml"));
+  } catch {
+    return [];
+  }
+  return read.members.flatMap((m) => {
+    if (m.form !== "source") return [];
+    const shown = projectDir === undefined ? m.manifest : shownPath(m.manifest, projectDir);
+    return manifestLoginFindings(m.manifest, findings).map((f) => ({ ...f, message: `member ${m.name} (${shown}): ${f.message}` }));
+  });
+}
+
+function manifestLoginFindings(manifest: string, findings: readonly DoctorFinding[]): DoctorFinding[] {
   let text: string;
   try {
-    text = readFileSync(capsule.path, "utf8");
+    text = readFileSync(manifest, "utf8");
   } catch {
     // mur's doctor reports a manifest it cannot read.
     return [];

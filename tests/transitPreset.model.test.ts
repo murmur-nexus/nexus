@@ -34,7 +34,7 @@ writeFileSync(LIST, "- name: local/l\n");
 writeFileSync(BROKEN, "name: local/b\ninference: { model: [\n");
 writeFileSync(path.join(DIR, "brief.md"), "{{card}}\n");
 mkdirSync(path.join(DIR, "panel"));
-writeFileSync(path.join(DIR, "panel", "roster.yaml"), "roster_version: 1\nmembers: []\n");
+writeFileSync(path.join(DIR, "panel", "roster.yaml"), "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/lead\n    version: 0.1.0\n    entry: true\n");
 
 function roster(manifest: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { type: "roster", roster: { manifest: path.relative(DIR, manifest) }, template: "brief.md", ...extra };
@@ -153,7 +153,7 @@ test("S2: model on a script, a mur roster or an installed capsule is refused, sa
       stage: "Team",
       track: undefined,
       field: "executor.model",
-      message: "a mur roster's members each run their own manifest's model; model is set only on a single capsule bound by roster: { manifest: … }",
+      message: "a roster sets each member's model in roster.yaml (members[].model); executor.model is set only on a single capsule bound by roster: { manifest: … }",
     },
     {
       stage: "Ship",

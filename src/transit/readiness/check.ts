@@ -117,8 +117,8 @@ function verdictOf(capsule: BoundCapsule, run: DoctorRun): CapsuleReadiness {
 }
 
 /** `result` with Transit's login findings added after doctor's; the verdict stays doctor's. */
-function withLogins(result: CapsuleReadiness): CapsuleReadiness {
-  const found = loginFindings(result.capsule, [...result.errors, ...result.warnings]);
+function withLogins(result: CapsuleReadiness, projectDir: string): CapsuleReadiness {
+  const found = loginFindings(result.capsule, [...result.errors, ...result.warnings], projectDir);
   if (found.length === 0) return result;
   return {
     ...result,
@@ -147,7 +147,7 @@ export async function checkReadiness(preset: Preset, opts: ReadinessCheckOptions
     } catch (err) {
       run = { kind: "no-report", reason: `the folder mur doctor --json checks could not be made: ${message(err)}` };
     }
-    return withLogins(verdictOf(capsule, run));
+    return withLogins(verdictOf(capsule, run), opts.projectDir);
   });
   const addresses: AddressReadiness[] = [];
   for (const result of results) {

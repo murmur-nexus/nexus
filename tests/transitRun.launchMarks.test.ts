@@ -122,13 +122,18 @@ test("S2: a team run's capsule-starting names its roster and members; formation-
     const events = await s.board.listEvents({ cardId: card.cardId });
     assert.deepEqual(events.map((e) => e.kind), ["capsule-starting", "formation-start", "card-claimed"]);
     const roster = path.join(s.dir, "rosters", "panel");
-    assert.deepEqual(payload(events[0]), { track: "Panel", fence: 1, visit: 1, roster, members: 2 });
+    const installed = (name: string, entry: boolean) => ({ name, entry, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null });
+    const memberSettings = [installed("lead", true), installed("worker", false)];
+    assert.deepEqual(payload(events[0]), { track: "Panel", fence: 1, visit: 1, roster, members: 2, memberSettings });
     assert.deepEqual(payload(events[1]), {
       track: "Panel",
       fence: 1,
       formationId: s.launcher.launches[0].runId.formationId,
       roster,
       members: 2,
+      memberSettings,
+      workspace: null,
+      contextId: dispatched.contextId,
       startedAt: T0,
       readyAt: T0 + LAUNCH_MS,
       launchMs: LAUNCH_MS,

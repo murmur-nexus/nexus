@@ -13,12 +13,13 @@ import { parse, stringify } from "yaml";
 
 import { declaredDriver, manifestLogin } from "../../harnessLogins.js";
 import { rosterTextMembers } from "../host/install.js";
+import { rosterWrittenMembers } from "../preset/rosterMembers.js";
 import { formatIssue, manifestArtifactPins, presetFileReferences, presetRosterUses, type PresetIssue } from "../preset/index.js";
 import { covers, entryState, leftOutReferenceProblems, type NotPlaced } from "./conditional.js";
 import { resolveCredentials } from "./credentials.js";
 import type { InstallRecord, PackageFile } from "./files.js";
 import { CREDENTIAL_VARIABLE, type PackageParameter, type PackageRequires, type PresetPackage } from "./manifest.js";
-import { isInside, machineParameters, outsideProblem, packageFileProblems, referenceWhere, renderPackageFiles, typedValues } from "./render.js";
+import { isInside, machineParameters, outsideProblem, packageFileProblems, referenceWhere, renderPackageFiles, sourceOutsideProblem, typedValues } from "./render.js";
 import { parameterPlaceholders, textOf, type SubstitutionValue } from "./substitute.js";
 import { neededSystemPackages, type NeededSystemPackages } from "./systemPackages.js";
 import { packageValues } from "./values.js";
@@ -230,6 +231,7 @@ export function presetNeeds(
   for (const p of pkg.parameters) if (unset.has(p.name)) filled.set(p.name, standIn(p));
   const judged = renderPackageFiles(listed.files, filled, credentials);
   if (judged.problems.length > 0) return refused(judged.problems);
+  const judgedFiles = new Map(judged.files.map((f) => [f.rel, f.bytes.toString("utf8")]));
   const rendered = renderPackageFiles(listed.files, typed, credentials, { leave: unset });
   if (rendered.problems.length > 0) return refused(rendered.problems);
   const files = new Map<string, PackageFile>(rendered.files.map((f) => [f.rel, f]));
@@ -319,11 +321,31 @@ export function presetNeeds(
     if (file === undefined) problems.push(`${referenceWhere(stage, track)}: roster ${rel} is not a file of the package ${pkg.dir}`);
     else if (ref.form === "manifest") addManifest(rel);
     else {
-      const members = rosterTextMembers(file.bytes.toString("utf8"));
-      if (typeof members === "string") problems.push(`${referenceWhere(stage, track)}: roster ${rel}: ${members}`);
+      // The members' forms are read with a stand-in for each parameter with no value, so the file
+      // reads whatever those choose; which member a parameter chooses is read from it as written.
+      const rosterFile = path.join(pkg.dir, ...rel.split("/"));
+      const members = rosterTextMembers(judgedFiles.get(rel) ?? file.bytes.toString("utf8"), rosterFile);
+      if (typeof members === "string") problems.push(`${referenceWhere(stage, track)}: roster ${rel}: ${members.replace(`${rosterFile}: `, "")}`);
       else {
-        const open = rosterTextMembers(pathsOpen.get(rel)!);
-        members.forEach((m, i) => addInstalled(rel, m.capsule, m.version, open[i]));
+        const open = rosterWrittenMembers(pathsOpen.get(rel)!);
+        members.forEach((m, i) => {
+          const written = open[i] ?? {};
+          if (m.form === "installed") {
+            if (undecided(placeholdersIn(written.capsule, written.version))) return;
+            addInstalled(rel, m.capsule, m.version, written);
+            return;
+          }
+          // A `source:` member is a manifest of the package, read as one the preset names.
+          if (undecided(placeholdersIn(written.source))) return;
+          problems.push(...pathProblem(rel, placeholdersIn(written.source)));
+          if (!isInside(pkg.dir, m.manifest)) {
+            problems.push(sourceOutsideProblem(rel, m.name, m.source));
+            return;
+          }
+          const manifest = relOf(m.manifest);
+          if (!files.has(manifest)) problems.push(`${rel}: member ${m.name}: source ${m.source} holds no murmur.yaml in the package (${manifest})`);
+          else addManifest(manifest);
+        });
       }
     }
   }

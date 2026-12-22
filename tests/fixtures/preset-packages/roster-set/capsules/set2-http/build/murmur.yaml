@@ -1,0 +1,19 @@
+name: roster-set-build
+version: "0.1.0"
+runtime: capsule
+artifacts:
+  - name: murmur/driver-anthropic
+    runtime: driver
+    version: "0.26.0"
+    gateway:
+      endpoint: https://api.anthropic.com
+      api_key: ${ANTHROPIC_API_KEY}
+capabilities:
+  env:
+    allow: [HOME, PATH]
+inference:
+  transport: http
+  driver: { artifact: murmur/driver-anthropic }
+  model: claude-sonnet-5-5
+lifecycle:
+  conversation: threaded

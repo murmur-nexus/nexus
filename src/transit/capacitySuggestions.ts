@@ -5,6 +5,7 @@
 import type { RunProfile } from "./board/index.js";
 import { shellQuote } from "./host/shell.js";
 import type { LimitParameter, LimitSource } from "./presetPackage/index.js";
+import { readRoster, type RosterMember } from "./preset/rosterMembers.js";
 import { shownPath } from "./readiness/index.js";
 import {
   LIMIT_HEADROOM,
@@ -51,10 +52,31 @@ interface Limit {
   suggested: SuggestedLimit;
 }
 
-/** A measured address: its peaks, and the limits its runs suggest; `limits` is null for a team. */
+/** A measured address: its peaks, and the limits its runs suggest; `limits` is null for a team of two or more, with `team` saying why. */
 interface Measured {
   peaks: MeasuredPeaks;
   limits: { memory: Limit; cpu: Limit | null } | null;
+  team: string | null;
+}
+
+/**
+ * The capsule whose limits a roster's runs suggest: its one member, as a manifest (`source:`) or
+ * an installed capsule; else null with the line that says why there is none.
+ */
+function rosterLimitSubject(address: string, roster: Extract<RunRoster, { kind: "roster" }>): { roster: Limit["roster"] } | { line: string } {
+  let members: RosterMember[];
+  try {
+    members = readRoster(roster.file).members;
+  } catch {
+    return { line: "    no limit to suggest: each member's capsule has its own" };
+  }
+  if (members.length === 1) {
+    const [m] = members;
+    return { roster: m.form === "source" ? { kind: "manifest", manifest: m.manifest } : { kind: "installed", capsule: m.capsule, version: m.version } };
+  }
+  return {
+    line: `    ${address}: the measured peak is the whole formation's (${members.length} members) and is not split among members; set each member's limits in its own murmur.yaml`,
+  };
 }
 
 function runsText(n: number): string {
@@ -202,7 +224,9 @@ export function suggestionLines(input: SuggestionInput): string[] {
   const measured = input.addresses.map(({ address, roster, profiles }): Measured | null => {
     const peaks = measuredPeaks(profiles);
     if (peaks === null) return null;
-    return { peaks, limits: roster.kind === "roster" ? null : limitsOf(address, roster, peaks, input) };
+    if (roster.kind !== "roster") return { peaks, limits: limitsOf(address, roster, peaks, input), team: null };
+    const subject = rosterLimitSubject(address, roster);
+    return "line" in subject ? { peaks, limits: null, team: subject.line } : { peaks, limits: limitsOf(address, subject.roster, peaks, input), team: null };
   });
   const largest = largestByKey(measured.flatMap((m) => [m?.limits?.memory, m?.limits?.cpu]).filter((l) => l !== undefined && l !== null));
 
@@ -223,7 +247,7 @@ export function suggestionLines(input: SuggestionInput): string[] {
     }
     lines.push(measuredLine(address, m.peaks, m.limits === null));
     if (m.limits === null) {
-      lines.push("    no limit to suggest: each member's capsule has its own");
+      lines.push(m.team ?? "    no limit to suggest: each member's capsule has its own");
       return;
     }
     show(m.limits.memory);

@@ -21,43 +21,46 @@ const member = (fields: string) => `  - name: lead\n${fields}`;
 test("S2: rosterEntryMember returns the panel roster's entry member, lead", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-roster-entry-"));
   const file = path.join(writePanelRoster(dir), "roster.yaml");
-  assert.deepEqual(rosterEntryMember(file), { name: "lead", capsule: "local/demo-lead", version: "0.1.0" });
+  const entry = rosterEntryMember(file);
+  assert.equal(entry.form, "installed");
+  assert.deepEqual(entry.form === "installed" && [entry.name, entry.capsule, entry.version, entry.entry], ["lead", "local/demo-lead", "0.1.0", true]);
 });
 
 test("S2: rosterEntryMember on a missing file throws naming the file and the read error", () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-roster-entry-")), "roster.yaml");
   assert.throws(
     () => rosterEntryMember(file),
-    (err: Error) => err.message.startsWith(`cannot read the entry member of ${file}: `) && err.message.includes("ENOENT"),
+    (err: Error) => err.message.startsWith(`${file}: it cannot be read: `) && err.message.includes("ENOENT"),
   );
 });
 
+test("S2: rosterEntryMember reads an unquoted numeric version as written", () => {
+  const file = rosterFile(`members:\n${member("    capsule: local/demo-lead\n    version: 1.0\n    entry: true\n")}`);
+  const entry = rosterEntryMember(file);
+  assert.equal(entry.form === "installed" && entry.version, "1.0");
+});
+
 const REFUSALS: [string, string, string | RegExp][] = [
-  ["unparsable YAML", "members: [\n  - name: lead\n", /at line 2, column 3/],
+  ["unparsable YAML", "members: [\n  - name: lead\n", /^it is not YAML: .*\(line 2\)$/],
   ["no members list", "roster_version: 1\n", "it declares no members list"],
   [
     "no entry member",
     `roster_version: 1\nmembers:\n${member("    capsule: local/demo-lead\n    version: 0.1.0\n")}`,
-    "no member is marked entry: true",
+    "no member is marked entry: true; mark the lead, whose report decides the run",
   ],
   [
     "two entry members",
     `roster_version: 1\nmembers:\n${member("    capsule: local/demo-lead\n    version: 0.1.0\n    entry: true\n")}  - name: worker\n    capsule: local/demo-worker\n    version: 0.1.0\n    entry: true\n`,
-    "members lead, worker are each marked entry: true",
+    "members lead, worker are each marked entry: true; mark one",
   ],
-  ["an entry with no capsule", `members:\n${member("    version: 0.1.0\n    entry: true\n")}`, "the entry member lead has no capsule"],
-  ["an entry with no version", `members:\n${member("    capsule: local/demo-lead\n    entry: true\n")}`, "the entry member lead has no version"],
-  [
-    "an unquoted numeric version",
-    `members:\n${member("    capsule: local/demo-lead\n    version: 1.0\n    entry: true\n")}`,
-    "the entry member lead's version is not a string; quote it",
-  ],
+  ["an entry with no capsule", `members:\n${member("    version: 0.1.0\n    entry: true\n")}`, "member lead: an installed member needs capsule: <scope>/<name>; got nothing"],
+  ["an entry with no version", `members:\n${member("    capsule: local/demo-lead\n    entry: true\n")}`, "member lead: an installed member needs version: <exact version>; got nothing"],
 ];
 
 for (const [what, text, why] of REFUSALS) {
   test(`S2: rosterEntryMember refuses ${what}`, () => {
     const file = rosterFile(text);
-    const prefix = `cannot read the entry member of ${file}: `;
+    const prefix = `${file}: `;
     assert.throws(
       () => rosterEntryMember(file),
       (err: Error) => {

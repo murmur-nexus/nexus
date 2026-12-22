@@ -122,7 +122,7 @@ test("wayEffect: retry for a capsule, script, team and mixed stage, and with no 
   );
   assert.equal(
     wayEffect(SHAPES, card(3, "Panel"), "nexus transit retry 3"),
-    `reruns Panel's team: drops this visit's deliverables at Panel; a team's conversation is never continued.${P(3)}`,
+    `keeps everything if the session of Panel's team lead can be continued; else drops this visit's deliverables at Panel and starts a new conversation.${P(3)}`,
   );
   assert.equal(
     wayEffect(SHAPES, card(3, "Pick"), "nexus transit retry 3"),
@@ -260,7 +260,7 @@ test("needs: a stalled card at a script stage and at a team stage gets one effec
       "card 4  Panel  stalled  since 2026-12-06 09:00 UTC  Judge it\n" +
       "    the run failed\n" +
       "    $ nexus transit retry 4\n" +
-      `      reruns Panel's team: drops this visit's deliverables at Panel; a team's conversation is never continued.${P(4)}\n` +
+      `      keeps everything if the session of Panel's team lead can be continued; else drops this visit's deliverables at Panel and starts a new conversation.${P(4)}\n` +
       "    $ nexus transit mv 4 Pick.a\n" +
       "      drops nothing: keeps every commit, deliverable and Panel's conversation; Pick.a runs next\n" +
       "    $ nexus transit park 4\n" +

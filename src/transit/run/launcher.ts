@@ -15,12 +15,14 @@ import {
 } from "murmur-sdk-ts";
 import { parse as parseYaml } from "yaml";
 import { errorMessage } from "../../util.js";
+import { readRoster, type RosterMember } from "../preset/rosterMembers.js";
 
 // Launching one run (ADR 0017 d). A single capsule is `mur run --manifest`, or
 // `mur run --capsule --capsule-version` for an installed one, with its
 // workspace, context id and deadline, and then its briefing as one A2A task
 // under the same context id. A multi-member stage is `mur run --roster`
-// with the briefing file as its task. Either way the run's end is read from the
+// with the briefing file as its task, the card's workspace as its entry member's
+// `--workdir` and the card's context id as its `--context`. Either way the run's end is read from the
 // launched process's exit, which only this process can see: mur reports no
 // ended session's status in machine-readable form.
 
@@ -46,6 +48,10 @@ export const DEADLINE_NEEDS_AGENT = "--deadline requires an agent capsule";
 export interface FormationLaunchRequest {
   /** The directory holding roster.yaml. */
   rosterDir: string;
+  /** The entry member's `--workdir`, or null for no workspace: it then works in the roster's directory. */
+  workdir: string | null;
+  /** The entry member's `--context`: the card's conversation at this address. */
+  contextId: string;
   deadlineSecs: number;
   /** Absolute path of the file holding the briefing; mur reads a `--task` naming an existing file as that file. */
   briefingFile: string;
@@ -171,54 +177,20 @@ export function manifestTakesDeadline(manifestPath: string): boolean {
   return "inference" in parsed;
 }
 
-/** The members a roster.yaml declares, at least 1: the capsules its run reserves (ADR 0016). Throws when it cannot be read. */
+/** The members a roster.yaml declares, at least 1: the capsules its run reserves (ADR 0016). Throws RosterReadError when it cannot be read. */
 export function declaredMemberCount(rosterFile: string): number {
-  let parsed: unknown;
-  try {
-    parsed = parseYaml(readFileSync(rosterFile, "utf8"));
-  } catch (err) {
-    throw new Error(`cannot read the members of ${rosterFile}: ${errorMessage(err)}`);
-  }
-  const members = typeof parsed === "object" && parsed !== null ? (parsed as { members?: unknown }).members : undefined;
-  if (!Array.isArray(members)) throw new Error(`${rosterFile} declares no members list`);
-  return Math.max(1, members.length);
+  return Math.max(1, readRoster(rosterFile).members.length);
 }
 
-export interface RosterEntryMember {
-  name: string;
-  /** The full coordinate, e.g. `local/demo-lead`. */
-  capsule: string;
-  /** Exact. */
-  version: string;
-}
+/** The lead of a formation: a `source:` member or an installed one. */
+export type RosterEntryMember = RosterMember;
 
 /**
  * The one member of `rosterFile` marked `entry: true`: the member whose task report decides a
- * formation's run. Throws an Error naming the file and what is wrong.
+ * formation's run. Throws RosterReadError naming the file, the member and what is wrong.
  */
 export function rosterEntryMember(rosterFile: string): RosterEntryMember {
-  const fail = (why: string): never => {
-    throw new Error(`cannot read the entry member of ${rosterFile}: ${why}`);
-  };
-  let parsed: unknown;
-  try {
-    parsed = parseYaml(readFileSync(rosterFile, "utf8"));
-  } catch (err) {
-    fail(errorMessage(err));
-  }
-  const members = typeof parsed === "object" && parsed !== null ? (parsed as { members?: unknown }).members : undefined;
-  if (!Array.isArray(members)) return fail("it declares no members list");
-  const entries = members.filter(
-    (m): m is Record<string, unknown> => typeof m === "object" && m !== null && (m as { entry?: unknown }).entry === true,
-  );
-  if (entries.length === 0) return fail("no member is marked entry: true");
-  if (entries.length > 1) return fail(`members ${entries.map((m) => String(m.name)).join(", ")} are each marked entry: true`);
-  const entry = entries[0];
-  const name = String(entry.name);
-  if (typeof entry.capsule !== "string" || entry.capsule === "") return fail(`the entry member ${name} has no capsule`);
-  if (typeof entry.version === "number") return fail(`the entry member ${name}'s version is not a string; quote it`);
-  if (typeof entry.version !== "string" || entry.version === "") return fail(`the entry member ${name} has no version`);
-  return { name, capsule: entry.capsule, version: entry.version };
+  return readRoster(rosterFile).entry;
 }
 
 /** Watches `child` to its end. Registered after the SDK's stderr follower, so `stderr()` is complete when it runs. */
@@ -334,7 +306,7 @@ async function sendBriefing(
  * capsule come from one `mur ps --json` read, made only when there are peers. A failed read leaves
  * them null; it never fails the launch.
  */
-async function formationSessions(formation: LaunchedFormation, rosterDir: string, murBinary: string | undefined): Promise<RunSession[]> {
+async function formationSessions(formation: LaunchedFormation, murBinary: string | undefined): Promise<RunSession[]> {
   const entry = formation.entry;
   const sessions: RunSession[] = [
     {
@@ -342,7 +314,7 @@ async function formationSessions(formation: LaunchedFormation, rosterDir: string
       entry: true,
       sessionId: entry.sessionId,
       recordsDir: entry.recordsDir,
-      workdirRoot: rosterDir,
+      workdirRoot: entry.workdir,
       capsule: entry.capsuleName,
       version: entry.capsuleVersion,
     },
@@ -416,13 +388,15 @@ export function sdkRunLauncher(opts: SdkRunLauncherOptions = {}): RunLauncher {
     async launchFormation(req) {
       const startedAt = clock();
       const formation = await launchFormation(req.rosterDir, {
+        ...(req.workdir === null ? {} : { workdir: req.workdir }),
+        context: req.contextId,
         task: req.briefingFile,
         deadline: req.deadlineSecs,
         detached: true,
         ...(opts.murBinary === undefined ? {} : { murBinary: opts.murBinary }),
       });
       const readyAt = clock();
-      const sessions = await formationSessions(formation, req.rosterDir, opts.murBinary);
+      const sessions = await formationSessions(formation, opts.murBinary);
       const child = formation.process;
       let stoppedBy: RunEnd["stoppedByTransit"] = null;
       const ended = watchEnd(child, () => formation.stderr.buffered, () => stoppedBy, clock);

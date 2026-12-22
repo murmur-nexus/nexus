@@ -38,7 +38,8 @@ export type StubCommand =
   | "doctor"
   | "run --explain-scope"
   | "list"
-  | "install";
+  | "install"
+  | "run --help";
 
 /** One artifact a `list` store holds (setList). */
 export interface StubListRow {
@@ -172,6 +173,12 @@ export interface MurStubOptions {
    * or `--version`. `stop` answers only by canned answer, defaulting to E-RUN-022.
    */
   commands?: Partial<Record<StubCommand, StubAnswer>>;
+  /**
+   * Whether the `--workdir` and `--context` entries of `run --help` say `With --roster`, as a
+   * mur whose `mur run --roster` takes them (0.18.0 and later) does. Default true for both;
+   * `false` makes both entries say nothing of `--roster`.
+   */
+  rosterFlags?: boolean | { workdir: boolean; context: boolean };
 }
 
 export interface InstalledMurStub {
@@ -256,6 +263,38 @@ export interface InstalledMurStub {
 const UNRECOGNIZED = "error: unrecognized subcommand\n\nUsage: mur <COMMAND>\n";
 
 /**
+ * What the stub's `run --help` prints: clap's long help, with `--context`, `--resume` and
+ * `--workdir` entries; `--workdir`'s and `--context`'s end with a `With --roster` line when
+ * `rosterFlags` says so.
+ */
+export function stubRunHelp(rosterFlags: { workdir: boolean; context: boolean }): string {
+  return [
+    "Launch a capsule",
+    "",
+    "Usage: mur run [OPTIONS]",
+    "",
+    "Options:",
+    "      --roster [<PATH>]",
+    "          Launch the formation a roster declares",
+    "",
+    "      --context <CONTEXT>",
+    "          The conversation context id of the task",
+    ...(rosterFlags.context ? ["          With --roster, passed to the entry member only"] : []),
+    "",
+    "      --resume <SESSION>",
+    "          Resume a session",
+    "",
+    "      --workdir <WORKDIR>",
+    "          Mount a directory as the capsule's accessible workspace",
+    ...(rosterFlags.workdir ? ["          With --roster, the entry member's work folder; every other member works in its own"] : []),
+    "",
+    "      --deadline <SECONDS>",
+    "          With --roster, the formation's one deadline",
+    "",
+  ].join("\n");
+}
+
+/**
  * The `commands` map murmur documents for `mur version --json`
  * (`docs/content/reference/cli.md#machine-interface`): each key as typed after `mur`.
  * `run --explain-scope --json` is at schema 3, the schema murmur-sdk-ts reads (a stub that
@@ -317,6 +356,8 @@ export function installMurStub(opts: MurStubOptions = {}): InstalledMurStub {
   const signalsFile = path.join(dir, "signals.jsonl");
   const explainHomesFile = path.join(dir, "explain-homes.jsonl");
   const murVersion = opts.murVersion ?? "nexus-stub";
+  const rosterFlags =
+    typeof opts.rosterFlags === "object" ? opts.rosterFlags : { workdir: opts.rosterFlags ?? true, context: opts.rosterFlags ?? true };
   const servedCommands = opts.servedCommands === undefined ? DOCUMENTED_COMMANDS : opts.servedCommands;
   const packages = opts.servedPackages ?? [];
   const report =
@@ -333,6 +374,7 @@ const opts = ${JSON.stringify(opts)};
 const murVersion = ${JSON.stringify(murVersion)};
 const versionReport = ${JSON.stringify(JSON.stringify(report, null, 2) + "\n")};
 const stateFile = ${JSON.stringify(stateFile)};
+const runHelp = ${JSON.stringify(stubRunHelp(rosterFlags))};
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(args) + "\\n");
 fs.appendFileSync(${JSON.stringify(cwdsFile)}, JSON.stringify({ argv: args, cwd: fs.realpathSync(process.cwd()) }) + "\\n");
@@ -458,7 +500,7 @@ function serveRun(state) {
         session_id: sessionId,
         name,
         version,
-        workdir: roster,
+        workdir: flag("--workdir") ?? roster,
         records_dir: "/nowhere/" + sessionId,
         formation_id: formationId,
       }) + "\\n",
@@ -505,6 +547,7 @@ function serveRun(state) {
 let command;
 if (args[0] === "run" && args.includes("--explain-scope") && args.includes("--json")) command = "run --explain-scope";
 else if (args[0] === "run" && args.includes("--json") && !args.includes("--help")) command = "run";
+else if (args[0] === "run" && args.includes("--help")) command = "run --help";
 else if (args[0] === "trace" && args[1] === "list" && args.includes("--json")) command = "trace list";
 else if (args[0] === "trace" && args[1] === "show") command = "trace show";
 else if (args[0] === "ps" && args.includes("--json")) command = "ps";
@@ -531,6 +574,8 @@ if (args[0] === "--version") {
   const state = readState();
   if (command === "run") {
     serveRun(state);
+  } else if (command === "run --help") {
+    process.stdout.write(runHelp);
   } else if (command === "run --explain-scope") {
     fs.appendFileSync(${JSON.stringify(explainHomesFile)}, JSON.stringify(process.env.HOME ?? null) + "\\n");
     const manifest = flag("--manifest");

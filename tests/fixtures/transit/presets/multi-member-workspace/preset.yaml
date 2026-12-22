@@ -1,5 +1,5 @@
-# Fails with one problem: Panel binds a mur roster, and the board gives every stage a
-# git worktree, which mur run --roster cannot hand to its entry member (ADR 0017 d).
+# Loads with no problem: Panel binds a mur roster, and the board gives every stage a git
+# worktree, which mur run --roster hands to its entry member as --workdir (ADR 0022).
 version: 2
 name: "Multi-member workspace"
 mode: transit

@@ -558,11 +558,8 @@ function readSteer(
     if (stringOr(raw.commit) === null) problems.push(`${where} commit must be a message that is not blank`);
     else {
       commit = raw.commit as string;
-      const executor = at.track?.executor ?? (at.stage.work.kind === "single" ? at.stage.work.executor : null);
       const type = providerAt(at.stage, at.track?.name ?? null).type;
-      if (executor?.type === "roster" && executor.roster.kind === "roster") {
-        problems.push(`${where} commit: "${raw.at}" runs a mur roster, which has no workspace; a steer commits only in a git-clone workspace`);
-      } else if (type !== "git-clone") {
+      if (type !== "git-clone") {
         problems.push(`${where} commit: "${raw.at}" works in a ${type} workspace; a steer commits only in a git-clone workspace`);
       }
       // A files key that is not a table has its own problem already. A write copy is never committed.

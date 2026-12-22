@@ -45,9 +45,9 @@ import { excludeMachineFiles, ignoredByGit, untrackLines, type MachineExclude } 
 import { DEFAULT_PRESET_FILE, readPackage, type PresetPackage } from "./manifest.js";
 import { projectFolderRefusal, recordRefusal } from "./projectRecord.js";
 import { parseAssignments, readPackageSource } from "./readSource.js";
-import { requirementProblems } from "./requires.js";
+import { requirementProblems, rosterMurRequirement } from "./requires.js";
 import { defaultPresetLibrary } from "./source.js";
-import { isInside as inside, machineParameters, outsideProblem, packageFileProblems, referencesOutside, referenceWhere as where, renderPackageLayout, selectLayout, typedValues } from "./render.js";
+import { isInside as inside, machineParameters, outsideProblem, packageFileProblems, referencesOutside, referenceWhere as where, rosterSourcesOutside, renderPackageLayout, selectLayout, typedValues } from "./render.js";
 import { fillLine, type SubstitutionValue } from "./substitute.js";
 import { displayText, resolveValues, sourceLabel, type ParameterValue, type ResolvedValue, type ValueSource } from "./values.js";
 import { compareVersions, packageTitle } from "./version.js";
@@ -198,6 +198,15 @@ export async function runPresetCommand(args: readonly string[], io: TransitCliIo
   }
 }
 
+/** The package's preset file as written; null when it cannot be read (the file check says why). */
+function readPresetSource(pkg: PresetPackage): string | null {
+  try {
+    return fs.readFileSync(path.join(pkg.dir, ...pkg.preset.split("/")), "utf8");
+  } catch {
+    return null;
+  }
+}
+
 function modeText(mode: PresetInstallMode): string {
   return mode.kind === "first" ? "first install" : mode.kind === "upgrade" ? `upgrade from ${mode.from}` : "reinstall";
 }
@@ -237,6 +246,8 @@ async function checkRender(
     if (rendered === undefined) return [`the preset file ${pkg.preset} is not in the package ${pkg.dir}`];
     const outside = referencesOutside(rendered.bytes.toString("utf8"), presetFile, tmp).map((r) => outsideProblem(where(r.stage, r.track), r.field, r.abs, tmp, pkg.dir));
     if (outside.length > 0) return outside;
+    const sourcesOutside = rosterSourcesOutside(rendered.bytes.toString("utf8"), presetFile, tmp);
+    if (sourcesOutside.length > 0) return sourcesOutside;
     const named: NamedReference[] = presetFileReferences(rendered.bytes.toString("utf8"), { file: presetFile, baseDir: path.dirname(presetFile) })
       .filter((r) => inside(tmp, r.abs))
       .map((r) => ({ stage: r.stage, track: r.track, field: r.field, rel: path.relative(tmp, r.abs).split(path.sep).join("/") }));
@@ -499,6 +510,9 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
   outcome.mode = mode;
   const unmet = await requirementProblems(pkg, { nexusVersion: input.nexusVersion ?? buildInfo().version });
   if (unmet.length > 0) return refused(unmet);
+  const presetSource = readPresetSource(pkg);
+  const rosterMur = presetSource === null ? [] : rosterMurRequirement(pkg, presetSource);
+  if (rosterMur.length > 0) return refused(rosterMur);
   const listed = packageFileProblems(pkg);
   if (listed.problems.length > 0) return refused(listed.problems);
   const declared = new Set(pkg.parameters.map((p) => p.name));

@@ -11,6 +11,7 @@ import { inDoctorFolder, manifestSubject } from "../readiness/capsules.js";
 import { runDoctorJson, type DoctorRun } from "../readiness/doctorJson.js";
 import { harnessGuidance, harnessState } from "../readiness/logins.js";
 import type { RunnableRoster } from "./select.js";
+import { readRoster } from "../preset/rosterMembers.js";
 import { errorMessage } from "../../util.js";
 
 // A stage's `preflight` probes (preset spec "Run Integrity"): run after the
@@ -118,6 +119,29 @@ export function defaultProbes(opts: DefaultProbeOptions = {}): PreflightProbeFn 
   const home = opts.home ?? os.homedir();
   const mur = opts.mur ?? "mur";
 
+  /** The credential `manifest`'s driver needs: its harness login on process transport, else the API key of its http driver. */
+  const manifestCredentials = async (manifest: string): Promise<ProbeResult> => {
+    let text: string;
+    try {
+      text = await readFile(manifest, "utf8");
+    } catch (err) {
+      return { ok: "unchecked", why: `the manifest ${manifest} could not be read (${errorCode(err)})` };
+    }
+    const login = manifestLogin(text);
+    if (login.kind !== "none") return harnessLogin(manifest, login, { mur, env });
+    const names = manifestArtifactNames(text);
+    const choice = API_MODEL_CHOICES.find((c) => {
+      const entry = MODEL_TABLE[c];
+      return entry.transport === "http" && names.includes(entry.driverArtifact);
+    });
+    const entry = choice === undefined ? undefined : MODEL_TABLE[choice];
+    if (entry === undefined || entry.transport !== "http") {
+      return { ok: "unchecked", why: `${manifest} declares no driver whose credential transit knows` };
+    }
+    const result = checkCredential(entry.apiKeyVar, { env, home });
+    return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+  };
+
   return async (probe, roster) => {
     switch (probe) {
       case "network": {
@@ -145,31 +169,39 @@ export function defaultProbes(opts: DefaultProbeOptions = {}): PreflightProbeFn 
         if (roster.kind === "installed") {
           return { ok: "unchecked", why: `${roster.capsule}@${roster.version} is an installed capsule, and transit reads a credential from a manifest file only` };
         }
-        if (roster.kind === "roster") {
-          return { ok: "unchecked", why: `a mur roster's members are installed capsules, and transit reads a credential from a manifest only (${roster.dir})` };
-        }
-        let text: string;
-        try {
-          text = await readFile(roster.manifest, "utf8");
-        } catch (err) {
-          return { ok: "unchecked", why: `the manifest ${roster.manifest} could not be read (${errorCode(err)})` };
-        }
-        const login = manifestLogin(text);
-        if (login.kind !== "none") return harnessLogin(roster.manifest, login, { mur, env });
-        const names = manifestArtifactNames(text);
-        const choice = API_MODEL_CHOICES.find((c) => {
-          const entry = MODEL_TABLE[c];
-          return entry.transport === "http" && names.includes(entry.driverArtifact);
-        });
-        const entry = choice === undefined ? undefined : MODEL_TABLE[choice];
-        if (entry === undefined || entry.transport !== "http") {
-          return { ok: "unchecked", why: `${roster.manifest} declares no driver whose credential transit knows` };
-        }
-        const result = checkCredential(entry.apiKeyVar, { env, home });
-        return result.ok ? { ok: true } : { ok: false, reason: result.reason };
+        if (roster.kind === "roster") return rosterCredentials(roster.file, manifestCredentials);
+        return manifestCredentials(roster.manifest);
       }
     }
   };
+}
+
+/**
+ * `credentials` for a mur roster: each `source:` member's manifest is probed as a single
+ * capsule's is. The first failure fails it; else it passes if any member was checked, and is
+ * unchecked otherwise, naming each member it could not judge (an installed member's manifest
+ * is inside its artifact).
+ */
+export async function rosterCredentials(rosterFile: string, probeManifest: (manifest: string) => Promise<ProbeResult>): Promise<ProbeResult> {
+  let read;
+  try {
+    read = readRoster(rosterFile);
+  } catch (err) {
+    return { ok: "unchecked", why: errorMessage(err) };
+  }
+  const whys: string[] = [];
+  let checked = false;
+  for (const member of read.members) {
+    if (member.form === "installed") {
+      whys.push(`member ${member.name} is the installed capsule ${member.capsule}@${member.version}, and transit reads a credential from a manifest file only`);
+      continue;
+    }
+    const result = await probeManifest(member.manifest);
+    if (result.ok === false) return { ok: false, reason: `member ${member.name}: ${result.reason}` };
+    if (result.ok === true) checked = true;
+    else whys.push(`member ${member.name}: ${result.why}`);
+  }
+  return checked ? { ok: true } : { ok: "unchecked", why: whys.join("; ") };
 }
 
 /** One probe's last result, after up to PREFLIGHT_ATTEMPTS tries. */
@@ -196,7 +228,12 @@ function preflightKey(probe: PreflightProbe, roster: RunnableRoster | null): str
     case "installed":
       return `credentials\n${roster.capsule}@${roster.version}`;
     case "roster":
-      return `credentials\n${roster.dir}`;
+      try {
+        const members = readRoster(roster.file).members.map((m) => (m.form === "source" ? m.manifest : `${m.capsule}@${m.version}`));
+        return `credentials\n${members.join("\n")}`;
+      } catch {
+        return `credentials\n${roster.dir}`;
+      }
   }
 }
 

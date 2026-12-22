@@ -59,7 +59,7 @@ test("run: a single capsule gets its workspace, context id and deadline, then it
   assert.match(run.out.trimEnd().split("\n").pop()!, /^quiet +1 dispatched, 1 advanced, 0 completed, 0 stalled$/);
 });
 
-test("tick: a multi-member stage gets --roster, --task naming the briefing file, and --deadline; nothing else", async () => {
+test("tick: a multi-member stage gets --roster, --task naming the briefing file, --deadline and --context; no --workdir without a workspace", async () => {
   stub = installMurStub();
   const p = await project(
     { workspace: "none", stages: [{ name: "Panel", roster: { path: "../../rosters/panel" } }, { name: "Done", roster: null }] },
@@ -77,7 +77,8 @@ test("tick: a multi-member stage gets --roster, --task naming the briefing file,
   assert.ok(task.startsWith(path.join(os.tmpdir(), "nexus-transit-briefings") + path.sep), task);
   assert.equal(flagValue(argv, "--deadline"), "300");
   assert.equal(flagValue(argv, "--workdir"), undefined);
-  assert.equal(flagValue(argv, "--context"), undefined);
+  const contextId = flagValue(argv, "--context")!;
+  assert.match(contextId, /^ctx_[0-9a-f]{32}$/);
 
   const [received] = stub.receivedTasks();
   assert.match(received.task, /Card 1: Review as a panel/);
@@ -93,9 +94,11 @@ test("tick: a multi-member stage gets --roster, --task naming the briefing file,
     assert.equal((await board.getCard(p.cards[0].cardId)).stage, "Done");
     const events = await board.listEvents({ cardId: p.cards[0].cardId });
     assert.deepEqual(events.map((e) => e.kind), ["capsule-starting", "formation-start", "card-claimed", "formation-stop", "card-reported", "card-advanced"]);
-    assert.deepEqual(events[0].payload, { track: "Panel", fence: 1, visit: 1, roster: rosterDir, members: 2 });
+    const installed = (name: string, entry: boolean) => ({ name, entry, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null });
+    const memberSettings = [installed("lead", true), installed("worker", false)];
+    assert.deepEqual(events[0].payload, { track: "Panel", fence: 1, visit: 1, roster: rosterDir, members: 2, memberSettings });
     const { startedAt, readyAt, launchMs, sessions, ...start } = events[1].payload as Record<string, number> & { sessions: { sessionId: string }[] };
-    assert.deepEqual(start, { track: "Panel", fence: 1, formationId: received.formationId, roster: rosterDir, members: 2 });
+    assert.deepEqual(start, { track: "Panel", fence: 1, formationId: received.formationId, roster: rosterDir, members: 2, memberSettings, workspace: null, contextId });
     // The stub's roster run has no peers: the entry member alone, as its readiness line named it.
     const entryId = sessions[0]?.sessionId ?? "";
     assert.deepEqual(sessions, [
@@ -103,7 +106,7 @@ test("tick: a multi-member stage gets --roster, --task naming the briefing file,
     ]);
     assert.match(entryId, /^ses_[0-9a-f]{32}$/);
     assert.ok(events[0].at <= startedAt && startedAt <= readyAt && launchMs === readyAt - startedAt, JSON.stringify(events[1].payload));
-    assert.equal("contextId" in (events[2].payload as Record<string, unknown>), false);
+    assert.equal((events[2].payload as Record<string, unknown>).contextId, contextId);
     assert.equal((events[3].payload as { formationId: string; exitCode: number }).formationId, received.formationId);
     assert.equal((events[3].payload as { exitCode: number }).exitCode, 0);
   } finally {

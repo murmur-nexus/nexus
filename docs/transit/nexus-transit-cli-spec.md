@@ -828,16 +828,17 @@ function that can be called by a loop, a cron, a CI job, or a human.
    **launch the run itself** per ADR 0017 d — obtaining a spawn approval from mur-roost first where
    the roster's members declare `capabilities.spawn.allow`. A single-capsule stage launches as
    `mur run --manifest|--capsule --workdir <workspace> --context <id> --deadline <s>`; a
-   multi-member stage as `mur run --roster --deadline <s> --task <briefing>`. The launch records on
+   multi-member stage as `mur run --roster --workdir <workspace> --context <id> --deadline <s> --task <briefing>`. The launch records on
    the lease (§6.2) either the single capsule's session id (`ses_…`) or the formation id that
    `mur run --roster` mints — `frm_` followed by 32 lowercase hex digits — and prints on its
    formation line.
 
-   **The roster gap.** `mur run --roster` refuses `--workdir` and `--context`. Its entry member
-   works in the roster's project directory, and each peer in its own directory under
+   **A team's lead in the card's workspace (ADR 0022).** From mur 0.18.0, `mur run --roster` passes
+   `--workdir` and `--context` to the entry member only: the lead works in the card's workspace
+   under the card's conversation, and each peer in its own directory under
    `~/.murmur/formations/<frm_id>/<member>/` (murmur `docs/content/reference/roster.md`, "Member
-   directories"). So a multi-member stage cannot run in a card's workspace today, and a preset
-   whose multi-member stage needs a workspace is refused at load (ADR 0017 d).
+   directories"). The mur check refuses a mur whose `mur run --roster` lacks either flag before
+   anything is dispatched.
 
    > **Roost referees; it does not run anything** (`mur-roost/src/lib.rs:7`, verified 2026-09-03).
    > It approves or refuses a spawn request and returns an approval carrying name, version, sha256,

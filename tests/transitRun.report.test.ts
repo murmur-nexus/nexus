@@ -478,7 +478,7 @@ test("S3: a roster.yaml with no entry member is a problem, and mur is not asked"
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-roster-locate-"));
     fs.writeFileSync(path.join(dir, "roster.yaml"), "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/demo-lead\n    version: 0.1.0\n");
     const location = await sdkReportReader({ murBinary: stub.bin }).locate({ kind: "roster", dir, file: path.join(dir, "roster.yaml") }, null);
-    assert.ok("problem" in location && location.problem.startsWith("cannot read the entry member of"), JSON.stringify(location));
+    assert.ok("problem" in location && location.problem.includes("no member is marked entry: true"), JSON.stringify(location));
     assert.deepEqual(stub.explainScopeCalls(), []);
   } finally {
     stub.restore();

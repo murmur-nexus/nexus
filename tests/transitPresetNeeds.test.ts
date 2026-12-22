@@ -16,6 +16,7 @@ import { TRANSIT_USAGE, TRANSIT_USAGE_HINT } from "../src/transit/usage.js";
 import type { TransitCliIo } from "../src/transit/command.js";
 import { defaultPresetLibrary, NEEDS_SCHEMA, presetNeeds, readPackage, REQUIRED_VERSION, type PresetNeedsDocument } from "../src/transit/presetPackage/index.js";
 import { installMurStub } from "./support/murStub.js";
+import { ROSTER_LEAD_FOLDER_MUR } from "../src/transit/run/murCheck.js";
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-preset-needs-test-")));
 const ORIGINAL_HOME = process.env.HOME;
@@ -417,21 +418,22 @@ test("S6: a path value that would name a capsule or its driver is refused, not p
   const member = makePackage({
     "package.yaml": packageYaml(parameters),
     "preset.yaml": preset(roster("{ path: rosters/panel }")),
-    "rosters/panel/roster.yaml": 'roster_version: 1\nmembers:\n  - { name: a, capsule: local/a, version: "0.1.0" }\n  - { name: b, capsule: "local{{ param.dir }}", version: "0.1.0" }\n',
+    "rosters/panel/roster.yaml": 'roster_version: 1\nmembers:\n  - { name: a, capsule: local/a, version: "0.1.0", entry: true }\n  - { name: b, capsule: "local{{ param.dir }}", version: "0.1.0" }\n',
   });
   assert.deepEqual(await refusal(member), [`rosters/panel/roster.yaml: ${why}`]);
 });
 
 test("S6: a path value whose text is part of a name it does not give changes nothing", async () => {
   const pkg = makePackage({
-    "package.yaml": packageYaml('parameters:\n  - { name: repo, type: path, question: "Repo?" }\n'),
+    // A package that binds a roster asks for the mur whose `mur run --roster` takes --workdir and --context.
+    "package.yaml": packageYaml(`requires: { mur: ">=${ROSTER_LEAD_FOLDER_MUR}" }\nparameters:\n  - { name: repo, type: path, question: "Repo?" }\n`),
     "preset.yaml": preset(
       roster("{ capsule: local/worker, version: 0.1.0 }"),
       roster("{ path: rosters/panel }"),
       roster("{ manifest: capsules/agent/murmur.yaml }"),
       'type: script\napply: "ls {{ param.repo }}"\nreverse: "true"',
     ),
-    "rosters/panel/roster.yaml": '# {{ param.repo }}\nroster_version: 1\nmembers:\n  - { name: a, capsule: local/work, version: "0.1.0" }\n',
+    "rosters/panel/roster.yaml": '# {{ param.repo }}\nroster_version: 1\nmembers:\n  - { name: a, capsule: local/work, version: "0.1.0", entry: true }\n',
     "capsules/agent/murmur.yaml": `${PLAIN}artifacts:
   - { name: acme/worker-driver, runtime: driver, version: "1.0.0" }
 capabilities:
@@ -445,8 +447,13 @@ inference: { transport: process }
   assert.deepEqual(manifests(JSON.parse(elsewhere) as PresetNeedsDocument), ["local/worker@0.1.0", "local/work@0.1.0", "capsules/agent/murmur.yaml"]);
   assert.equal(await printed("/work"), JSON.stringify(await needs(pkg)), "and no value is needed");
   const project = freshDir("project");
-  const r = await cli(["preset", "install", pkg, "--project", project, "--no-install", "--set", "repo=/work"]);
-  assert.ok(fs.existsSync(path.join(project, ".nexus/transit/preset.yaml")), r.err);
+  const mur = installMurStub({ murVersion: ROSTER_LEAD_FOLDER_MUR });
+  try {
+    const r = await cli(["preset", "install", pkg, "--project", project, "--no-install", "--set", "repo=/work"]);
+    assert.ok(fs.existsSync(path.join(project, ".nexus/transit/preset.yaml")), r.err);
+  } finally {
+    mur.restore();
+  }
 });
 
 test("S7: usage errors exit 2 with an empty stdout, and --help prints the usage", async () => {
@@ -609,7 +616,7 @@ test("S9: installed capsules and the members of a mur roster are listed once eac
     ["local/judge@0.10", "local/demo-lead@0.1.0", "local/demo-worker@0.1.0"].map((installed) => ({ manifest: null, installed, driver: null })),
   );
   const empty = makePackage({ "preset.yaml": preset(roster("{ path: rosters/panel }")), "rosters/panel/roster.yaml": "roster_version: 1\n" });
-  assert.deepEqual(await refusal(empty), ['stage "Work1": roster rosters/panel/roster.yaml: its roster.yaml lists no members']);
+  assert.deepEqual(await refusal(empty), ['stage "Work1": roster rosters/panel/roster.yaml: it declares no members list']);
 });
 
 test("S10: script_capsules lists a manifest no stage names; a bad entry refuses the package", async () => {

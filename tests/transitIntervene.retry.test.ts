@@ -285,7 +285,7 @@ test("S7: retry degrades to a rerun, with the warning, in each gone case, and re
       throw new SessionNotFoundError(contextId);
     };
     const reasons = [
-      "its last run at Team was a team, and mur cannot continue a team (mur run --roster takes neither --context nor --resume)",
+      "none of its runs at Team started a session",
       "none of its runs at Work started a session",
       noConversation(contextId, "ses_gone"),
     ];

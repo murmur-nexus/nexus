@@ -3,10 +3,12 @@ import fs from "node:fs";
 
 import { parse as parseYaml } from "yaml";
 
+import { readRoster, type RosterMember } from "../preset/rosterMembers.js";
+
 // What a run may use before any run of it has been measured: its capsule's
 // declared caps. A manifest's `capabilities.resources` is read the way mur
-// reads it. An installed capsule's manifest, and each roster member's (a
-// roster member is an installed coordinate), lives only inside its `.mur.zip`
+// reads it, and so is each `source:` roster member's. An installed capsule's
+// manifest, and each installed roster member's, lives only inside its `.mur.zip`
 // in mur's store: mur prints no installed capsule's manifest or store path,
 // and nexus does not compute mur store paths. Those get mur's defaults per
 // capsule; a stage's `expected_memory` is the person's control over them.
@@ -31,8 +33,11 @@ export interface Caps {
 
 export const INSTALLED_CAPS_NOTE =
   "an installed capsule's manifest is not readable here (mur prints no installed capsule's manifest); mur's defaults";
-export const ROSTER_CAPS_NOTE =
-  "a roster's member manifests are not readable here (mur prints no installed capsule's manifest); mur's defaults per member";
+/** Why a roster member is counted at mur's defaults. */
+const MEMBER_DEFAULTS_WHY = "an installed member's manifest is not readable here (mur prints no installed capsule's manifest), nor is a source: member's that does not read";
+
+/** Why a roster is counted at mur's defaults, one per capsule the stage reserves: its roster.yaml cannot be read. */
+export const ROSTER_CAPS_NOTE = "the roster.yaml could not be read, so its members are not known; mur's defaults per member";
 
 function sha256Of(file: string): string | null {
   try {
@@ -88,7 +93,9 @@ export function declaredLimits(manifestFile: string): { memoryBytes: number | nu
 /**
  * A run's caps: for a manifest, its `capabilities.resources.cgroup_memory_bytes`
  * (else mur's 4 GiB) and `cgroup_cpu_percent / 100` cores (else 1); for an
- * installed capsule those defaults; for a roster, `capsules` times them.
+ * installed capsule those defaults; for a roster, the sum over its members, each
+ * `source:` member as its manifest and each installed one at those defaults, or
+ * `capsules` times the defaults when roster.yaml cannot be read.
  */
 export function capsOf(roster: RunRoster, capsules: number): Caps {
   const n = Math.max(1, capsules);
@@ -96,7 +103,25 @@ export function capsOf(roster: RunRoster, capsules: number): Caps {
     return { memoryBytes: MUR_DEFAULT_CGROUP_MEMORY_BYTES, cores: DEFAULT_CORES_PER_CAPSULE, note: INSTALLED_CAPS_NOTE };
   }
   if (roster.kind === "roster") {
-    return { memoryBytes: n * MUR_DEFAULT_CGROUP_MEMORY_BYTES, cores: n * DEFAULT_CORES_PER_CAPSULE, note: ROSTER_CAPS_NOTE };
+    let members: RosterMember[];
+    try {
+      members = readRoster(roster.file).members;
+    } catch {
+      return { memoryBytes: n * MUR_DEFAULT_CGROUP_MEMORY_BYTES, cores: n * DEFAULT_CORES_PER_CAPSULE, note: ROSTER_CAPS_NOTE };
+    }
+    // The sum over members: a `source:` member's declared limits, read as for a manifest; mur's defaults for the rest.
+    let memoryBytes = 0;
+    let cores = 0;
+    const defaulted: string[] = [];
+    for (const member of members) {
+      const caps = member.form === "source" ? capsOf({ kind: "manifest", manifest: member.manifest }, 1) : null;
+      memoryBytes += caps?.memoryBytes ?? MUR_DEFAULT_CGROUP_MEMORY_BYTES;
+      cores += caps?.cores ?? DEFAULT_CORES_PER_CAPSULE;
+      if (caps === null || caps.note !== undefined) defaulted.push(member.name);
+    }
+    return defaulted.length === 0
+      ? { memoryBytes, cores }
+      : { memoryBytes, cores, note: `${defaulted.length === 1 ? "member" : "members"} ${defaulted.join(", ")} ${defaulted.length === 1 ? "uses" : "use"} mur's defaults: ${MEMBER_DEFAULTS_WHY}` };
   }
   const resources = resourcesOf(roster.manifest);
   if (resources === null) {

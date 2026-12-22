@@ -205,9 +205,6 @@ stages:                          # ordered — pipeline order
     new_card_position: bottom
 ```
 
-The Work stage binds a single capsule, not a multi-member roster, because it needs the
-`git-worktree` workspace and `mur run --roster` cannot give a roster's entry member one (ADR 0017 d).
-
 > **`version: 2`.** Version 1 presets used `columns:` with `capsule` / `formation` / `script`
 > executor types and a boolean `pass_mode`. **Version 1 is not read**: the loader refuses a
 > `version: 1` file and says how to rewrite it. The rewrite is: `columns` → `stages`;
@@ -639,19 +636,21 @@ executor:
 
 | Form | Binds | Launched with | `model` |
 |---|---|---|---|
-| `{ path: rosters/panel }` | A mur roster: the directory holding `roster.yaml`, or that `roster.yaml` file | `mur run --roster` | refused: each member runs its own manifest's model |
+| `{ path: rosters/panel }` | A mur roster: the directory holding `roster.yaml`, or that `roster.yaml` file | `mur run --roster`, with its lead's `--workdir` and `--context` | refused: each member's `model`, `effort` and `thinking` are set in `roster.yaml` |
 | `{ manifest: capsules/coder/murmur.yaml }` | A single capsule, by its manifest file | `mur run --manifest` | allowed, when the manifest has an `inference:` block |
 | `{ capsule: local/judge, version: 0.1.0 }` | A single capsule installed in the store, by name and exact version | `mur run --capsule` | refused: its manifest is inside the artifact |
 
 Paths, here and in `template`, are relative to the preset file's directory, or absolute; a leading
-`~` is not expanded. Loading the preset runs no `mur`: a roster folder must hold `roster.yaml` and
+`~` is not expanded. Loading the preset runs no `mur`: a roster folder must hold a `roster.yaml`
+nexus can read (one `entry: true` member; each `source:` member's folder holding `murmur.yaml`) and
 a manifest file must exist. Whether the capsule can start is decided per host by `mur doctor --json`
 before a card is claimed ([Which capsules can start on this host](../content/reference/cli.md#which-capsules-can-start-on-this-host)).
 No template registry and no default template ship yet: `template` names a file.
 
 Each single-capsule run's `--context` and A2A task carry one conversation id per card and stage
 address, so a `lifecycle.conversation: threaded` capsule remembers across that card's runs at that
-address (a retry, a revisit) and never across cards. A team gets none. Under
+address (a retry, a revisit) and never across cards. A team's lead gets the same id as its
+`--context`, so a threaded lead remembers too; the other members start fresh each run. Under
 `inference.transport: process` a conversation holds one harness session, keyed by the directory it
 ran in, and every card runs in its own workspace, so one conversation shared by the cards at a stage
 would continue another card's session (ADR 0017 a).
@@ -669,7 +668,19 @@ briefing. Where it differs:
 A **roster** is the declaration file for a formation — what a manifest is to a capsule. It names
 the formation's members and designates the entry member. A stage running a single capsule binds a
 **single-member roster**; there is no separate single-capsule executor type, and no fast path for
-one (ADR 0011).
+one (ADR 0011). Every model stage is a formation (ADR 0022): a member is a published capsule
+(`capsule` + `version`) or a private one (`source:`, a folder holding `murmur.yaml` and
+`murmur.lock`, relative to the folder holding `roster.yaml`), and may set `model`, `effort`,
+`thinking` and `reads_lead`. Each of a member's `model`, `effort` and `thinking` replaces its
+manifest's `inference:` value; a key the member leaves out keeps the manifest's value (murmur
+`docs/content/reference/roster.md`, "A member's model, effort and thinking").
+
+| Check nexus makes on a manifest | On a mur roster |
+|---|---|
+| Login (readiness), preflight `credentials`, `commit_identity` merge trailer, provisioning | Each `source:` member's `murmur.yaml`; each installed member is installed with `mur install -g` |
+| Report kinds | The entry member's `murmur.yaml` when it is a `source:` member; else unchecked |
+| Capacity | The sum of the members' declared limits, mur's defaults for an installed member |
+| Content hash | `roster.yaml` and every file under each `source:` member's folder, less `.murmur/`, `workdir/` and `.git/` |
 
 `config` may only contain fields the roster (or its members' `murmur.yaml` `nexus:` sections)
 explicitly declare configurable. The roster and its members' manifests own all internals; stage
@@ -1824,19 +1835,18 @@ tick. A probe that never passes stalls the card with
 |---|---|
 | `network` | a DNS lookup and a TCP connection to `github.com:443` |
 | `registry` | an HTTPS GET of `https://github.com/murmur-nexus/murmur-artifacts`; any status below 500 passes |
-| `credentials` | for a manifest with `inference.transport: process`, what `mur doctor --json` says of the harness its driver runs: `E-RUN-064` (logged out) or `E-RUN-006` (not installed) fails the probe. The probe passes with one warning when doctor gives no document or could not check the login (`W-RUN-013`), and when it reports nothing about the harness of a driver other than `murmur/driver-claude-code` and `murmur/driver-codex-cli`, or of a manifest that names no driver. Any other doctor finding never fails it. For an API driver (`murmur/driver-anthropic`, `murmur/driver-openai`): its key, as `credentials.<KEY>` in `~/.murmur/config.yaml` or the environment. A mur roster, an installed capsule, or a manifest with no known driver, is not checked: the probe passes with one warning per stage |
+| `credentials` | for a manifest with `inference.transport: process`, what `mur doctor --json` says of the harness its driver runs: `E-RUN-064` (logged out) or `E-RUN-006` (not installed) fails the probe. The probe passes with one warning when doctor gives no document or could not check the login (`W-RUN-013`), and when it reports nothing about the harness of a driver other than `murmur/driver-claude-code` and `murmur/driver-codex-cli`, or of a manifest that names no driver. Any other doctor finding never fails it. For an API driver (`murmur/driver-anthropic`, `murmur/driver-openai`): its key, as `credentials.<KEY>` in `~/.murmur/config.yaml` or the environment. A mur roster's `source:` members are each probed as a manifest; the first failure fails the probe, and the roster passes if any member was checked. An installed capsule, an installed roster member, or a manifest with no known driver, is not checked: the probe passes with one warning per stage |
 
 **A team's report.** A mur roster's run is judged by its entry member's report. The driver finds
-the store from the `capsule` and `version` of the member marked `entry: true` in `roster.yaml`,
-with the roster's directory as mur's project directory
-(`mur run --explain-scope --json --capsule=<capsule> --capsule-version=<version> --workdir=<roster dir>`),
-and reads it by the entry member's session id from the formation's readiness line. An entry member
+the store of the member marked `entry: true` in `roster.yaml`: a `source:` member's from its own
+`murmur.yaml`, as for a manifest (`mur run --explain-scope --json --manifest=<member>/murmur.yaml`);
+an installed member's from its `capsule` and `version`, with the roster's directory as mur's project
+directory
+(`mur run --explain-scope --json --capsule=<capsule> --capsule-version=<version> --workdir=<roster dir>`).
+It reads it by the entry member's session id from the formation's readiness line. An entry member
 whose capsule declares no tool-report store is judged by exit code, and fails under
-`require_report` with mur's reason (`No report store for <capsule>@<version>: …`). Quote the entry
-member's `version` in `roster.yaml`, as `version: "1.0"`: YAML reads an unquoted `1.0` or `2` as a
-number, which mur takes as text and the driver refuses (`0.1.0` is text either way). Such a run has
-no report store and is judged by exit code; under `require_report` it fails, and its summary gives
-the refusal, `cannot read the entry member of <roster file>: the entry member <name>'s version is not a string; quote it`.
+`require_report` with mur's reason (`No report store for <capsule>@<version>: …`). An unquoted
+`version: 1.0` in `roster.yaml` is read as written, `1.0`, as the preset reads one.
 Loading a preset warns, and never refuses, about `require_report` only for a manifest that lists no
 tool-report artifact.
 
@@ -1868,7 +1878,7 @@ of two modes (`transit-patterns-analysis.md` T1).
 
   - name: Panel                        # fan_out: the card runs every track at once
     mode: fan_out
-    workspace_provider: { type: none } # its security track binds a mur roster
+    workspace_provider: { type: none } # the reviews read the card and need no checkout
     tracks:
       - name: security
         executor: { type: roster, roster: { path: rosters/security }, template: templates/brief.md }
@@ -1955,13 +1965,12 @@ an outcome overrides the stage's.
   count"). It is allowed at stage level, on a branch track's own entry, on a `fan_out` stage's own
   exits, which its join takes, and beside `keep_track: true`.
 
-**Mur rosters get no workspace (ADR 0017 d).** A stage or track whose roster is `{ path }` launches
-with `mur run --roster`, which refuses `--workdir`: its entry member works in the roster directory
-and each peer in its own directory under `~/.murmur/formations/`. So its effective
-`workspace_provider` (the track's, else the stage's, else the board's) must be `none`, or the preset
-is refused, naming the stage, the field and ADR 0017 d. This holds whatever the number of members
-in `roster.yaml`. Bind a single capsule (`{ manifest }` or `{ capsule, version }`) where the work
-needs a workspace.
+**A mur roster takes any workspace (ADR 0022).** A stage or track whose roster is `{ path }`
+launches with `mur run --roster --workdir <card workspace> --context <card conversation>`: its
+entry member works in the card's workspace, as a single capsule does, and each other member in its
+own directory under `~/.murmur/formations/`. Without a workspace the entry member works in the
+roster's directory. `mur run --roster` takes `--workdir` and `--context` from mur 0.18.0; the mur
+check refuses an older one before anything is dispatched.
 
 ### At run time
 
@@ -2877,7 +2886,7 @@ A **steer** stands in for one capsule or script run:
 | `write` | Optional `{ "<workspace path>" = "<fixtures path>" }`. The fixture is copied to the workspace path before the run ends. In both paths `{number}` is replaced by the card number and `{card_id}` by the card id. Both are relative; `..` and absolute paths are refused, and the fixture must exist under `fixtures/`. |
 | `files` | Optional `{ "<workspace path>" = "<content>" }`. Each file is written with that content after `write`. The path takes the same placeholders, is relative with no `..`, and must not also be a `write` path; the content must be a string. |
 | `patch` | Optional `"<fixtures path>"`: a unified diff applied with `git apply` in the workspace after `files`. The path takes the same placeholders and rules as a `write` fixture. A patch that deletes, renames or copies a file (`deleted file mode`, `+++ /dev/null`, `rename from/to`, `copy from/to`) is refused. |
-| `commit` | Optional non-blank message (same placeholders). The paths the steer's `files` and `patch` name, less any the workspace's git ignore rules match (`git check-ignore --no-index`, so tracked or not; the person's global excludes file is not read), are committed on the card's branch through the git-clone provider, as the preset's `commit_identity`, before the run ends; `post_conditions`, `commit_deliverables`, the identity rewrite and the push then apply as after a real run. A `write` copy is never committed. Needs `files` or `patch` (`[[canary.steer]] <n> commit needs something to commit: files or patch (a write copy is never committed)`). Refused at load when a `files` path, or a path added by a patch whose name has no placeholder, is git-ignored in `proving/project/` (its `.gitignore` files plus `.nexus/`), one problem per path. Refused at load unless `at` works in a `git-clone` workspace and runs no mur roster. A refusal at run time (HEAD off the card branch, an untrusted clone, a patch that does not apply) stalls the card with `steer commit refused: <reason>`. Files already as on the branch commit nothing. |
+| `commit` | Optional non-blank message (same placeholders). The paths the steer's `files` and `patch` name, less any the workspace's git ignore rules match (`git check-ignore --no-index`, so tracked or not; the person's global excludes file is not read), are committed on the card's branch through the git-clone provider, as the preset's `commit_identity`, before the run ends; `post_conditions`, `commit_deliverables`, the identity rewrite and the push then apply as after a real run. A `write` copy is never committed. Needs `files` or `patch` (`[[canary.steer]] <n> commit needs something to commit: files or patch (a write copy is never committed)`). Refused at load when a `files` path, or a path added by a patch whose name has no placeholder, is git-ignored in `proving/project/` (its `.gitignore` files plus `.nexus/`), one problem per path. Refused at load unless `at` works in a `git-clone` workspace. A refusal at run time (HEAD off the card branch, an untrusted clone, a patch that does not apply) stalls the card with `steer commit refused: <reason>`. Files already as on the branch commit nothing. |
 | `deliverables` | Optional `[{ kind, uri, name? }]`. `uri` takes the same placeholders. `kind` must be one of the preset's `deliverable_kinds` when it declares any. |
 | `notes_for` | Optional `[{ stage, body }]`. |
 

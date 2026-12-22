@@ -1,5 +1,6 @@
 // The content a preset runs with, as one digest: the preset file, each briefing
-// template, and each manifest and roster.yaml it binds. A driver records it on the
+// template, and each manifest and roster.yaml it binds, with every file of each
+// roster's `source:` member folders. A driver records it on the
 // board when it takes a preset up, so a later move of the board to another host has
 // something to compare against.
 
@@ -7,6 +8,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Executor, Preset } from "../preset/index.js";
+import { readRoster, rosterSourceFiles, type RosterRead } from "../preset/rosterMembers.js";
 import { shownPath } from "./capsules.js";
 import { sha256Hex } from "../../util.js";
 
@@ -51,7 +53,17 @@ export function presetContentDigest(preset: Preset, projectDir: string): PresetC
     if (template !== undefined && template !== null && typeof template.path === "string") add(template.path, () => sha256Hex(template.text));
     const roster = executor.roster;
     if (roster.kind === "manifest") add(roster.manifest, () => fileHash(roster.manifest));
-    else if (roster.kind === "roster") add(roster.file, () => fileHash(roster.file));
+    else if (roster.kind === "roster") {
+      add(roster.file, () => fileHash(roster.file));
+      // Each `source:` member's folder: what that member runs is its files, not only its manifest.
+      let read: RosterRead | null = null;
+      try {
+        read = readRoster(roster.file);
+      } catch {
+        // Unreadable: its roster.yaml alone, as read.
+      }
+      if (read !== null) for (const file of rosterSourceFiles(read)) add(file, () => fileHash(file));
+    }
   }
   const files = [...byPath.entries()]
     .map(([p, h]) => ({ path: p, sha256: h }))

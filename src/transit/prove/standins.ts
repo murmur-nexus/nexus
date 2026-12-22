@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -102,10 +102,6 @@ function hex(bytes: number): string {
   return randomBytes(bytes).toString("hex");
 }
 
-function sha8(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 8);
-}
-
 /** `{number}` and `{card_id}` replaced. */
 function fillPlaceholders(text: string, card: { cardId: string; number: number }): string {
   return text.replaceAll("{number}", String(card.number)).replaceAll("{card_id}", card.cardId);
@@ -132,9 +128,7 @@ export function createStandIns(opts: StandInOptions): StandIns {
   for (const card of cards) {
     runs.set(card.cardId, { card, runs: new Map(), noSteer: [], judge: null, stopped: 0, realScripts: new Set(), workdir: null, leftOut: new Map() });
   }
-  // Each runnable address by the briefing-file hash a team launch names it with.
   const addresses = runnableAddresses(preset);
-  const byHash = new Map(addresses.map((a) => [sha8(a.address), a.address]));
   // Rosters some judge uses: only their reports are located through the real reader.
   const judgeRosters = new Set<string>();
   for (const card of cards) {
@@ -276,7 +270,7 @@ export function createStandIns(opts: StandInOptions): StandIns {
     return state;
   };
 
-  // Context id → (card, address), for single-capsule launches.
+  // Context id → (card, address): a single capsule and a team's lead each launch under the card's.
   const contexts = new Map<string, { cardId: string; address: string }>();
   const contextOf = async (contextId: string): Promise<{ cardId: string; address: string } | undefined> => {
     if (contexts.size === 0) {
@@ -293,12 +287,9 @@ export function createStandIns(opts: StandInOptions): StandIns {
       return launch(stateOf(found.cardId), found.address, req.workdir, false, () => launcherOf().launchSingle(req));
     },
     async launchFormation(req: FormationLaunchRequest) {
-      const base = path.basename(req.briefingFile);
-      const cardId = base.slice(0, 36);
-      const address = byHash.get(base.slice(37, 45));
-      if (address === undefined) throw new Error(`nexus transit prove: no canary address matches the briefing file ${base}`);
-      // A mur roster never has a workspace (the preset refuses one): its steer writes into the project.
-      return launch(stateOf(cardId), address, null, true, () => launcherOf().launchFormation(req));
+      const found = await contextOf(req.contextId);
+      if (found === undefined) throw new Error(`nexus transit prove: no canary card runs under context ${req.contextId}`);
+      return launch(stateOf(found.cardId), found.address, req.workdir, true, () => launcherOf().launchFormation(req));
     },
   };
 

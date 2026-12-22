@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { manifestReportKinds, type ManifestReportKinds } from "./manifest.js";
+import { readRoster } from "./rosterMembers.js";
 import type { Executor, Preset } from "./types.js";
 
 /** A stage, or one track of it, that produces a kind. */
@@ -25,7 +26,7 @@ export interface ReportKindGap {
   why: { kind: "no-report-tool" } | { kind: "listed"; kinds: string[] } | { kind: "invalid" };
 }
 
-/** A capsule bound by name or by roster, whose tool-report transit does not read. */
+/** A capsule bound by name, or a roster whose lead is installed, whose tool-report transit does not read. */
 export interface ReportKindUnchecked {
   form: "installed" | "roster";
   /** `<name>@<version>`, or the roster folder, absolute. */
@@ -67,7 +68,17 @@ export function checkReportKinds(preset: Preset): ReportKindCheck {
     if (executor.type !== "roster") return;
     const at: KindAddress = { stage: stage.name, track };
     const roster = executor.roster;
-    if (roster.kind === "installed" || roster.kind === "roster") {
+    // A mur roster's report is its lead's: a `source:` lead's manifest is read as one bound directly.
+    let lead: string | null = null;
+    if (roster.kind === "roster") {
+      try {
+        const entry = readRoster(roster.file).entry;
+        if (entry.form === "source") lead = entry.manifest;
+      } catch {
+        // Unreadable: listed as unchecked below.
+      }
+    }
+    if (roster.kind === "installed" || (roster.kind === "roster" && lead === null)) {
       const capsule = roster.kind === "installed" ? `${roster.capsule}@${roster.version}` : path.resolve(roster.dir);
       const key = `${roster.kind}\0${capsule}`;
       const entry = unchecked.get(key) ?? { form: roster.kind, capsule, addresses: [] };
@@ -75,7 +86,7 @@ export function checkReportKinds(preset: Preset): ReportKindCheck {
       unchecked.set(key, entry);
       return;
     }
-    const manifest = path.resolve(roster.manifest);
+    const manifest = path.resolve(lead ?? (roster as { manifest: string }).manifest);
     const accepts = kindsOf(manifest);
     if (accepts.kind === "open" || accepts.kind === "unreadable") return;
     for (const kind of stage.produces) {

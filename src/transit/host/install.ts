@@ -1,12 +1,12 @@
-// The `mur install` commands that give a bound capsule what it pins, and the member
-// capsules a roster folder names. `preset install`, `prove` and `target` run these
-// commands; HostCommand is the shape each one takes.
+// The `mur install` commands that give a bound capsule what it pins, and the members a
+// roster folder names: installed ones from the registry, `source:` ones in their folders.
+// `preset install`, `prove` and `target` run these commands; HostCommand is the shape each
+// one takes.
 
 import fs from "node:fs";
 import path from "node:path";
 
-import { parse as parseYaml } from "yaml";
-
+import { readRoster, readRosterText, type RosterMember } from "../preset/rosterMembers.js";
 import type { BoundCapsule } from "../readiness/capsules.js";
 import { errorMessage } from "../../util.js";
 
@@ -32,49 +32,40 @@ interface InstallPlan {
   what: string;
 }
 
-/** The member capsules a roster folder's roster.yaml names; a string says why none can be read. */
-export function rosterMembers(dir: string): { capsule: string; version: string }[] | string {
-  let text: string;
+/** Every member of a roster folder's roster.yaml, with its form, in roster order; a string says why none can be read. */
+export function rosterMembers(dir: string): RosterMember[] | string {
   try {
-    text = fs.readFileSync(path.join(dir, "roster.yaml"), "utf8");
+    return readRoster(path.join(dir, "roster.yaml")).members;
   } catch (err) {
-    return unreadableRoster(err);
+    return errorMessage(err);
   }
-  return rosterTextMembers(text);
 }
 
-function unreadableRoster(err: unknown): string {
-  return `its roster.yaml cannot be read: ${errorMessage(err)}`;
+/** Every member of the roster.yaml text read as `rosterFile`, with its form, in roster order; a string says why none can be read. */
+export function rosterTextMembers(text: string, rosterFile: string): RosterMember[] | string {
+  try {
+    return readRosterText(text, rosterFile).members;
+  } catch (err) {
+    return errorMessage(err);
+  }
 }
 
-/** The member capsules the text of a roster.yaml names; a string says why none can be read. */
-export function rosterTextMembers(text: string): { capsule: string; version: string }[] | string {
-  try {
-    const doc = parseYaml(text) as { members?: unknown };
-    if (!Array.isArray(doc?.members)) return "its roster.yaml lists no members";
-    const out: { capsule: string; version: string }[] = [];
-    for (const m of doc.members as Record<string, unknown>[]) {
-      if (typeof m?.capsule === "string" && (typeof m.version === "string" || typeof m.version === "number")) {
-        out.push({ capsule: m.capsule, version: String(m.version) });
-      }
-    }
-    return out.length === 0 ? "its roster.yaml names no member capsule and version" : out;
-  } catch (err) {
-    return unreadableRoster(err);
+/** The install of a manifest's pins in `dir`: frozen when it has a murmur.lock, else one that writes it. */
+function manifestInstall(dir: string): InstallPlan {
+  if (fs.existsSync(path.join(dir, "murmur.lock"))) {
+    return { commands: [{ argv: ["mur", "install", "--frozen"], as: "user", cwd: dir }], what: "mur install --frozen" };
   }
+  return {
+    commands: [{ argv: ["mur", "install"], as: "user", cwd: dir }],
+    what: "mur install (no murmur.lock: one was written; commit it so every host installs the same)",
+  };
 }
 
 /** The installs that give `capsule` what it pins; a string says why none can run. */
 export function installPlan(capsule: BoundCapsule): InstallPlan | string {
   if (capsule.kind === "manifest") {
     if (capsule.dir === null) return "mur install reads only a murmur.yaml, and this manifest has another name";
-    if (fs.existsSync(path.join(capsule.dir, "murmur.lock"))) {
-      return { commands: [{ argv: ["mur", "install", "--frozen"], as: "user", cwd: capsule.dir }], what: "mur install --frozen" };
-    }
-    return {
-      commands: [{ argv: ["mur", "install"], as: "user", cwd: capsule.dir }],
-      what: "mur install (no murmur.lock: one was written; commit it so every host installs the same)",
-    };
+    return manifestInstall(capsule.dir);
   }
   if (capsule.kind === "installed") {
     const ref = `${capsule.installed!.capsule}@${capsule.installed!.version}`;
@@ -82,9 +73,18 @@ export function installPlan(capsule: BoundCapsule): InstallPlan | string {
   }
   const members = rosterMembers(capsule.dir!);
   if (typeof members === "string") return members;
-  const refs = members.map((m) => `${m.capsule}@${m.version}`);
-  return {
-    commands: refs.map((ref) => ({ argv: ["mur", "install", "-g", ref], as: "user" as const })),
-    what: refs.map((r) => `mur install -g ${r}`).join("; "),
-  };
+  // In roster order: an installed member from the registry, a `source:` member's pins in its own folder, each folder once.
+  const plans: InstallPlan[] = [];
+  const folders = new Set<string>();
+  for (const m of members) {
+    if (m.form === "installed") {
+      const ref = `${m.capsule}@${m.version}`;
+      plans.push({ commands: [{ argv: ["mur", "install", "-g", ref], as: "user" }], what: `mur install -g ${ref}` });
+    } else if (!folders.has(m.folder)) {
+      folders.add(m.folder);
+      const plan = manifestInstall(m.folder);
+      plans.push({ commands: plan.commands, what: `${plan.what} in ${m.source}` });
+    }
+  }
+  return { commands: plans.flatMap((p) => p.commands), what: plans.map((p) => p.what).join("; ") };
 }
