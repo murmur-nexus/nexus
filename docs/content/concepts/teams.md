@@ -29,7 +29,7 @@ and its report decides where the card goes.
 
 | | On a team stage |
 |---|---|
-| Members | Each a published capsule (`capsule` and `version`) or a private one (`source:`, a folder beside `roster.yaml`) |
+| Members | Each a published capsule (`capsule` and `version`) or a private one (`source:`, a capsule folder named relative to `roster.yaml`) |
 | Model and effort | Each member's, set in `roster.yaml` or taken from its own `murmur.yaml`; `nexus transit logs` shows both and where each came from |
 | `nexus transit retry` | Continues the lead's conversation |
 | `nexus transit resume` | Refused; it points at `retry` |
