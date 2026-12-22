@@ -526,7 +526,7 @@ quiet.
 | Entry | Written when |
 |---|---|
 | `stage-readiness` | A stage or track's verdict, capsule or list of errors differs from the newest entry for it, or that entry is from another host |
-| `preset-content-recorded` | A driver takes up a preset whose content differs from the newest entry for this host. The digest covers the preset file, its briefing templates, and the manifests and `roster.yaml` files it binds |
+| `preset-content-recorded` | A driver takes up a preset whose content differs from the newest entry for this host. The digest covers the preset file, its briefing templates, the manifests and `roster.yaml` files it binds, and every file in each roster's `source:` member folders, less `.murmur/`, `workdir/` and `.git/` |
 
 ##### What stops every stage
 
@@ -537,7 +537,12 @@ A preset whose stages all run scripts, or nothing, needs no `mur` and is not che
 |---|---|
 | There is no `mur` on `$PATH` | `There is no mur on $PATH.` and how to put one there |
 | Its `mur version --json` does not list a command the capsule stages need ([below](#commands-a-capsule-stage-needs)) at the schema this nexus reads | The `mur`'s path and `mur_version`, the command, the schema it serves and the one nexus reads, the stages that need the command, and the same command line with another `mur` put first on `$PATH` |
+| A stage runs a [team](preset.md#a-team-stage), and the `--workdir` or `--context` entry of its `mur run --help` does not say `With --roster` | `<mur> runs \`mur run --roster\` without --workdir, which a roster stage's lead needs for the card's work folder and conversation, for stage "<stage>".` and `Install mur 0.18.0 or later from <releases> and put it first on $PATH.` A preset with no team stage runs no `mur run --help` |
 | Its `mur version --json` does not list `doctor --json` at schema 1 | The `mur`'s path and `mur_version`, that nexus reads `mur doctor --json` at schema 1, and where to get a `mur` that serves it |
+
+A team launch that still meets such a `mur`, for instance one put first on `$PATH` after the check,
+stalls its card with `the run did not start: this mur's \`mur run --roster\` takes no --workdir; a
+roster stage needs mur 0.18.0 or later (https://github.com/murmur-nexus/murmur/releases)`.
 
 At start, the command exits 1, and nothing is dispatched or written to the board. In a running
 `daemon`:
@@ -632,7 +637,8 @@ nothing was written
 ```
 
 The same happens when the package itself is wrong, or when its preset does not load once the
-values are filled in, names a capsule or template outside the package folder, or names one that
+values are filled in, names a capsule, template or roster member's `source:` folder outside the
+package folder, or names one that
 [`conditional_files`](preset.md#files-placed-only-for-some-values) leaves out under these values:
 
 ```text
@@ -1143,7 +1149,8 @@ A refusal prints one line per problem on stderr, and nothing on stdout. These ar
 - a preset file that does not follow the preset rules once its parameters are filled in. While a
   parameter with no value is named in the preset file, only a `version` nexus does not read and a
   malformed `roster` are refused
-- a manifest, mur roster or briefing template outside the package, or left out by
+- a manifest, mur roster, roster member's `source:` folder or briefing template outside the
+  package, or left out by
   `conditional_files` under the values given
 - a manifest or `roster.yaml` the package does not hold, or a manifest that is not a YAML mapping
 - a `path` parameter that names a capsule, a driver or a driver's version, because the value
@@ -2113,7 +2120,7 @@ drop rather than counting it. `<stage>` is the card's stage. For the exact count
 |---|---|
 | `retry <n>` at a capsule stage | `keeps everything if <stage>'s session can be continued; else drops this visit's commits and deliverables at <stage> and starts a new conversation. Preview: nexus transit retry <n> --dry-run` |
 | `retry <n>` at a script stage | `reruns <stage>'s script: drops this visit's commits and deliverables at <stage>; a script keeps no conversation. Preview: …` |
-| `retry <n>` at a team stage | `reruns <stage>'s team: drops this visit's commits and deliverables at <stage>; a team's conversation is never continued. Preview: …` |
+| `retry <n>` at a team stage | `keeps everything if the session of <stage>'s team lead can be continued; else drops this visit's commits and deliverables at <stage> and starts a new conversation. Preview: …` |
 | `retry <n>` at a stage whose tracks mix those kinds | `continues <stage>'s session when it can; else drops this visit's commits and deliverables at <stage>. Preview: …` |
 | `rerun <n>` | `drops this visit's commits and deliverables at <stage>; keeps earlier stages' commits, and <stage>'s conversation if mur still has it` |
 | `retry <n> --from-main`, `rerun <n> --from-main` | `restarts <stage> from the current tip of its start point: drops this visit's commits and deliverables at <stage>; refuses if earlier stages' commits would go` |
@@ -2290,7 +2297,12 @@ When no `--set` applies a limit, the line names the manifest and the key to edit
 | `the package has no setting for it` | The package writes the limit as a fixed value, or declares none |
 
 An installed capsule has no `now`, because its manifest cannot be read here: set the limits where that
-capsule is written. A team gets no suggestion: each member's capsule has its own limits.
+capsule is written. A team of one member gets the suggestions of that member's capsule. A team of two
+or more gets none, because its measured peak is the whole team's:
+
+```
+    Review: the measured peak is the whole formation's (2 members) and is not split among members; set each member's limits in its own murmur.yaml
+```
 
 Applying a limit changes the capsule's manifest, and a changed manifest starts a new profile. The
 address then shows no measured run. Until 3 runs are measured, the scheduler expects the new limits, or
@@ -2495,8 +2507,8 @@ too. They show up in four places:
 |---|---|
 | `tick`, `run` and `daemon` output | `dispatched card 1  Build  ses_…  started 14:02:07.118 UTC  launch 0.42s  fence 1  …` |
 | `show <card>` | `run      Build · session ses_… · stopped · launch 0.42s · ran 4m12s`, or `· running 1m05s` while the run is live |
-| `logs <card>` | a `capsule-starting` line just before the spawn, and `· launch 0.42s` at the end of the `capsule-spawned` or `formation-start` line |
-| `logs <card> --json` | `startedAt`, `readyAt` and `launchMs` on `capsule-spawned` and `formation-start`; `endedAt` on `capsule-done`, `formation-stop` and `script-done`. Times are epoch milliseconds |
+| `logs <card>` | a `capsule-starting` line just before the spawn, and `· launch 0.42s` at the end of the `capsule-spawned` or `formation-start` line. A team's `capsule-starting` and `formation-start` lines end with one field per member, the lead first: `lead: model opus (roster), effort high (roster) · reviewer: model set by its capsule` |
+| `logs <card> --json` | `startedAt`, `readyAt` and `launchMs` on `capsule-spawned` and `formation-start`; `endedAt` on `capsule-done`, `formation-stop` and `script-done`. Times are epoch milliseconds. A team's `capsule-starting` and `formation-start` carry `memberSettings`, one `{ name, entry, model, modelFrom, effort, effortFrom, thinking, thinkingFrom }` per member, where each `…From` is `roster`, `manifest` or null; `formation-start` also carries `workspace` and `contextId` |
 
 Things to know when you read them:
 
@@ -3178,7 +3190,7 @@ cards (for `waitingOnLocks`, idle or finished cards) exist but the preset could 
 | `notOffered` | `[{what, why}] \| null`: what `needs` leaves out for that card, as `NeedJson.notOffered`. `null` exactly when `ways` is |
 | `waiting` | Why admission holds the card, as the text's `waiting` line, or `null` |
 | `workspace` | `{state, path, releasedAt, keptBranch, base} \| null`. `state` is `present`, `missing`, `foreign`, `released` or `shelved`; `keptBranch` is `{ref, commit, repo} \| null`; `base` is `{commit, startPoint, from, fetched} \| null`. A `shelved` workspace adds `shelvedAt` (epoch ms, or `null`) and `shelfStore`, the store's path |
-| `runs` | One per run at the card's stage: `address`, `live`, `runId` (`RunIdJson \| null`), `state`, `words` (what the text prints after the run id), `resumable`, `workspace`, `output`, `contextId`, `timing`: `{startedAt, readyAt, endedAt}`, `members` (a team's `[{name, lead, sessionId, state, ended, reason}]`, else `null`), `problem` (the lines saying `mur` cannot list, else `null`), `sessions` (the capsule sessions the run started, as `{member, entry, sessionId, recordsDir, workdirRoot, capsule, version}`: `[]` for a script, `null` for a run not launched yet or a team recorded by a nexus that did not record its members), `model` and `modelFrom` (the model a single capsule started with, and `preset` or `manifest` for where it came from; both `null` for a team, a script, an installed capsule, a run from an older nexus and a run not launched yet), `effort` and `effortFrom`, `thinking` and `thinkingFrom` (the same for the [reasoning effort and thinking](preset.md#choosing-the-model-for-a-stage-or-track) it started with; also `null` when neither the preset nor the manifest set them) |
+| `runs` | One per run at the card's stage: `address`, `live`, `runId` (`RunIdJson \| null`), `state`, `words` (what the text prints after the run id), `resumable`, `workspace`, `output`, `contextId`, `timing`: `{startedAt, readyAt, endedAt}`, `members` (a team's `[{name, lead, sessionId, state, ended, reason}]`, else `null`), `problem` (the lines saying `mur` cannot list, else `null`), `sessions` (the capsule sessions the run started, as `{member, entry, sessionId, recordsDir, workdirRoot, capsule, version}`: `[]` for a script, `null` for a run not launched yet or a team recorded by a nexus that did not record its members), `model` and `modelFrom` (the model a single capsule, or a team's lead, started with, and `preset`, `manifest` or `roster` for where it came from; both `null` for a script, an installed capsule, a team whose lead has it set in neither `roster.yaml` nor a manifest nexus can read, a run from an older nexus and a run not launched yet), `effort` and `effortFrom`, `thinking` and `thinkingFrom` (the same for the [reasoning effort and thinking](preset.md#choosing-the-model-for-a-stage-or-track) it started with; also `null` when neither the preset, the roster nor the manifest set them) |
 | `fields` | `[{name, type, value}]` |
 | `dependencies` | `[CardJson]` |
 | `deliverables` | The current ones, `[DeliverableJson]` |
@@ -3335,12 +3347,14 @@ of it without a terminal needs only `--yes`.
 
 | Needed | Why `retry` reruns the stage without it |
 |---|---|
-| The stage, or each track the card runs there, is one capsule | `mur` cannot continue a team, and a script keeps no session |
-| The stopped run started a session, under the card's own conversation | There is no session, or its conversation is one that cards at the stage shared |
-| The capsule's manifest sets `lifecycle.conversation: threaded` | `its capsule keeps no conversation (<manifest> does not set lifecycle.conversation: threaded), so session <ses> cannot be continued`. `mur` is not asked |
+| The stage, or each track the card runs there, is a capsule or a team | A script keeps no session |
+| The stopped run started a session, under the card's own conversation. A team's is its lead's | There is no session, or its conversation is one that cards at the stage shared. A team launched before nexus gave its lead the card's conversation: `its last run at <stage> was a team launched before nexus named its conversation` |
+| The capsule's manifest sets `lifecycle.conversation: threaded`. A team's lead's, when it is a `source:` member | `its capsule keeps no conversation (<manifest> does not set lifecycle.conversation: threaded), so session <ses> cannot be continued`. `mur` is not asked |
 | `mur` saved the conversation | `mur has no conversation <ctx>, which session <ses> ran under: the run was killed or failed before mur saved one, its capsule did not set lifecycle.conversation: threaded when it ran, or the conversation was removed since` |
 
-When nexus cannot read the setting, as for an installed capsule, `mur`'s answer decides. When `mur`
+When nexus cannot read the setting, as for an installed capsule or a team's installed lead, `mur`'s
+answer decides. The next tick launches the team again under the same conversation, and the lead
+continues it. When `mur`
 cannot be asked, `retry` refuses and changes nothing.
 
 The card has one conversation at each stage, or at each track. A `rerun`, and a card that comes back to the
@@ -3737,6 +3751,13 @@ card 6 cannot be resumed at Review: its capsule keeps no conversation (/home/me/
 `resume` also refuses with `card <n> cannot be resumed at <Stage>: nexus finds no conversation for
 session <ses_…> under <workspace>; …` when the manifest is threaded but nexus finds no conversation
 for that session.
+
+A team's run is never resumed, because `mur run --roster` takes no `--resume`. `retry` continues
+its lead's conversation instead:
+
+```text
+card 6 ran as team frm_… at Review; mur run --roster takes no --resume, so there is no session to reopen. nexus transit retry 6 continues the lead's conversation
+```
 
 A run that started on its preset's [`model`, `effort` or `thinking`](preset.md#choosing-the-model-for-a-stage-or-track)
 resumes on those settings, from the same copy of the manifest. If the copy cannot be written,

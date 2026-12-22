@@ -164,11 +164,8 @@ test("workdirLaunchOption gives a single-capsule stage its --workdir, for either
   assert.throws(() => workdirLaunchOption(relative), TypeError);
 });
 
-test("a formation launch has no workdir to give", () => {
+test("a formation launch takes the card's workspace as its entry member's workdir", () => {
   const handle: WorkspaceHandle = { kind: "tmpdir", cardId: "c1", stage: "Work", path: "/tmp/c1" };
-  // This line stops compiling if the SDK ever gives `mur run --roster` a workdir;
-  // ADR 0017 d's gap is then closed and this module can offer one.
-  // @ts-expect-error FormationLaunchOptions has no workdir
-  const f: FormationLaunchOptions = { workdir: handle.path };
-  assert.equal(typeof f, "object");
+  const f: FormationLaunchOptions = { ...workdirLaunchOption(handle), context: "ctx" };
+  assert.equal(f.workdir, "/tmp/c1");
 });

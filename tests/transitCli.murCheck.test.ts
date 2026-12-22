@@ -14,7 +14,9 @@ import { parse, stringify } from "yaml";
 import { openBoard } from "../src/transit/board/index.js";
 import { runTransitCli } from "../src/transit/cli.js";
 import { DOCUMENTED_COMMANDS, installMurStub, servedWithout, type InstalledMurStub } from "./support/murStub.js";
-import { makeRunProject, seedCards, type RunProject, type StageSpec } from "./support/transitRun.js";
+import { loadTestPreset, makeRunProject, seedCards, type RunProject, type StageSpec } from "./support/transitRun.js";
+import { checkPresetMur, MUR_REFUSAL_HEADLINE } from "../src/transit/run/index.js";
+import { MUR_RELEASES, ROSTER_LEAD_FOLDER_MUR, rosterFlagsOf, runHelpEntry } from "../src/transit/run/murCheck.js";
 
 const EXPLAIN = "mur run --explain-scope --json";
 const NEEDED = DOCUMENTED_COMMANDS["run --explain-scope --json"];
@@ -198,4 +200,89 @@ test("a daemon reload adding a roster stage its mur cannot launch pauses; rewrit
   assert.equal(await exit, 0, seen.err);
   // The refusal was printed once.
   assert.equal(seen.err.split("Transit runs `mur run --roster --json`").length, 2, seen.err);
+});
+
+// b0563b32: a roster stage's lead takes the card's work folder and conversation from
+// `mur run --roster --workdir/--context`, which a mur before 0.18.0 does not take.
+const TEAM: StageSpec[] = [{ name: "Team", roster: { path: "../../rosters/panel" } }, { name: "Done", roster: null }];
+const RERUN = "nexus transit run --project /p";
+const helpRuns = (s: InstalledMurStub) => s.calls().filter((a) => a[0] === "run" && a.includes("--help"));
+
+test("roster-flags: a roster preset whose mur lacks --workdir with --roster is refused by name; with both it passes", async () => {
+  stub = installMurStub();
+  const preset = await loadTestPreset((await project(TEAM)).presetFile);
+  const refused = await checkPresetMur(preset, { rerun: RERUN, deps: { rosterFlags: () => ({ workdir: false, context: true }) } });
+  assert.deepEqual(refused, {
+    ok: false,
+    kind: "roster-flags",
+    lines: [
+      MUR_REFUSAL_HEADLINE.replace("<command>", "run"),
+      `${stub.bin} runs \`mur run --roster\` without --workdir, which a roster stage's lead needs for the card's work folder and conversation, for stage "Team".`,
+      `Install mur ${ROSTER_LEAD_FOLDER_MUR} or later from ${MUR_RELEASES} and put it first on $PATH.`,
+    ],
+  });
+  const both = await checkPresetMur(preset, { rerun: RERUN, deps: { rosterFlags: () => ({ workdir: false, context: false }) } });
+  assert.ok(!both.ok && both.lines[1].includes("without --workdir and --context,"), JSON.stringify(both));
+  const ok = await checkPresetMur(preset, { rerun: RERUN, deps: { rosterFlags: () => ({ workdir: true, context: true }) } });
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+});
+
+test("roster-flags: a preset with no roster stage never asks, and runs no mur run --help", async () => {
+  stub = installMurStub();
+  const preset = await loadTestPreset((await project([{ name: "Build" }, { name: "Done", roster: null }])).presetFile);
+  let asked = 0;
+  const checked = await checkPresetMur(preset, { rerun: RERUN, deps: { rosterFlags: () => (asked++, { workdir: false, context: false }) } });
+  assert.equal(checked.ok, true);
+  assert.equal(asked, 0);
+  assert.equal((await checkPresetMur(preset, { rerun: RERUN })).ok, true);
+  assert.deepEqual(helpRuns(stub), []);
+});
+
+test("roster-flags: tick refuses a roster preset under a mur whose run --help says nothing of --roster, and dispatches nothing", async () => {
+  stub = installMurStub({ rosterFlags: false });
+  const p = await project(TEAM);
+  const before = await commitCount(p);
+  const run = await nexus("tick", "--project", p.dir);
+  assert.equal(run.code, 1, run.err);
+  assert.ok(run.err.includes("without --workdir and --context, which a roster stage's lead needs"), run.err);
+  assert.ok(run.err.includes(`Install mur ${ROSTER_LEAD_FOLDER_MUR} or later from ${MUR_RELEASES}`), run.err);
+  assert.deepEqual(stub.runCalls(), []);
+  await untouched(p, before);
+});
+
+test("rosterFlagsOf reads each flag's own run --help entry, case-sensitively, and permits both when help cannot be read", () => {
+  stub = installMurStub({ rosterFlags: false });
+  assert.deepEqual(rosterFlagsOf(stub.bin, {}), { workdir: false, context: false });
+  assert.deepEqual(rosterFlagsOf(stub.bin, { MURMUR_ASSERT_CAPABILITIES: "roster-workdir" }), { workdir: true, context: false });
+  assert.deepEqual(rosterFlagsOf(stub.bin, { MURMUR_ASSERT_CAPABILITIES: "all" }), { workdir: true, context: true });
+  const taking = installMurStub({ rosterFlags: { workdir: true, context: false } });
+  const current = installMurStub();
+  try {
+    assert.deepEqual(rosterFlagsOf(taking.bin, {}), { workdir: true, context: false });
+    assert.deepEqual(rosterFlagsOf(current.bin, {}), { workdir: true, context: true });
+  } finally {
+    current.restore();
+    taking.restore();
+  }
+  assert.deepEqual(rosterFlagsOf(path.join(os.tmpdir(), "no-such-mur-b0563b32"), {}), { workdir: true, context: true });
+
+  const help = [
+    "Usage: mur run [OPTIONS]",
+    "",
+    "Options:",
+    "      --roster [<PATH>]",
+    "          Launch the formation a roster declares.",
+    "          --workdir and --context are passed to the entry member only. With --roster, all of it",
+    "      --workdir <WORKDIR>",
+    "          Mount a directory as the capsule's accessible workspace",
+    "          Not with --roster",
+    "      --context <CONTEXT>",
+    "          The conversation's id.",
+    "          With --roster, the entry member's",
+    "",
+  ].join("\n");
+  assert.equal(runHelpEntry(help, "workdir"), "--workdir <WORKDIR> Mount a directory as the capsule's accessible workspace Not with --roster");
+  assert.ok(!runHelpEntry(help, "workdir")!.includes("With --roster"));
+  assert.ok(runHelpEntry(help, "context")!.includes("With --roster"));
+  assert.equal(runHelpEntry(help, "resume"), undefined);
 });

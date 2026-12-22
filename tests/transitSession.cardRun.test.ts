@@ -71,13 +71,13 @@ test("a live lease names its session and the event's workspace; released, the ro
     );
     await claimed(board, run, { sessionId: ses(1) }, "/ws/one");
     assert.deepEqual(await cardRuns(board, await card()), [
-      { address: "Build", live: true, id: { kind: "session", sessionId: ses(1) }, acquiredAt: T0, workspace: "/ws/one", output: null, contextId: null, timing: NO_TIMING, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null },
+      { address: "Build", live: true, id: { kind: "session", sessionId: ses(1) }, acquiredAt: T0, workspace: "/ws/one", output: null, contextId: null, timing: NO_TIMING, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null, entrySessionId: ses(1) },
     ]);
 
     clock.advance(1000);
     await board.release(run);
     assert.deepEqual(await cardRuns(board, await card()), [
-      { address: "Build", live: false, id: { kind: "session", sessionId: ses(1) }, acquiredAt: T0, workspace: "/ws/one", output: null, contextId: null, timing: NO_TIMING, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null },
+      { address: "Build", live: false, id: { kind: "session", sessionId: ses(1) }, acquiredAt: T0, workspace: "/ws/one", output: null, contextId: null, timing: NO_TIMING, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null, entrySessionId: ses(1) },
     ]);
   });
 });
@@ -127,7 +127,7 @@ test("a released run keeps the context its claim recorded", async () => {
     await claimed(board, run, { sessionId: ses(7) }, "/ws/seven", ctx(7));
     await board.release(run);
     assert.deepEqual(await cardRuns(board, await card()), [
-      { address: "Build", live: false, id: { kind: "session", sessionId: ses(7) }, acquiredAt: T0, workspace: "/ws/seven", output: null, contextId: ctx(7), timing: NO_TIMING, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null },
+      { address: "Build", live: false, id: { kind: "session", sessionId: ses(7) }, acquiredAt: T0, workspace: "/ws/seven", output: null, contextId: ctx(7), timing: NO_TIMING, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null, entrySessionId: ses(7) },
     ]);
   });
 });
@@ -192,7 +192,7 @@ test("a claimed row with no id is a live run with a null id, and is dropped once
     const c = await card();
     const run = await claim(board, c.cardId, "Build");
     assert.deepEqual(await cardRuns(board, await card()), [
-      { address: "Build", live: true, id: null, acquiredAt: T0, workspace: null, output: null, contextId: null, timing: NO_TIMING, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null },
+      { address: "Build", live: true, id: null, acquiredAt: T0, workspace: null, output: null, contextId: null, timing: NO_TIMING, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null, entrySessionId: null },
     ]);
     await board.release(run);
     assert.deepEqual(await cardRuns(board, await card()), []);
@@ -236,6 +236,7 @@ const run = (address: string, sessionId: string | null): CardRun => ({
   effortFrom: null,
   thinking: null,
   thinkingFrom: null,
+  entrySessionId: null,
 });
 
 test("pickRun picks the only run, matches --track as an address or a track name, and refuses in words", () => {

@@ -1,0 +1,15 @@
+format: 1
+name: roster-set
+version: "0.1.0"
+description: "A package whose Build stage binds a mur roster: one source: member, chosen by the transport parameter, its model set in roster.yaml."
+requires: { mur: ">=0.18.0" }
+parameters:
+  - name: transport
+    type: select
+    question: "Which transport does the build capsule use?"
+    options: [set1-process, set2-http]
+    default: set1-process
+  - name: build_model
+    type: text
+    question: "Which model does the build lead run?"
+    default: "claude-sonnet-5-5"

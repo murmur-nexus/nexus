@@ -3,10 +3,15 @@
 // before they write, make or clone anything. A suffix such as `-dev` is shown but not
 // compared, so a development build of a release meets a package that needs that release.
 // This is an install-time check, apart from a preset's `min_nexus_version`, which a
-// running board's commands compare under pre-release rules.
+// running board's commands compare under pre-release rules. A package whose preset binds a
+// mur roster must ask for the mur release whose `mur run --roster` takes `--workdir` and
+// `--context` (rosterMurRequirement).
 
 import { execFile } from "node:child_process";
+import path from "node:path";
 
+import { presetRosterUses } from "../preset/index.js";
+import { ROSTER_LEAD_FOLDER_MUR } from "../run/murCheck.js";
 import type { PresetPackage } from "./manifest.js";
 import { compareVersions } from "./version.js";
 
@@ -74,4 +79,24 @@ function unmetText(declared: string, here: FoundVersion, which: string): string 
   if (here.kind === "missing") return `${need} or later and no mur was found on $PATH`;
   if (here.kind === "unreadable") return `${need} or later and the version of ${which} could not be read`;
   return compareVersions(here.number, need) < 0 ? `${need} or later and this one is ${here.text}` : null;
+}
+
+/**
+ * The problem of a package whose preset (the text `presetText`) binds a `roster: { path }` and
+ * whose `requires.mur` does not ask for the mur release whose `mur run --roster` gives the lead
+ * the card's work folder and conversation (ROSTER_LEAD_FOLDER_MUR); `[]` otherwise. Names the
+ * first stage or track that binds one.
+ */
+export function rosterMurRequirement(pkg: Pick<PresetPackage, "dir" | "preset" | "requires">, presetText: string): string[] {
+  const presetFile = path.join(pkg.dir, ...pkg.preset.split("/"));
+  const { uses } = presetRosterUses(presetText, { file: presetFile, baseDir: path.dirname(presetFile) });
+  const team = uses.find((u) => u.reference?.form === "path");
+  if (team === undefined) return [];
+  const mur = pkg.requires.mur;
+  if (mur !== null && compareVersions(mur.slice(">=".length), ROSTER_LEAD_FOLDER_MUR) >= 0) return [];
+  const at = `stage ${JSON.stringify(team.stage ?? "")}${team.track === null ? "" : `, track ${JSON.stringify(team.track)}`}`;
+  return [
+    `${pkg.preset}: ${at} binds a roster, whose lead takes its work folder and conversation from mur run --roster --workdir/--context; ` +
+      `set requires: { mur: ">=${ROSTER_LEAD_FOLDER_MUR}" } in package.yaml (mur ${ROSTER_LEAD_FOLDER_MUR} is the first release that has them)`,
+  ];
 }

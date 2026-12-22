@@ -1,7 +1,8 @@
 // A run's caps before any run of it is measured: a manifest's declared
-// capabilities.resources, else mur's defaults; an installed capsule and a
-// roster's members are not readable here, so they get mur's defaults (per
-// member for a roster) with a note saying why.
+// capabilities.resources, else mur's defaults; an installed capsule is not
+// readable here, nor is a roster whose roster.yaml does not read, so they get
+// mur's defaults (per member for a roster) with a note saying why. A readable
+// roster's caps per member are pinned in transitRosterChecks.test.ts.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -68,7 +69,7 @@ test("an installed capsule gets mur's defaults, with the exact note", () => {
   );
 });
 
-test("a two-member roster gets mur's defaults per member, with the exact note", () => {
+test("a roster whose roster.yaml cannot be read gets mur's defaults per capsule the stage reserves, with the exact note", () => {
   const file = write(
     "panel/roster.yaml",
     "name: panel\nentry: lead\nmembers:\n  lead:\n    capsule: local/demo-lead\n    version: 0.1.0\n  worker:\n    capsule: local/demo-worker\n    version: 0.1.0\n",
@@ -76,7 +77,7 @@ test("a two-member roster gets mur's defaults per member, with the exact note", 
   assert.deepEqual(capsOf({ kind: "roster", dir: path.dirname(file), file }, 2), { memoryBytes: 8 * GiB, cores: 2, note: ROSTER_CAPS_NOTE });
   assert.equal(
     ROSTER_CAPS_NOTE,
-    "a roster's member manifests are not readable here (mur prints no installed capsule's manifest); mur's defaults per member",
+    "the roster.yaml could not be read, so its members are not known; mur's defaults per member",
   );
 });
 

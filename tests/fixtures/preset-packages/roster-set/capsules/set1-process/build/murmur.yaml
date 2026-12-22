@@ -1,0 +1,14 @@
+name: roster-set-build
+version: "0.1.0"
+runtime: capsule
+artifacts:
+  - { name: murmur/driver-claude-code, runtime: driver, version: "0.16.0" }
+capabilities:
+  env:
+    allow: [HOME, PATH, CLAUDE_CODE_OAUTH_TOKEN]
+inference:
+  transport: process
+  driver: { artifact: murmur/driver-claude-code }
+  model: claude-sonnet-5-5
+lifecycle:
+  conversation: threaded

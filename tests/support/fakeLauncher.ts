@@ -137,7 +137,8 @@ export function fakeLauncher(
       // Distinct from every ses_ and frm_ id the fake hands out.
       const entryId = `ses_e${hex32(n).slice(1)}`;
       const sessions: RunSession[] = [
-        { member: "lead", entry: true, sessionId: entryId, recordsDir: recordsDir(entryId), workdirRoot: request.rosterDir, capsule: "fake-lead", version: "0.0.0" },
+        // The entry member works in its --workdir, else in the roster's directory, as mur says on its readiness line.
+        { member: "lead", entry: true, sessionId: entryId, recordsDir: recordsDir(entryId), workdirRoot: request.workdir ?? request.rosterDir, capsule: "fake-lead", version: "0.0.0" },
         ...(opts.members ?? []).map((member, i): RunSession => {
           const sessionId = `ses_p${i.toString(16)}${hex32(n).slice(2)}`;
           return {

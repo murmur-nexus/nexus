@@ -69,6 +69,7 @@ const stoppedRun = (over: Partial<CardRun> = {}): CardRun => ({
   effortFrom: null,
   thinking: null,
   thinkingFrom: null,
+  entrySessionId: null,
   ...over,
 });
 
@@ -114,9 +115,9 @@ test("running, idle and no run are refused before anything is resolved", async (
 test("a team names --resume; an executor that is not a manifest names the preset", async () => {
   const frm = formationId("d");
   assert.deepEqual(refusal(await resume(card(), [stoppedRun({ id: { kind: "formation", formationId: frm } })])), {
-    line: `card 7 ran as team ${frm} at Build, and mur cannot relaunch a team under a session (mur run --roster refuses --resume), so there is no session to resume`,
-    why: "it ran as a team, which mur cannot relaunch under a session",
-    retry: false,
+    line: `card 7 ran as team ${frm} at Build; mur run --roster takes no --resume, so there is no session to reopen. nexus transit retry 7 continues the lead's conversation`,
+    why: "it ran as a team, and mur run --roster takes no --resume",
+    retry: true,
   });
   assert.deepEqual(refusal(await resume(card({ stage: "Ship" }), [stoppedRun({ address: "Ship" })])), {
     line: `Ship is not run by a single manifest in ${project.presetFile}, so there is nothing for nexus to relaunch`,

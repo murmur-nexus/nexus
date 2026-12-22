@@ -1,0 +1,6 @@
+roster_version: 1
+members:
+  - name: lead
+    source: ../../capsules/{{ param.transport }}/build
+    model: "{{ param.build_model }}"
+    entry: true

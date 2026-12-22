@@ -74,30 +74,10 @@ test("a write that escapes the workspace or names a missing fixture is refused",
 const GIT_CLONE: Partial<ProveFixtureSpec> = { top: { workspace_provider: { type: "git-clone", config: { repo: ".", start_point: "main" } } } };
 const steerAt = (at: string, extra: string) => `title = "x"\n${CANARY}[[canary.steer]]\nat = "${at}"\noutcome = "success"\n${extra}`;
 
-test("a steer commit in a workspace that is not a git clone, or at a mur roster, is refused", async () => {
+test("a steer commit in a workspace that is not a git clone is refused", async () => {
   await refused(
     steerAt("Draft", `commit = "c"\nfiles = { "a.txt" = "a" }\n`),
     `[[canary.steer]] 1 commit: "Draft" works in a tmpdir workspace; a steer commits only in a git-clone workspace`,
-  );
-  await refused(
-    steerAt("Panel", `commit = "c"\nfiles = { "a.txt" = "a" }\n`),
-    `[[canary.steer]] 1 commit: "Panel" runs a mur roster, which has no workspace; a steer commits only in a git-clone workspace`,
-    {
-      ...GIT_CLONE,
-      stages: [
-        {
-          name: "Panel",
-          executor: { type: "roster", roster: { path: "proving/fixtures/team" }, template: "templates/brief.md", stage_intent: "Judge it." },
-          workspace_provider: { type: "none" },
-          advance_on: "executor_success",
-        },
-        { name: "Done", executor: null, advance_on: "manual" },
-      ],
-      fixtures: {
-        "team/roster.yaml":
-          "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/demo-lead\n    version: 0.1.0\n    entry: true\n  - name: worker\n    capsule: local/demo-worker\n    version: 0.1.0\n",
-      },
-    },
   );
 });
 

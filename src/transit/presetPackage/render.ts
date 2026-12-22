@@ -2,9 +2,11 @@
 // install`, `preset verify`, `preset needs` and `nexus transit prove` share. Nothing here
 // writes a file.
 
+import fs from "node:fs";
 import path from "node:path";
 
 import { presetFileReferences, type PresetFileReference } from "../preset/index.js";
+import { readRoster } from "../preset/rosterMembers.js";
 import { conditionalFileProblems, selectPackageFiles, type LeftOutFile, type NotPlaced } from "./conditional.js";
 import { listPackageFiles, type PackageFile } from "./files.js";
 import type { PresetPackage } from "./manifest.js";
@@ -180,6 +182,36 @@ export function isInside(root: string, p: string): boolean {
  */
 export function referencesOutside(text: string, presetFile: string, root: string): PresetFileReference[] {
   return presetFileReferences(text, { file: presetFile, baseDir: path.dirname(presetFile) }).filter((r) => !isInside(root, r.abs));
+}
+
+/** The refusal of a roster member whose `source:` folder lies outside the package; `rosterRel` is roster.yaml's path in the package. */
+export function sourceOutsideProblem(rosterRel: string, member: string, source: string): string {
+  return `${rosterRel}: member ${member}: source ${source} lies outside the package; every file a preset names must be inside the package folder, or it would not travel with it`;
+}
+
+/**
+ * The refusal of each `source:` member, of each roster the preset text `text` (read as the file
+ * `presetFile`) binds, whose folder lies outside `root`, the folder the package was rendered in.
+ * A roster.yaml that cannot be read gives none: loading the preset reports it.
+ */
+export function rosterSourcesOutside(text: string, presetFile: string, root: string): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const r of presetFileReferences(text, { file: presetFile, baseDir: path.dirname(presetFile) })) {
+    if (r.field !== "roster" || !isInside(root, r.abs)) continue;
+    const file = path.basename(r.abs) === "roster.yaml" ? r.abs : path.join(r.abs, "roster.yaml");
+    if (seen.has(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
+    seen.add(file);
+    let members;
+    try {
+      members = readRoster(file).members;
+    } catch {
+      continue;
+    }
+    const rel = path.relative(root, file).split(path.sep).join("/");
+    for (const m of members) if (m.form === "source" && !isInside(root, m.folder)) problems.push(sourceOutsideProblem(rel, m.name, m.source));
+  }
+  return problems;
 }
 
 /** `stage "<stage>", track "<track>"`, leaving out what is null. */

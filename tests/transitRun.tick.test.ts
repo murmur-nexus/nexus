@@ -443,19 +443,22 @@ test("a workspace that cannot be provisioned stalls the card with the provider's
   await s.board.close();
 });
 
-test("a multi-member stage gets its briefing as a file, reserves its member count, and no context id", async () => {
+test("a multi-member stage gets its briefing as a file, reserves its member count, and the card's context id", async () => {
   const s = await setup({ workspace: "none", stages: [{ name: "Panel", roster: { path: "../../rosters/panel" } }] }, [
     { title: "Panel card", stage: "Panel" },
   ]);
   const [c] = await s.board.listCards();
   const t = await s.engine.tick();
   const dispatched = find(t, "dispatched", 1);
-  assert.equal(dispatched.contextId, null);
+  const contextId = transitContextId((await s.board.info()).boardId, c.cardId, "Panel");
+  assert.equal(dispatched.contextId, contextId);
   assert.equal(dispatched.workspace, null);
   const launch = s.launcher.launches[0];
   assert.equal(launch.kind, "formation");
   if (launch.kind !== "formation") return;
   assert.equal(launch.request.rosterDir, path.join(s.dir, "rosters", "panel"));
+  assert.equal(launch.request.workdir, null);
+  assert.equal(launch.request.contextId, contextId);
   assert.ok(launch.request.briefingFile.startsWith(path.join(os.tmpdir(), "nexus-transit-briefings") + path.sep));
   assert.equal(fs.statSync(launch.request.briefingFile).mode & 0o777, 0o600);
   assert.match(fs.readFileSync(launch.request.briefingFile, "utf8"), /Workspace: none: this stage runs without a workspace/);
@@ -468,15 +471,19 @@ test("a multi-member stage gets its briefing as a file, reserves its member coun
   assert.equal((await s.board.listReports(c.cardId))[0].formationId, launch.runId.formationId);
   const events = await s.board.listEvents({ cardId: c.cardId });
   assert.deepEqual(events.map((e) => e.kind), ["capsule-starting", "formation-start", "card-claimed", "formation-stop", "card-reported", "card-completed"]);
-  // A team runs under no conversation, so its claim records none.
-  assert.equal("contextId" in (events[2].payload as Record<string, unknown>), false);
+  // A team's lead runs under the card's conversation, so its claim records it.
+  assert.equal((events[2].payload as Record<string, unknown>).contextId, contextId);
   const { startedAt, readyAt, launchMs, ...start } = events[1].payload as Record<string, unknown>;
+  const installed = (name: string, entry: boolean) => ({ name, entry, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null });
   assert.deepEqual(start, {
     track: "Panel",
     fence: 1,
     formationId: launch.runId.formationId,
     roster: path.join(s.dir, "rosters", "panel"),
     members: 2,
+    memberSettings: [installed("lead", true), installed("worker", false)],
+    workspace: null,
+    contextId,
     sessions: launch.sessions,
   });
   assert.equal(launchMs, (readyAt as number) - (startedAt as number));
@@ -499,7 +506,7 @@ test("an unreadable roster.yaml stalls the card with the reason", async () => {
   ]);
   fs.rmSync(path.join(s.dir, "rosters", "panel", "roster.yaml"));
   const t = await s.engine.tick();
-  assert.match(find(t, "stalled", 1).reason, /cannot read the members of .*roster\.yaml/);
+  assert.match(find(t, "stalled", 1).reason, /roster\.yaml: it cannot be read: ENOENT/);
   assert.equal(s.launcher.launches.length, 0);
   await s.board.close();
 });

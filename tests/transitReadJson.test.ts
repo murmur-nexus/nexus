@@ -924,7 +924,7 @@ test("S5: show's document has every key when the view says nothing, and a script
 });
 
 function cardRun(id: CardRun["id"], live = false, output: string | null = null): CardRun {
-  return { address: "Work", live, id, acquiredAt: 1, workspace: null, output, contextId: null, timing: { startedAt: null, readyAt: null, endedAt: null }, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null };
+  return { address: "Work", live, id, acquiredAt: 1, workspace: null, output, contextId: null, timing: { startedAt: null, readyAt: null, endedAt: null }, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null, entrySessionId: null };
 }
 
 test("S5: each run status maps to one state, and its words are what show prints after the run id", () => {

@@ -2,13 +2,14 @@ import { SessionNotFoundError } from "../../client.js";
 import { murCannotListLines } from "../../murCannotList.js";
 import type { Card, VisitCounts } from "../board/index.js";
 import { readManifestConversation, type Executor, type Preset, type Stage } from "../preset/index.js";
-import { currentTrack, transitContextId } from "../run/index.js";
+import { currentTrack, rosterEntryMember, transitContextId } from "../run/index.js";
 import type { CardRun } from "../session/cardRun.js";
 import type { InterventionDeps } from "./context.js";
 import { errorMessage } from "../../util.js";
 
 // Whether `retry` can continue a card's stopped session at its stage, or there is
-// no conversation to continue and it reruns the stage instead.
+// no conversation to continue and it reruns the stage instead. A team's session is its
+// lead's: `mur run --roster --context` continues the lead's conversation.
 
 type RetryContinuity =
   | { kind: "continue"; sessionId: string; contextId: string }
@@ -34,20 +35,20 @@ export async function retryContinuity(
   const stage = preset.stages.find((s) => s.name === card.stage);
   if (stage === undefined) return { kind: "gone", why: `stage "${card.stage}" is not in the preset ${preset.file}` };
   const executors = addressedExecutors(stage, counts);
-  if (executors.some((e) => e.executor.type === "roster" && e.executor.roster.kind === "roster")) {
-    return {
-      kind: "gone",
-      why: `its last run at ${stage.name} was a team, and mur cannot continue a team (mur run --roster takes neither --context nor --resume)`,
-    };
-  }
   if (executors.some((e) => e.executor.type === "script")) {
     return { kind: "gone", why: `"${stage.name}" runs a script, which keeps no session` };
   }
   const sessions: { address: string; executor: Executor; sessionId: string; ranUnder: string | null }[] = [];
   for (const { address, executor } of executors) {
-    const run = runs.find((r) => !r.live && r.address === address && r.id?.kind === "session");
-    if (run === undefined || run.id?.kind !== "session") return { kind: "gone", why: `none of its runs at ${stage.name} started a session` };
-    sessions.push({ address, executor, sessionId: run.id.sessionId, ranUnder: run.contextId });
+    const team = executor.type === "roster" && executor.roster.kind === "roster";
+    const run = runs.find((r) => !r.live && r.address === address && r.id?.kind === (team ? "formation" : "session"));
+    if (run === undefined) return { kind: "gone", why: `none of its runs at ${stage.name} started a session` };
+    // A team launched before nexus gave its lead the card's conversation ran under none of its own.
+    if (team && run.contextId === null) {
+      return { kind: "gone", why: `its last run at ${stage.name} was a team launched before nexus named its conversation` };
+    }
+    if (run.entrySessionId === null) return { kind: "gone", why: `none of its runs at ${stage.name} started a session` };
+    sessions.push({ address, executor, sessionId: run.entrySessionId, ranUnder: run.contextId });
   }
   if (sessions.length === 0) return { kind: "gone", why: `none of its runs at ${stage.name} started a session` };
   for (const { address, executor, sessionId, ranUnder } of sessions) {
@@ -61,10 +62,22 @@ export async function retryContinuity(
     // Asking mur would not settle it: on `transport: http` mur keeps a record for a
     // stateless capsule too, and the next run still starts without it. A manifest that
     // does not say leaves it to mur.
-    if (executor.type === "roster" && executor.roster.kind === "manifest" && readManifestConversation(executor.roster.manifest) === "stateless") {
+    // A team's lead is the capsule whose conversation goes on: a `source:` lead's manifest says,
+    // an installed one's is inside its artifact and is left to mur, as for an installed capsule.
+    let manifest: string | null = null;
+    if (executor.type === "roster" && executor.roster.kind === "manifest") manifest = executor.roster.manifest;
+    else if (executor.type === "roster" && executor.roster.kind === "roster") {
+      try {
+        const lead = rosterEntryMember(executor.roster.file);
+        if (lead.form === "source") manifest = lead.manifest;
+      } catch (err) {
+        return { kind: "gone", why: `its team's roster cannot be read: ${errorMessage(err)}` };
+      }
+    }
+    if (manifest !== null && readManifestConversation(manifest) === "stateless") {
       return {
         kind: "gone",
-        why: `its capsule keeps no conversation (${executor.roster.manifest} does not set lifecycle.conversation: threaded), so session ${sessionId} cannot be continued`,
+        why: `its capsule keeps no conversation (${manifest} does not set lifecycle.conversation: threaded), so session ${sessionId} cannot be continued`,
       };
     }
     try {

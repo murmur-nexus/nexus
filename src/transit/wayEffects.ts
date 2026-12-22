@@ -188,7 +188,7 @@ export function wayEffect(preset: Preset | null, card: Pick<Card, "number" | "ca
         case "script":
           return `reruns ${S}'s script: drops ${work()}; a script keeps no conversation.${preview}`;
         case "team":
-          return `reruns ${S}'s team: drops ${work()}; a team's conversation is never continued.${preview}`;
+          return `keeps everything if the session of ${S}'s team lead can be continued; else drops ${work()} and starts a new conversation.${preview}`;
         default:
           return `continues ${S}'s session when it can; else drops ${work()}.${preview}`;
       }

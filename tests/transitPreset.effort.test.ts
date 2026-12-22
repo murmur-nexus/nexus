@@ -32,7 +32,7 @@ writeFileSync(PLAIN, "name: local/p\nversion: 0.1.0\n");
 writeFileSync(BROKEN, "name: local/b\ninference: { model: [\n");
 writeFileSync(path.join(DIR, "brief.md"), "{{card}}\n");
 mkdirSync(path.join(DIR, "panel"));
-writeFileSync(path.join(DIR, "panel", "roster.yaml"), "roster_version: 1\nmembers: []\n");
+writeFileSync(path.join(DIR, "panel", "roster.yaml"), "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/lead\n    version: 0.1.0\n    entry: true\n");
 
 function roster(manifest: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { type: "roster", roster: { manifest: path.relative(DIR, manifest) }, template: "brief.md", ...extra };
@@ -164,7 +164,8 @@ test("S2: effort and thinking on a script, a mur roster or an installed capsule 
     ),
   );
   const script = (key: string) => `a script executor runs no model; ${key} is set only on a roster executor`;
-  const team = (key: string) => `a mur roster's members each run their own manifest's ${key}; ${key} is set only on a single capsule bound by roster: { manifest: … }`;
+  const team = (key: string) =>
+    `a roster sets each member's ${key} in roster.yaml (members[].${key}); executor.${key} is set only on a single capsule bound by roster: { manifest: … }`;
   const installed = (key: string) =>
     `nexus cannot change the ${key} of an installed capsule, whose manifest is inside the artifact; bind it by roster: { manifest: … } to set ${key}`;
   assert.deepEqual(issues.map(shape), [

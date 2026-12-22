@@ -17,6 +17,7 @@ import {
 } from "../json.js";
 import { runStateWords, type CardRunStatus } from "../session/status.js";
 import type { CardRunTiming } from "../session/cardRun.js";
+import type { SettingFrom } from "../run/runModel.js";
 import { recordedSessionsJson, type CardRunRecord, type RecordedSessionJson } from "../trace/runs.js";
 import { deliverableVersions } from "./deliverableVersions.js";
 import { groupByProducer, reportWords, type DeliverableLine, type LsRow, type ShowRun, type ShowView } from "./read.js";
@@ -133,12 +134,12 @@ interface ShowRunJson {
   sessions: RecordedSessionJson[] | null;
   /** The model the run launched with, from its record; both null when it has none. */
   model: string | null;
-  modelFrom: "preset" | "manifest" | null;
+  modelFrom: SettingFrom | null;
   /** The reasoning effort and thinking setting the run launched with, from its record; each pair null when it has none. */
   effort: string | null;
-  effortFrom: "preset" | "manifest" | null;
+  effortFrom: SettingFrom | null;
   thinking: string | null;
-  thinkingFrom: "preset" | "manifest" | null;
+  thinkingFrom: SettingFrom | null;
 }
 
 /** `records` are the card's run records (`loadCardRunRecords`): the run whose id matches gives `sessions`. */

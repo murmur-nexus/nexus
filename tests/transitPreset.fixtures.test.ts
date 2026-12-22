@@ -126,17 +126,12 @@ test("missing-template: one problem, on Design's executor.template, saying there
   assert.equal(issue.line, lineAfter(file, "name: Design", "executor:"), "the line of Design's executor: mapping");
 });
 
-test("multi-member-workspace: one problem, the ADR 0017 d refusal, and mur doctor is never run", async () => {
+test("multi-member-workspace: a roster stage on a git-worktree board loads, and mur doctor is never run", async () => {
   const s = stub();
-  const error = await rejection(fixture("multi-member-workspace"));
-  assert.equal(error.issues.length, 1, error.message);
-  const [issue] = error.issues;
-  assert.equal(issue.stage, "Panel");
-  assert.equal(issue.field, "executor.roster");
-  for (const part of ["mur run --roster", "refuses --workdir", "git-worktree", "at board level", "ADR 0017 d"]) {
-    assert.ok(issue.message.includes(part), `${part} in: ${issue.message}`);
-  }
-  assert.equal(issue.line, lineOf(fixture("multi-member-workspace"), "roster: { path: rosters/panel }"));
+  const { preset, warnings } = await loadPreset(fixture("multi-member-workspace"));
+  assert.deepEqual(warnings, []);
+  const panel = stage(preset, "Panel");
+  assert.equal(panel.effectiveWorkspaceProvider.type, "git-worktree");
   assert.deepEqual(s.doctorRuns(), []);
   assert.deepEqual(s.calls(), []);
 });
