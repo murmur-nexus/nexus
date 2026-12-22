@@ -637,7 +637,8 @@ nothing was written
 ```
 
 The same happens when the package itself is wrong, or when its preset does not load once the
-values are filled in, names a capsule or template outside the package folder, or names one that
+values are filled in, names a capsule, template or roster member's `source:` folder outside the
+package folder, or names one that
 [`conditional_files`](preset.md#files-placed-only-for-some-values) leaves out under these values:
 
 ```text
@@ -1148,7 +1149,8 @@ A refusal prints one line per problem on stderr, and nothing on stdout. These ar
 - a preset file that does not follow the preset rules once its parameters are filled in. While a
   parameter with no value is named in the preset file, only a `version` nexus does not read and a
   malformed `roster` are refused
-- a manifest, mur roster or briefing template outside the package, or left out by
+- a manifest, mur roster, roster member's `source:` folder or briefing template outside the
+  package, or left out by
   `conditional_files` under the values given
 - a manifest or `roster.yaml` the package does not hold, or a manifest that is not a YAML mapping
 - a `path` parameter that names a capsule, a driver or a driver's version, because the value
@@ -2295,7 +2297,12 @@ When no `--set` applies a limit, the line names the manifest and the key to edit
 | `the package has no setting for it` | The package writes the limit as a fixed value, or declares none |
 
 An installed capsule has no `now`, because its manifest cannot be read here: set the limits where that
-capsule is written. A team gets no suggestion: each member's capsule has its own limits.
+capsule is written. A team of one member gets the suggestions of that member's capsule. A team of two
+or more gets none, because its measured peak is the whole team's:
+
+```
+    Review: the measured peak is the whole formation's (2 members) and is not split among members; set each member's limits in its own murmur.yaml
+```
 
 Applying a limit changes the capsule's manifest, and a changed manifest starts a new profile. The
 address then shows no measured run. Until 3 runs are measured, the scheduler expects the new limits, or

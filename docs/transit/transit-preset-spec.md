@@ -671,8 +671,9 @@ the formation's members and designates the entry member. A stage running a singl
 one (ADR 0011). Every model stage is a formation (ADR 0022): a member is a published capsule
 (`capsule` + `version`) or a private one (`source:`, a folder holding `murmur.yaml` and
 `murmur.lock`, relative to the folder holding `roster.yaml`), and may set `model`, `effort`,
-`thinking` and `reads_lead`. A member's `model` replaces its manifest's `inference.model`, and
-drops the manifest's `effort` and `thinking` unless the member sets them too.
+`thinking` and `reads_lead`. Each of a member's `model`, `effort` and `thinking` replaces its
+manifest's `inference:` value; a key the member leaves out keeps the manifest's value (murmur
+`docs/content/reference/roster.md`, "A member's model, effort and thinking").
 
 | Check nexus makes on a manifest | On a mur roster |
 |---|---|

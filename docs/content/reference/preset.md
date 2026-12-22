@@ -760,7 +760,7 @@ The preset is refused when it loads with a malformed entry:
 | `advance_on` | When the card leaves: `executor_success`, `manual` or `external_confirmation` |
 | `concurrency` | How many cards run in this stage at once: a positive integer, or `unlimited` for no limit. A script stage (a script executor, or tracks that are all scripts) that sets none, or `null`, runs at most 2; any other stage that sets none has no limit. Not on a stage with `executor: null` |
 | `start_spacing_secs` | Two runs of this stage start at least this many seconds apart. `0`: no spacing. Absent: learned from the stage's measured runs once three exist |
-| `expected_memory` | What one run of this stage is expected to use at its peak, for the whole run (a team's members together), until three runs are measured; it replaces the capsule's caps. A size such as `6GiB`, `512MiB` or `2GB`, or a number of bytes, above 0. Set it for a stage that runs a team or an installed capsule (whose caps count mur's 4 GiB default per capsule) or whose runs cannot be measured. No effect on a script stage |
+| `expected_memory` | What one run of this stage is expected to use at its peak, for the whole run (a team's members together), until three runs are measured; it replaces the capsule's caps. A size such as `6GiB`, `512MiB` or `2GB`, or a number of bytes, above 0. Set it for a stage that runs an installed capsule, or a team with installed members (whose caps count mur's 4 GiB default per capsule; a `source:` member counts its own `murmur.yaml` limits), or whose runs cannot be measured. No effect on a script stage |
 | `stage_slots`, `epic_slots` | How many cards may sit in this stage, and how many of one epic in this stage or any later one. A card that depends on the card asking, directly or through other cards, is not counted against it |
 | `deps_must_reach_terminal` | `true`: a card may enter this stage before its dependencies finish, and waits here, idle, until each has reached a terminal stage or is archived. `false` (the default): a card enters, and runs, only once each dependency has moved past this stage. See [Waiting for dependencies](#waiting-for-dependencies) |
 | `requires` | Deliverable kinds a card must hold to enter or be run. A deliverable whose file has been deleted does not count: `mv` refuses and the card waits, naming the missing path and the stage that made it, as `nexus transit show` prints |
@@ -1822,7 +1822,7 @@ members:
 | `source` | A folder holding `murmur.yaml` and `murmur.lock`, relative to the folder holding `roster.yaml`. Not with `capsule` |
 | `capsule`, `version` | An installed capsule and its exact version. Not with `source` |
 | `entry: true` | The lead, on exactly one member |
-| `model`, `effort`, `thinking` | What the member runs with, in place of its manifest's `inference:` values. A `model` drops the manifest's `effort` and `thinking` unless the member sets them too |
+| `model`, `effort`, `thinking` | What the member runs with, each in place of its manifest's `inference:` value. A key the member leaves out keeps its manifest's value |
 | `reads_lead` | Whether the member reads the lead's conversation |
 
 | | A team stage |
