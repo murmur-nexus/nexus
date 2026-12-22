@@ -1,4 +1,4 @@
-// 26c10781: what runtime-rust-sdlc asks GitHub before it merges, with no `gh` on the host: the CI verdict, the trunk, the
+// 26c10781: what preset-runtime-rust-sdlc asks GitHub before it merges, with no `gh` on the host: the CI verdict, the trunk, the
 // seal and the merge queue (S7). S1 to S6 are in transitPresets.rustSdlc.github.test.ts, S8 and S9 in .githubPreflight.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -37,7 +37,7 @@ async function ciWorld(name: string) {
 }
 
 // Each test has its own folders and waits on processes, so they run side by side.
-describe("runtime-rust-sdlc without gh", { concurrency: 8 }, () => {
+describe("preset-runtime-rust-sdlc without gh", { concurrency: 8 }, () => {
 test("S7: a trunk that moved in other files is merged onto when the repository does not ask for up-to-date branches", async () => {
   const w = world("s7-trunk");
   assert.equal((await w.ship()).code, 0);

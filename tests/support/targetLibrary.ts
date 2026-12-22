@@ -1,7 +1,7 @@
 // A preset library for the `nexus transit target` tests: package folders as
 // `preset install` reads them (`package.yaml` format 1), each `<library>/<name>/`.
 // `demo` runs script stages only and starts no capsule; `agent` and `scoped` bind one
-// manifest capsule; `twoCapsulePackage` binds two; `transportPackage` and
+// one member roster; `twoCapsulePackage` binds two; `transportPackage` and
 // `transportCapsulePackage` are written differently under each value of a setting; `tmpdemo` gives its Build stage a tmpdir workspace.
 
 import { createHash } from "node:crypto";
@@ -33,6 +33,16 @@ export function writePackage(library: string, name: string, files: PackageFiles)
 
 function packageYaml(name: string, version: string, parameters = ""): string {
   return `format: 1\nname: ${name}\nversion: "${version}"\n${parameters}`;
+}
+
+/** packageYaml for a package whose stages bind rosters, with the `requires.mur` that `rosterMurRequirement` asks for. */
+function rosterPackageYaml(name: string, version: string, parameters = ""): string {
+  return packageYaml(name, version, `requires: { mur: ">=0.18.0" }\n${parameters}`);
+}
+
+/** A roster.yaml with one `source:` member, `lead`, the entry. */
+function oneMemberRoster(source: string): string {
+  return `roster_version: 1\nmembers:\n  - name: lead\n    source: ${source}\n    entry: true\n`;
 }
 
 const GREETING = `parameters:
@@ -76,7 +86,7 @@ export function tmpdirPackage(root: string): PackageFiles {
   };
 }
 
-/** A package with one manifest capsule stage, Work, whose murmur.yaml declares `artifacts` (`<scope>/<name>@<version>`). */
+/** A package with one roster stage, Work (`rosters/agent`, member `capsules/agent`), whose murmur.yaml declares `artifacts` (`<scope>/<name>@<version>`). */
 export function capsulePackage(name: string, artifacts: string[], extra: { required?: string } = {}): PackageFiles {
   const list = artifacts
     .map((a) => {
@@ -86,7 +96,7 @@ export function capsulePackage(name: string, artifacts: string[], extra: { requi
     .join("");
   const required = extra.required === undefined ? "" : `parameters:\n  - name: ${extra.required}\n    type: text\n    question: "Needed?"\n`;
   return {
-    "package.yaml": packageYaml(name, "0.1.0", required),
+    "package.yaml": rosterPackageYaml(name, "0.1.0", required),
     "preset.yaml": `version: 2
 name: "${name}"
 mode: transit
@@ -98,7 +108,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: capsules/agent/murmur.yaml }
+      roster: { path: rosters/agent }
       template: templates/brief.md
       stage_intent: "Do the work."
     advance_on: executor_success
@@ -106,28 +116,29 @@ stages:
     executor: null
     advance_on: manual
 `,
+    "rosters/agent/roster.yaml": oneMemberRoster("../../capsules/agent"),
     "capsules/agent/murmur.yaml": `name: local/agent\nversion: "0.1.0"\nruntime: capsule\ninference:\n  model: stub\n${list === "" ? "" : `artifacts:\n${list}`}`,
     "templates/brief.md": "# Brief\n\n{{ card }}\n",
   };
 }
 
 /**
- * A package with two manifest capsule stages: Backlog (manual), Plan
- * (`capsules/plan/murmur.yaml`), Build (`capsules/build/murmur.yaml`), Done (manual). Each
+ * A package with two roster stages: Backlog (manual), Plan (`rosters/plan`, member
+ * `capsules/plan`), Build (`rosters/build`, member `capsules/build`), Done (manual). Each
  * capsule folder carries a `murmur.lock`, so its install is `mur install --frozen`.
  */
 export function twoCapsulePackage(name: string): PackageFiles {
   const stage = (stageName: string, dir: string) => `  - name: ${stageName}
     executor:
       type: roster
-      roster: { manifest: capsules/${dir}/murmur.yaml }
+      roster: { path: rosters/${dir} }
       template: templates/brief.md
       stage_intent: "Do the ${dir}."
     advance_on: executor_success
 `;
   const manifest = (dir: string) => `name: local/${dir}\nversion: "0.1.0"\nruntime: capsule\ninference:\n  model: stub\nartifacts:\n  - name: murmur/tool-read\n    runtime: tool\n    version: "0.3.0"\n`;
   return {
-    "package.yaml": packageYaml(name, "0.1.0"),
+    "package.yaml": rosterPackageYaml(name, "0.1.0"),
     "preset.yaml": `version: 2
 name: "${name}"
 mode: transit
@@ -140,6 +151,8 @@ ${stage("Plan", "plan")}${stage("Build", "build")}  - name: Done
     executor: null
     advance_on: manual
 `,
+    "rosters/plan/roster.yaml": oneMemberRoster("../../capsules/plan"),
+    "rosters/build/roster.yaml": oneMemberRoster("../../capsules/build"),
     "capsules/plan/murmur.yaml": manifest("plan"),
     "capsules/plan/murmur.lock": "version = 1\n",
     "capsules/build/murmur.yaml": manifest("build"),
@@ -184,14 +197,14 @@ ${build}    executor: { type: script, apply: "sh .nexus/transit/transports/{{ pa
 }
 
 /**
- * `transportcaps`: one capsule stage, Work, bound to `capsules/<transport>/murmur.yaml`, both
- * folders placed, each with a `murmur.lock`. Its briefing template holds the setting `note`,
+ * `transportcaps`: one roster stage, Work, bound to `rosters/work`, whose member is
+ * `capsules/<transport>`, both folders placed, each with a `murmur.lock`. Its briefing template holds the setting `note`,
  * which the preset file does not.
  */
 export function transportCapsulePackage(): PackageFiles {
   const manifest = (dir: string, artifact: string) => `name: local/${dir}\nversion: "0.1.0"\nruntime: capsule\ninference:\n  model: stub\nartifacts:\n  - name: ${artifact}\n    runtime: tool\n    version: "0.3.0"\n`;
   return {
-    "package.yaml": packageYaml("transportcaps", "0.1.0", `${TRANSPORT}  - name: note
+    "package.yaml": rosterPackageYaml("transportcaps", "0.1.0", `${TRANSPORT}  - name: note
     type: text
     question: "What should every briefing say?"
     default: "nothing yet"
@@ -207,7 +220,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: "capsules/{{ param.transport }}/murmur.yaml" }
+      roster: { path: rosters/work }
       template: templates/brief.md
       stage_intent: "Do the work."
     advance_on: executor_success
@@ -215,6 +228,7 @@ stages:
     executor: null
     advance_on: manual
 `,
+    "rosters/work/roster.yaml": oneMemberRoster("../../capsules/{{ param.transport }}"),
     "capsules/set1-process/murmur.yaml": manifest("set1-process", "murmur/tool-read"),
     "capsules/set1-process/murmur.lock": "version = 1\n",
     "capsules/set2-http/murmur.yaml": manifest("set2-http", "acme/tool-http"),

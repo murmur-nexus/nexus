@@ -1,14 +1,16 @@
 # How to put a shipped preset on a board
 
-The nexus repository holds two complete presets in `presets/transit/`. Each folder holds the
-preset file, the capsule manifests its stages run and their briefing templates.
+The nexus repository holds two complete presets in `presets/transit/`. Each is a preset package:
+its folder holds `package.yaml`, the preset file, a roster folder under `rosters/` for each model
+stage, the capsule manifests the rosters name and the briefing templates. Each model stage runs a
+team of one: its `roster.yaml` has one member, the stage's capsule.
 
 | Preset | Stages | A card carries |
 |---|---|---|
 | `research` | Requests, Gather, Synthesize, Edit, Approve, Publish, Done. Ends with a published document | `question` |
-| `runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to merged code | `request`, `kind` and `commit_type` |
+| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to merged code | `request`, `kind` and `commit_type` |
 
-runtime-rust-sdlc's `README.md`, in its folder, says what each stage does.
+preset-runtime-rust-sdlc's `README.md`, in its folder, says what each stage does.
 
 The presets are not part of the npm package. Get them from the repository:
 
@@ -26,8 +28,8 @@ The presets pin different drivers, and each driver needs its own `mur`:
 
 | Preset | Driver its capsules pin | `mur` it needs |
 |---|---|---|
-| `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.9.0 or later; an older `mur` refuses it with `E-WIT-LEVEL-001`. A `mur` whose `mur version --json` lists `murmur:driver` 0.7.0 refuses it too |
-| `runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.16.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing. It needs a nexus newer than 0.3.0 too |
+| `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.18.0 or later, and nexus 0.6.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing |
+| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.6.0 or later, refused the same way |
 
 Research's capsules run Claude Code on your login. Install, once per machine,
 the exact versions its capsule manifests pin:
@@ -41,9 +43,13 @@ mur install -g murmur/tool-find@0.5.0
 mur install -g murmur/tool-report@0.9.0
 ```
 
-runtime-rust-sdlc's install puts its pinned versions into each capsule's folder, so it needs none
-of these. Each of its capsule stages runs at its own model, effort and thinking, set in its
-`preset.yaml`.
+research's capsule folders hold no `murmur.lock`. The install runs `mur install` in each one, which
+writes it; with `--no-install`, run `mur install` in each capsule folder before a live run.
+
+preset-runtime-rust-sdlc's install puts its pinned versions into each capsule's folder, so it needs none
+of these. Each of its model stages runs at its own model, effort and thinking, set on the member in
+the stage's `rosters/<stage>/roster.yaml`; each capsule's `murmur.yaml` holds its role's defaults
+under `inference`.
 
 --8<-- "includes/mur-pull-info.md"
 
@@ -57,7 +63,7 @@ the readiness report:
 nexus transit preset install <presets>/research --project <project>
 ```
 
-runtime-rust-sdlc declares parameters: which manifest set runs the capsules (`transport`), which
+preset-runtime-rust-sdlc declares parameters: which manifest set runs the capsules (`transport`), which
 sets are installed (`install_set1_process` and `install_set2_http`, both by default), each
 capsule's CPU and memory, the rustup, cargo, vendor and verify folders, the GitHub repository,
 whether the board merges, the trunk branch, the changelog files (`changelog_files`), coverage, where
@@ -67,11 +73,12 @@ every default. The repository defaults to the project's github.com `origin`, and
 head branch:
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set allow_merge=false
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set allow_merge=false
 ```
 
-Both manifest sets are installed, so switching the set that runs changes only `preset.yaml` and
-`.preset-install.json`, and checks only the new set's login or key:
+Both manifest sets are installed, so switching the set that runs changes only the six rosters'
+`source:` lines, `scripts/board.conf` and `.preset-install.json`, and checks only the new set's login
+or key. `transport` takes `set1-process` or `set2-http`; any other value is refused, naming both:
 
 | Set | `transport` | Needs |
 |---|---|---|
@@ -79,7 +86,7 @@ Both manifest sets are installed, so switching the set that runs changes only `p
 | `capsules/set2-http/` | `set2-http` | `ANTHROPIC_API_KEY` in mur's credentials |
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set transport=set2-http
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set transport=set2-http
 ```
 
 Each capsule's CPU and memory are [`auto`](../reference/preset.md#sizing-a-limit-from-the-host-auto)
@@ -117,7 +124,7 @@ spaces:
 | `none` | No file: cards that list the same changelog wait for each other |
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set "changelog_files=CHANGES.md docs/NEWS.md"
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set "changelog_files=CHANGES.md docs/NEWS.md"
 ```
 
 When two cards edit the same changelog line, that is a conflict as in any other file. Only the rebase
@@ -129,7 +136,7 @@ When the project's tests run other programs, such as Python scripts, name them. 
 Verify capsules may then run them. `cargo-nextest` needs no entry:
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set extra_programs=python3,cmake
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set extra_programs=python3,cmake
 ```
 
 When a program is a script, name its interpreter too, such as `python3` for a Python script.
@@ -147,7 +154,7 @@ When the project links a system library, such as `libseccomp-dev`, name the Debi
 packages it needs:
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project <project> --set apt_packages=libseccomp-dev
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set apt_packages=libseccomp-dev
 ```
 
 Separate packages with commas, and `--set apt_packages=` empties the list. Each must be an apt
@@ -157,7 +164,7 @@ them under `systemPackages` from
 [`nexus transit preset needs`](../reference/cli.md#what-a-preset-package-needs):
 
 ```bash
-nexus transit preset needs runtime-rust-sdlc --project <project> --json
+nexus transit preset needs preset-runtime-rust-sdlc --project <project> --json
 ```
 
 ### Tests the capsules cannot run
@@ -258,7 +265,7 @@ A second board on another owner's repository needs its own token. Give that boar
 with `--credential`; later installs of that board keep it:
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project <other-project> --credential github=GITHUB_TOKEN_<OWNER>
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <other-project> --credential github=GITHUB_TOKEN_<OWNER>
 mur config set -g credentials.GITHUB_TOKEN_<OWNER> <a token for that owner's repository>
 ```
 
@@ -318,17 +325,21 @@ git commit -m "transit: board process"
 git push
 ```
 
-runtime-rust-sdlc's rustup, cargo, vendor and verify folders belong to the machine that installed
+preset-runtime-rust-sdlc's rustup, cargo, vendor and verify folders belong to the machine that installed
 it, so the capsule manifests and `scripts/machine.conf` that name them stay out of the commit: the
 install lists them in `.git/info/exclude`. Anyone who clones the project runs the install once, and
 `git status` stays clean:
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project <clone>
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <clone>
 ```
 
 See [Values that belong to one machine](../reference/cli.md#values-that-belong-to-one-machine).
-To run runtime-rust-sdlc's board on a Linux host and reach it from another device, see
+
+A project that installed the package under its earlier name, `runtime-rust-sdlc`, is refused by
+`preset-runtime-rust-sdlc` until it moves: the package's `CHANGELOG.md`, under 0.27.0, gives the
+steps.
+To run preset-runtime-rust-sdlc's board on a Linux host and reach it from another device, see
 [Set up Transit in a repository](set-up-transit-in-a-repository.md).
 
 ## Step 5 — run the board
@@ -352,6 +363,6 @@ Approve runs nothing: when the card reaches it, read the synthesis with
 | Install | The driver, the four file tools and `tool-report` |
 | Install the preset | `nexus transit preset install <presets>/<name> --project <project>` |
 | Cards | `id`, `title` and the preset's fields, in `.nexus/transit/cards/`, then `nexus transit import` |
-| Commit | `.nexus/transit/`. For runtime-rust-sdlc, each other clone runs `preset install` once |
+| Commit | `.nexus/transit/`. For preset-runtime-rust-sdlc, each other clone runs `preset install` once |
 | Run | `mv` out of the first stage, `daemon` |
 | Your part | Moving cards out of the first stage, approving research |

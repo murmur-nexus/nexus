@@ -27,11 +27,6 @@ import {
   EFFECT_DELIVERABLE_KIND,
   EFFECT_FIELD_NAMES,
   FIELD_TYPES,
-  isModelId,
-  isEffortWord,
-  EFFORT_MAX,
-  THINKING_SETTINGS,
-  type ThinkingSetting,
   isScriptStage,
   JOIN_MODES,
   noWorkspace,
@@ -80,10 +75,7 @@ import {
 type Obj = Record<string, unknown>;
 
 /** A roster reference as written, before the file system has been asked about it. */
-export type DraftRosterRef =
-  | { form: "path"; abs: string }
-  | { form: "manifest"; abs: string }
-  | { form: "installed"; capsule: string; version: string };
+export type DraftRosterRef = { form: "path"; abs: string };
 
 /** A roster executor whose files and admission references.ts checks. */
 export interface PendingRoster {
@@ -201,8 +193,8 @@ const EFFECT_FIELD_LABELS: Readonly<Record<(typeof EFFECT_FIELD_NAMES)[number], 
   effect_expected: "Effect: the value or range expected",
   effect_measure: "Effect: the measure that checks it",
 };
-const ROSTER_EXECUTOR_KEYS = ["type", "roster", "template", "stage_intent", "config", "timeout_secs", "model", "effort", "thinking"];
-/** The roster executor keys that change the manifest's `inference:` block for the run. */
+const ROSTER_EXECUTOR_KEYS = ["type", "roster", "template", "stage_intent", "config", "timeout_secs"];
+/** The executor keys ADR 0022 removed: a roster member sets them, over its manifest's `inference:`. */
 const INFERENCE_KEYS = ["model", "effort", "thinking"] as const;
 const SCRIPT_EXECUTOR_KEYS = ["type", "apply", "reverse", "timeout_secs"];
 const PROVIDER_KEYS = ["type", "budget", "config"];
@@ -247,8 +239,9 @@ const TOUCH_LOCK_KEYS = ["from", "until"];
 
 const V1_MESSAGE =
   "version 1 presets are not read. Rewrite as version 2: rename columns to stages; executor type capsule with manifest " +
-  "becomes type roster with roster: { manifest: … }; type formation with blueprint becomes type roster with roster: " +
-  "{ path: … }; pass_mode: true becomes advance_on: executor_success and pass_mode: false becomes advance_on: manual";
+  "becomes type roster with roster: { path: <roster folder> }, whose roster.yaml has one member with source: <the " +
+  "manifest's folder, relative to the roster folder> and entry: true; type formation with blueprint becomes type roster " +
+  "with roster: { path: … }; pass_mode: true becomes advance_on: executor_success and pass_mode: false becomes advance_on: manual";
 
 // Version 1 keys, refused with what replaced them. pass_mode is refused wherever it appears
 // (except inside an opaque config mapping, which belongs to whoever reads it).
@@ -265,16 +258,46 @@ const LEGACY_STAGE_KEYS: Readonly<Record<string, string>> = {
 };
 const LEGACY_EXECUTOR_KEYS: Readonly<Record<string, string>> = {
   ...LEGACY_STAGE_KEYS,
-  manifest: "use roster: { manifest: … } (ADR 0017 c)",
+  manifest:
+    "use roster: { path: <roster folder> }, whose roster.yaml has one member with source: <the manifest's folder, " +
+    "relative to the roster folder> and entry: true (ADR 0022)",
 };
 
 const COLLAPSED_TYPES =
-  "executor types capsule and formation were collapsed into roster (ADR 0011); use type: roster with one of the three roster forms";
+  "executor types capsule and formation were collapsed into roster (ADR 0011); use type: roster with roster: { path: <roster folder> }";
 
 const ROSTER_FORMS_MESSAGE =
-  "roster takes one of three forms (ADR 0017 c): { path: <directory holding roster.yaml, or that roster.yaml> } for a mur " +
-  "roster, { manifest: <path to murmur.yaml> } for a single capsule, or { capsule: <scope>/<name>, version: <exact version> } " +
-  "for an installed capsule";
+  "roster takes { path: <directory holding roster.yaml, or that roster.yaml> } (ADR 0022): every model stage binds a roster folder";
+
+/**
+ * `roster: { manifest: <file> }`, refused (ADR 0022) with the one member roster to write in
+ * its place. `written` is the manifest path as the preset wrote it.
+ */
+export function manifestFormMessage(written: string): string {
+  const folder = path.posix.dirname(written.replace(/\\/g, "/"));
+  return (
+    `roster: { manifest: … } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with ` +
+    `one member, source: <that manifest's folder${folder === "." ? "" : ` ${q(folder)}`}, relative to the roster folder> and entry: true, ` +
+    `and bind it by roster: { path: <roster folder> }`
+  );
+}
+
+/**
+ * `roster: { capsule, version }`, refused (ADR 0022) with the roster member to write in its
+ * place.
+ */
+export const INSTALLED_FORM_MESSAGE =
+  "roster: { capsule, version } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml " +
+  "with one member that names capsule: <scope>/<name> and version: <exact version>, with entry: true, and bind it by " +
+  "roster: { path: <roster folder> }; a preset cannot use a published roster yet";
+
+/** `executor.<key>` for a key of `INFERENCE_KEYS`, refused on every executor (ADR 0022). */
+export function inferenceKeyMessage(key: string): string {
+  return (
+    `executor.${key} is removed (ADR 0022): the capsule's manifest holds the default (inference.${key}), ` +
+    `and a member overrides it in roster.yaml (members[].${key})`
+  );
+}
 
 const MISSING_TEMPLATE_MESSAGE = "a roster stage must name a briefing template file; there is no fallback prompt";
 
@@ -288,11 +311,9 @@ const TRACK_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const FIELD_NAME = /^[a-z][a-z0-9_]*$/;
 const KIND_NAME = /^[a-z][a-z0-9-]*$/;
 const EVENT_NAME = /^[a-z][a-z0-9-]*$/;
-const CAPSULE_NAME = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
 const DURATION = /^(\d+)(s|m|h|d)$/;
 const DURATION_SECS: Readonly<Record<string, number>> = { s: 1, m: 60, h: 3600, d: 86400 };
 const CONTROL = /[\u0000-\u001f\u007f]/;
-const CHANNELS = ["latest", "stable", "edge"];
 
 function isObj(value: unknown): value is Obj {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1940,7 +1961,10 @@ class Validator {
       return null;
     }
 
-    this.checkKeys(scope, rel, value, ROSTER_EXECUTOR_KEYS, LEGACY_EXECUTOR_KEYS);
+    // The inference keys get their own message rather than the unknown-key one, which would not say why.
+    const { model: _model, effort: _effort, thinking: _thinking, ...rest } = value;
+    this.checkKeys(scope, rel, rest, ROSTER_EXECUTOR_KEYS, LEGACY_EXECUTOR_KEYS);
+    this.inferenceKeys(scope, rel, value);
     const ref = has(value, "roster") ? this.rosterRef(scope, [...rel, "roster"], value.roster) : null;
     if (!has(value, "roster")) this.add(scope, [...rel, "roster"], `a roster executor needs roster: ${ROSTER_FORMS_MESSAGE}`);
 
@@ -1956,164 +1980,59 @@ class Validator {
     if (isObj(value.config)) config = value.config;
     else if (value.config !== undefined && value.config !== null) this.add(scope, [...rel, "config"], `must be a mapping; got ${describe(value.config)}`);
     const timeoutSecs = this.positiveInt(scope, [...rel, "timeout_secs"], value.timeout_secs);
-    const model = this.model(scope, [...rel, "model"], value.model, ref);
-    const effort = this.effort(scope, [...rel, "effort"], value.effort, ref);
-    const thinking = this.thinking(scope, [...rel, "thinking"], value.thinking, ref);
 
     const executor: RosterExecutor = {
       type: "roster",
-      roster:
-        ref === null
-          ? { kind: "manifest", manifest: "" }
-          : ref.form === "path"
-            ? { kind: "roster", dir: ref.abs, file: path.join(ref.abs, "roster.yaml") }
-            : ref.form === "manifest"
-              ? { kind: "manifest", manifest: ref.abs }
-              : { kind: "installed", capsule: ref.capsule, version: ref.version },
+      roster: ref === null ? { kind: "roster", dir: "", file: "" } : { kind: "roster", dir: ref.abs, file: path.join(ref.abs, "roster.yaml") },
       template: { path: template?.abs ?? "", text: "", placeholders: [] },
       stageIntent,
       config,
       timeoutSecs,
-      model,
-      effort,
-      thinking,
     };
     this.pending.push({ scope, executor, ref, template });
     return executor;
   }
 
   /**
-   * Whether `key` (one of `INFERENCE_KEYS`) may be set where `ref` binds the executor: only
-   * on a single capsule bound by manifest, the one form whose manifest nexus can copy.
+   * `executor.model`, `effort` and `thinking`, refused on every executor (ADR 0022): the
+   * capsule's manifest holds the defaults, and a roster member overrides them.
    */
-  private inferenceForm(scope: Scope, rel: YamlPath, key: string, ref: DraftRosterRef | null): boolean {
-    if (ref?.form === "path") {
-      this.add(
-        scope,
-        rel,
-        `a roster sets each member's ${key} in roster.yaml (members[].${key}); executor.${key} is set only on a single capsule bound by roster: { manifest: … }`,
-      );
-      return false;
+  private inferenceKeys(scope: Scope, rel: YamlPath, value: Obj): void {
+    for (const key of INFERENCE_KEYS) {
+      if (has(value, key)) this.add(scope, [...rel, key], inferenceKeyMessage(key));
     }
-    if (ref?.form === "installed") {
-      this.add(
-        scope,
-        rel,
-        `nexus cannot change the ${key} of an installed capsule, whose manifest is inside the artifact; bind it by roster: { manifest: … } to set ${key}`,
-      );
-      return false;
-    }
-    return true;
-  }
-
-  /**
-   * `executor.model` on a roster executor: a model id, set only where nexus can change the
-   * model, on a single capsule bound by manifest. Whether the manifest runs a model at all
-   * is references.ts's to check, since it reads the file.
-   */
-  private model(scope: Scope, rel: YamlPath, value: unknown, ref: DraftRosterRef | null): string | null {
-    if (value === undefined || value === null) return null;
-    if (!this.inferenceForm(scope, rel, "model", ref)) return null;
-    if (typeof value !== "string" || value.trim() === "") {
-      this.add(scope, rel, `model must be a model id, a non-empty string; got ${describe(value)}`);
-      return null;
-    }
-    const id = value.trim();
-    if (!isModelId(id)) {
-      this.add(
-        scope,
-        rel,
-        `model ${q(id)} is not a model id: use letters, digits and . _ - : / @ + [ ], start with a letter or digit, and keep it to 200 characters`,
-      );
-      return null;
-    }
-    return id;
-  }
-
-  /**
-   * `executor.effort` on a roster executor: one word, set where `model` may be. The word is
-   * the provider's own; `mur` refuses at launch one the serving driver does not declare.
-   */
-  private effort(scope: Scope, rel: YamlPath, value: unknown, ref: DraftRosterRef | null): string | null {
-    if (value === undefined || value === null) return null;
-    if (!this.inferenceForm(scope, rel, "effort", ref)) return null;
-    if (typeof value !== "string" || value.trim() === "") {
-      this.add(scope, rel, `effort must be one word, a non-empty string; got ${describe(value)}`);
-      return null;
-    }
-    const word = value.trim();
-    if (!isEffortWord(word)) {
-      this.add(
-        scope,
-        rel,
-        `effort ${q(word)} is not one word: use letters, digits, - and _, start with a letter or digit, and keep it to ${EFFORT_MAX} characters`,
-      );
-      return null;
-    }
-    return word;
-  }
-
-  /** `executor.thinking` on a roster executor: `enabled` or `disabled`, set where `model` may be. */
-  private thinking(scope: Scope, rel: YamlPath, value: unknown, ref: DraftRosterRef | null): ThinkingSetting | null {
-    if (value === undefined || value === null) return null;
-    if (!this.inferenceForm(scope, rel, "thinking", ref)) return null;
-    const setting = typeof value === "string" ? value.trim() : null;
-    if (setting === null || !(THINKING_SETTINGS as readonly string[]).includes(setting)) {
-      this.add(scope, rel, `thinking must be enabled or disabled; got ${describe(value)}`);
-      return null;
-    }
-    return setting as ThinkingSetting;
   }
 
   private rosterRef(scope: Scope, rel: YamlPath, value: unknown): DraftRosterRef | null {
     if (!isObj(value)) {
-      const written = typeof value === "string" ? `roster: ${q(value)} is not one of them. ` : "";
+      const written = typeof value === "string" ? `roster: ${q(value)} is not a roster. ` : "";
       this.add(scope, rel, `${written}${ROSTER_FORMS_MESSAGE}`);
       return null;
     }
-    const forms = [has(value, "path"), has(value, "manifest"), has(value, "capsule") || has(value, "version")].filter(Boolean).length;
-    if (forms !== 1) {
+    if (has(value, "manifest")) {
+      const written = typeof value.manifest === "string" ? value.manifest : "";
+      this.add(scope, [...rel, "manifest"], manifestFormMessage(written));
+      return null;
+    }
+    if (has(value, "capsule") || has(value, "version")) {
+      this.add(scope, has(value, "capsule") ? [...rel, "capsule"] : [...rel, "version"], INSTALLED_FORM_MESSAGE);
+      return null;
+    }
+    if (!has(value, "path")) {
       this.add(scope, rel, ROSTER_FORMS_MESSAGE);
       return null;
     }
-    if (has(value, "path") || has(value, "manifest")) {
-      const form = has(value, "path") ? "path" : "manifest";
-      const before = this.sink.issues.length;
-      this.checkKeys(scope, rel, value, [form]);
-      const abs = this.filePath(scope, [...rel, form], value[form], form === "path" ? "a mur roster path" : "a manifest path");
-      return abs === null || this.sink.issues.length > before ? null : { form, abs };
-    }
-
     const before = this.sink.issues.length;
-    this.checkKeys(scope, rel, value, ["capsule", "version"]);
-    const capsule = value.capsule;
-    if (typeof capsule !== "string" || !CAPSULE_NAME.test(capsule)) {
-      this.add(scope, [...rel, "capsule"], `an installed capsule is named <scope>/<name> in lowercase, for example local/judge; got ${describe(capsule)}`);
-    }
-    let version: string | null = null;
-    if (typeof value.version === "number") version = this.ctx.sourceOf([...scope.base, ...rel, "version"]) ?? String(value.version);
-    else if (typeof value.version === "string") version = value.version;
-    if (version === null) {
-      this.add(scope, [...rel, "version"], `an installed capsule needs version: <exact version>; got ${describe(value.version)}`);
-    } else if (version.trim() === "") {
-      this.add(scope, [...rel, "version"], "version is blank; pin the exact version");
-    } else if (CHANNELS.includes(version)) {
-      this.add(scope, [...rel, "version"], `version ${q(version)} is a channel, not a version; pin the exact version (a mur roster accepts no latest, stable or edge)`);
-    }
-    if (this.sink.issues.length > before || version === null) return null;
-    return { form: "installed", capsule: capsule as string, version };
+    this.checkKeys(scope, rel, value, ["path"]);
+    const abs = this.filePath(scope, [...rel, "path"], value.path, "a mur roster path");
+    return abs === null || this.sink.issues.length > before ? null : { form: "path", abs };
   }
 
   private scriptExecutor(scope: Scope, rel: YamlPath, value: Obj): Executor | null {
     // The inference keys get their own message rather than the unknown-key one, which would not say why.
-    const { model, effort, thinking, ...rest } = value;
+    const { model: _model, effort: _effort, thinking: _thinking, ...rest } = value;
     this.checkKeys(scope, rel, rest, SCRIPT_EXECUTOR_KEYS, LEGACY_EXECUTOR_KEYS);
-    const set: Record<(typeof INFERENCE_KEYS)[number], unknown> = { model, effort, thinking };
-    for (const key of INFERENCE_KEYS) {
-      if (set[key] !== undefined && set[key] !== null) {
-        this.add(scope, [...rel, key], `a script executor runs no model; ${key} is set only on a roster executor`);
-      }
-    }
+    this.inferenceKeys(scope, rel, value);
     let ok = true;
     for (const key of ["apply", "reverse"] as const) {
       const body = value[key];

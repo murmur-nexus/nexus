@@ -82,8 +82,7 @@ async function events(board: BoardService, cardId: string, kind: string): Promis
 }
 
 function briefing(launch: FakeLaunch): string {
-  assert.equal(launch.kind, "single");
-  return launch.kind === "single" ? launch.request.briefing : "";
+  return launch.briefing;
 }
 
 const WORK_REVIEW = (review: Record<string, unknown> = {}, work: Record<string, unknown> = {}) => [
@@ -339,16 +338,18 @@ test("S5: require_report with exit 0 and no report file stalls; the report row s
   const s = await setup({ manifests: ["build"], stages: BUILD({ require_report: true }) });
   try {
     await s.engine.tick();
-    const id = s.launcher.launches[0].runId.sessionId!;
+    const id = s.launcher.launches[0].runId.formationId!;
+    // The team's report is its lead's: the entry member's session.
+    const lead = s.launcher.launches[0].reportSessionId;
     s.launcher.end(0);
     const t = await s.engine.tick();
     const reason = find(t, "stalled").reason;
     assert.ok(
-      reason.startsWith(`run ${id} ended without a task report, and stage "Build" sets require_report: no report at ${path.join(s.store.stateDir, "reports", `${id}.json`)}`),
+      reason.startsWith(`run ${id} ended without a task report, and stage "Build" sets require_report: no report at ${path.join(s.store.stateDir, "reports", `${lead}.json`)}`),
       reason,
     );
     assert.ok(reason.endsWith("ended with exit code 0"), reason);
-    assert.match(reason, /^run ses_[0-9a-f]+ ended without a task report/);
+    assert.match(reason, /^run frm_[0-9a-f]+ ended without a task report/);
     assert.match(formatEntry(find(t, "ended")), /exit 0 {2}no report; require_report: failed$/);
     const [row] = await s.board.listReports(s.cardId);
     assert.equal(row.outcome, "failed");
@@ -382,17 +383,18 @@ for (const requireReport of [false, true]) {
     const s = await setup({ manifests: ["build"], stages: BUILD(requireReport ? { require_report: true } : {}) });
     try {
       await s.engine.tick();
-      const id = s.launcher.launches[0].runId.sessionId!;
+      const id = s.launcher.launches[0].runId.formationId!;
+      const lead = s.launcher.launches[0].reportSessionId;
       const lease = await s.board.getLease(s.cardId, "Build");
-      assert.equal(lease?.sessionId, id);
-      s.store.writeRaw(id, JSON.stringify(reportFile("ses_someoneelse", { outcome: "success", summary: "Not yours." })));
+      assert.equal(lease?.formationId, id);
+      s.store.writeRaw(lead, JSON.stringify(reportFile("ses_someoneelse", { outcome: "success", summary: "Not yours." })));
       s.launcher.end(0);
       const t = await s.engine.tick();
       const reason = find(t, "stalled").reason;
       assert.ok(reason.startsWith(`the task report of run ${id} was refused:`), reason);
       assert.ok(reason.includes("foreign-session"), reason);
       assert.match(formatEntry(find(t, "ended")), /report refused: failed$/);
-      assert.deepEqual(s.reads.map((r) => r.sessionId), [id]);
+      assert.deepEqual(s.reads.map((r) => r.sessionId), [lead]);
       const [row] = await s.board.listReports(s.cardId);
       assert.equal(row.outcome, "failed");
       const extra = row.extra as { source: string; report: { state: string; refusal: { reason: string } } };
@@ -412,7 +414,7 @@ test("S6: a malformed report file is refused and stalls", async () => {
     s.store.writeRaw(s.launcher.launches[0].reportSessionId, "{ not json");
     s.launcher.end(0);
     const t = await s.engine.tick();
-    assert.match(find(t, "stalled").reason, /^the task report of run ses_[0-9a-f]+ was refused: .*malformed/);
+    assert.match(find(t, "stalled").reason, /^the task report of run frm_[0-9a-f]+ was refused: .*malformed/);
   } finally {
     await s.board.close();
   }
@@ -621,7 +623,7 @@ test("S7: a fan-out track's deliverables and notes come from its address, Panel.
     await s.board.write((tx) => tx.moveCard(s.cardId, { stage: "Panel" }));
     await s.engine.tick();
     assert.equal(s.launcher.launches.length, 2);
-    const security = s.launcher.launches.findIndex((l) => l.kind === "single" && l.request.manifestPath?.endsWith("security.yaml"));
+    const security = s.launcher.launches.findIndex((l) => path.basename(l.request.rosterDir) === "security");
     const style = 1 - security;
     s.store.write(s.launcher.launches[security].reportSessionId, {
       outcome: "success",
@@ -703,7 +705,7 @@ test("S8: a rejected report checks nothing; an exit-0 run with no report is guar
   const silent = await setup({ manifests: ["spec"], stages: SPEC_STAGES, top: SPEC_TOP });
   try {
     await silent.engine.tick();
-    const id = silent.launcher.launches[0].runId.sessionId!;
+    const id = silent.launcher.launches[0].runId.formationId!;
     silent.launcher.end(0);
     const t = await silent.engine.tick();
     assert.equal(
@@ -794,7 +796,7 @@ test("a run whose report cannot be located because the SDK refuses the mur stall
   });
   try {
     await s.engine.tick();
-    const id = s.launcher.launches[0].runId.sessionId!;
+    const id = s.launcher.launches[0].runId.formationId!;
     s.launcher.end(0);
     const t = await s.engine.tick();
     const reason = find(t, "stalled").reason;
@@ -817,8 +819,8 @@ test("sdkReportReader().locate under a mur serving explain-scope at another sche
   const stub = installMurStub({ servedCommands: { ...DOCUMENTED_COMMANDS, "run --explain-scope --json": 99 } });
   try {
     const p = makeTracksProject({ manifests: ["build"], stages: BUILD() });
-    const manifest = p.manifests.build;
-    const location = await sdkReportReader().locate({ kind: "manifest", manifest }, null);
+    const dir = p.rosters.build;
+    const location = await sdkReportReader().locate({ kind: "roster", dir, file: path.join(dir, "roster.yaml") }, null);
     assert.ok("problem" in location, JSON.stringify(location));
     assert.ok("murRefusal" in location && typeof location.murRefusal === "string", JSON.stringify(location));
     assert.equal(
@@ -839,9 +841,9 @@ test("sdkReportReader().locate with no mur on $PATH names it in murRefusal; anot
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-no-mur-"));
   try {
     const p = makeTracksProject({ manifests: ["build"], stages: BUILD() });
-    const manifest = p.manifests.build;
+    const dir = p.rosters.build;
     process.env.PATH = empty;
-    const none = await sdkReportReader({ murBinary: path.join(empty, "mur") }).locate({ kind: "manifest", manifest }, null);
+    const none = await sdkReportReader({ murBinary: path.join(empty, "mur") }).locate({ kind: "roster", dir, file: path.join(dir, "roster.yaml") }, null);
     assert.ok("murRefusal" in none, JSON.stringify(none));
   } finally {
     process.env.PATH = saved;

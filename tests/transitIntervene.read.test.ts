@@ -129,7 +129,7 @@ test("S3: show prints every section in order, the capsule's own summary, ten eve
     // Card 2 depends on card 1, still in Design: `mv 2 Review` would be refused, so it is named, not offered.
     assert.deepEqual(lines.slice(6, 11), [
       "    $ nexus transit retry 2",
-      "      keeps everything if Work's session can be continued; else drops this visit's files and deliverables at Work and starts a new conversation. Preview: nexus transit retry 2 --dry-run",
+      "      keeps everything if the session of Work's team lead can be continued; else drops this visit's files and deliverables at Work and starts a new conversation. Preview: nexus transit retry 2 --dry-run",
       "    $ nexus transit park 2",
       "      drops nothing: keeps every commit, deliverable and conversation; nothing runs the card until nexus transit retry 2",
       '    not offered: nexus transit mv 2 Review: card 2 cannot enter Review: dependencies: 1 of 1 dependencies has not cleared Review; held by #1 "Shared client" (Design); released when each has moved past Review',

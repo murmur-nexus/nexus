@@ -133,7 +133,7 @@ function recordingConfirm(): { calls: string[]; confirm: (q: string) => Promise<
 
 const WAYS = [
   "    $ nexus transit retry 1",
-  "      keeps everything if Work's session can be continued; else drops this visit's commits and deliverables at Work and starts a new conversation. Preview: nexus transit retry 1 --dry-run",
+  "      keeps everything if the session of Work's team lead can be continued; else drops this visit's commits and deliverables at Work and starts a new conversation. Preview: nexus transit retry 1 --dry-run",
   "    $ nexus transit mv 1 Review",
   "      drops nothing: keeps every commit, deliverable and Work's conversation; Review runs next",
   "    $ nexus transit park 1",

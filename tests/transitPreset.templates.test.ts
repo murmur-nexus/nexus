@@ -13,6 +13,8 @@ after(() => rmSync(DIR, { recursive: true, force: true }));
 const FILE = path.join(DIR, "preset.yaml");
 mkdirSync(path.join(DIR, "capsule"));
 writeFileSync(path.join(DIR, "capsule", "murmur.yaml"), "name: local/fixture\nversion: 0.1.0\n");
+mkdirSync(path.join(DIR, "rosters", "fixture"), { recursive: true });
+writeFileSync(path.join(DIR, "rosters", "fixture", "roster.yaml"), "roster_version: 1\nmembers:\n  - name: fixture\n    source: ../../capsule\n    entry: true\n");
 mkdirSync(path.join(DIR, "a-directory.md"));
 
 /** A preset whose Design stage uses `template` (a line, or none) and `intent` (a line, or none). */
@@ -20,7 +22,7 @@ function preset(template: string | null, intent: string | null = '      stage_in
   return (
     'version: 2\nname: "Templates"\ndeliverable_kinds:\n  - { name: specification }\n  - { name: brief }\nstages:\n' +
     "  - name: Backlog\n    executor: null\n    advance_on: manual\n" +
-    "  - name: Design\n    executor:\n      type: roster\n      roster: { manifest: capsule/murmur.yaml }\n" +
+    "  - name: Design\n    executor:\n      type: roster\n      roster: { path: rosters/fixture }\n" +
     (template === null ? "" : `      template: ${template}\n`) +
     (intent ?? "") +
     "    advance_on: executor_success\n"

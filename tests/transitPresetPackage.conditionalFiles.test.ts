@@ -39,7 +39,7 @@ const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-conditi
 const ORIGINAL_HOME = process.env.HOME;
 process.env.HOME = path.join(TMP, "home");
 fs.mkdirSync(process.env.HOME);
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 const repos: TestRepo[] = [];
 after(() => {
   stub.restore();
@@ -81,7 +81,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: "capsules/{{ param.transport }}/agent/murmur.yaml" }
+      roster: { path: rosters/agent }
       template: templates/briefing.md
     advance_on: executor_success
   - name: Done
@@ -121,6 +121,7 @@ parameters:
   - { name: transport, type: text, pattern: '^(a|b)$', question: "Which set?", default: a }
   - { name: proving, type: boolean, question: "Place the kit?", default: false }
   - { name: repo, type: text, question: "Repo?", default: acme/tool }
+requires: { mur: ">=0.18.0" }
 ${conditional}`;
 }
 
@@ -128,6 +129,8 @@ function demoFiles(): Record<string, string> {
   return {
     "package.yaml": packageYaml(),
     "preset.yaml": PRESET,
+    // The one roster names the manifest set: its member's source follows the transport.
+    "rosters/agent/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/{{ param.transport }}/agent\n    entry: true\n",
     "templates/briefing.md": "# Briefing\n\n{{ card }}\n\nRepository: {{ param.repo }}\n",
     "templates/other.md": "# Other\n",
     "capsules/a/agent/murmur.yaml": manifest("a"),
@@ -143,7 +146,7 @@ function demoFiles(): Record<string, string> {
   };
 }
 
-const ALWAYS = ["preset.yaml", "templates/briefing.md", "templates/other.md"];
+const ALWAYS = ["preset.yaml", "rosters/agent/roster.yaml", "templates/briefing.md", "templates/other.md"];
 const SET_A = ["capsules/a/agent/murmur.lock", "capsules/a/agent/murmur.yaml", "capsules/a/agent/notes.md", "capsules/a/agent/sub/x.md"];
 const SET_B = ["capsules/b/agent/murmur.lock", "capsules/b/agent/murmur.yaml"];
 const KIT = ["proving/check.sh", "proving/cards/one.toml", "proving/fixtures/data.txt"];
@@ -585,7 +588,7 @@ test("switching: unchanged copies removed, absent ones dropped, an edited one le
 
   // The record: none of the dropped paths; the new set.
   const files = Object.keys(record(project).files).sort();
-  assert.deepEqual(files, ["extra-b.md", "preset.yaml", "templates/briefing.md", ...SET_B].sort());
+  assert.deepEqual(files, ["extra-b.md", "preset.yaml", "rosters/agent/roster.yaml", "templates/briefing.md", ...SET_B].sort());
   assert.deepEqual(record(project).values, { transport: "b", proving: false, repo: "acme/tool" });
 });
 
@@ -635,9 +638,9 @@ test("verify --package: left-out files are neither missing nor compared; flippin
   const p = section(flipped.out, /^package /);
   assert.deepEqual(rowsOf(p, "missing"), [...SET_B, "extra-b.md"].sort());
   assert.deepEqual(rowsOf(p, "not in package"), SET_A);
-  // The preset names the manifest set, so it renders differently.
-  assert.deepEqual(rowsOf(p, "differs"), ["preset.yaml"]);
-  assert.deepEqual(rowsOf(p, "same"), ["templates/briefing.md", "templates/other.md"]);
+  // The roster names the manifest set, so it renders differently.
+  assert.deepEqual(rowsOf(p, "differs"), ["rosters/agent/roster.yaml"]);
+  assert.deepEqual(rowsOf(p, "same"), ["preset.yaml", "templates/briefing.md", "templates/other.md"]);
 });
 
 // ── 8. Prove copies everything ──────────────────────────────────────────────
@@ -655,8 +658,9 @@ test("prove: renderPackageSource returns every package file, whatever the values
 // ── 9. No package.yaml ──────────────────────────────────────────────────────
 
 test("a folder with no package.yaml and a proving/ folder installs every file and prints no not placed line", async () => {
+  // With no package.yaml nothing can require the mur a roster stage needs: this preset runs no capsule.
   const pkg = makePackage({
-    "preset.yaml": PRESET.replace("\"capsules/{{ param.transport }}/agent/murmur.yaml\"", "capsules/agent/murmur.yaml"),
+    "preset.yaml": PRESET.replace(/  - name: Work\n[\s\S]*?advance_on: executor_success\n/, ""),
     "capsules/agent/murmur.yaml": manifest("x").replace('repo: "{{ param.repo }}"', "repo: acme/tool"),
     "templates/briefing.md": "# Briefing\n\n{{ card }}\n",
     "proving/cards/one.toml": 'id = "one"\n',
@@ -676,6 +680,9 @@ runtime: capsule
 artifacts: []
 `;
 
+/** A one member roster beside its lead's manifest. */
+const WORKER_ROSTER = "roster_version: 1\nmembers:\n  - name: lead\n    source: .\n    entry: true\n";
+
 function extrasPackage(opts: { parameters?: string; when?: string; roster?: string; template?: string; files?: Record<string, string> } = {}): string {
   const parameters = opts.parameters ?? `  - { name: extra, type: boolean, question: "Extras?", default: false }\n`;
   const when = opts.when ?? "{ extra: true }";
@@ -684,7 +691,8 @@ function extrasPackage(opts: { parameters?: string; when?: string; roster?: stri
 name: extras
 version: "0.1.0"
 parameters:
-${parameters}conditional_files:
+${parameters}requires: { mur: ">=0.18.0" }
+conditional_files:
   - path: extras/
     when: ${when}
 `,
@@ -697,7 +705,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: "${opts.roster ?? "extras/worker/murmur.yaml"}" }
+      roster: { path: ${opts.roster ?? "extras/worker"} }
       template: ${opts.template ?? "templates/briefing.md"}
     advance_on: executor_success
   - name: Done
@@ -707,8 +715,10 @@ stages:
     "templates/briefing.md": "# Briefing\n\n{{ card }}\n",
     "extras/worker/murmur.yaml": WORKER,
     "extras/worker/murmur.lock": "lock_version: 3\nartifacts: []\n",
+    "extras/worker/roster.yaml": WORKER_ROSTER,
     "extras/briefing.md": "# Extra briefing\n\n{{ card }}\n",
     "always/worker/murmur.yaml": WORKER,
+    "always/worker/roster.yaml": WORKER_ROSTER,
     ...(opts.files ?? {}),
   });
 }
@@ -716,7 +726,7 @@ stages:
 test("S8: a roster the default leaves out is refused naming the parameter, nothing written; --set extra=true installs", async () => {
   const pkg = extrasPackage();
   const want =
-    'the preset names extras/worker/murmur.yaml (stage "Work", roster), which package.yaml places only when extra is true; to place it give --set extra=true, or change the value that makes the preset name it';
+    'the preset names extras/worker (stage "Work", roster), which package.yaml places only when extra is true; to place it give --set extra=true, or change the value that makes the preset name it';
 
   const project = freshDir("project");
   const direct = await installDirect(pkg, project);
@@ -738,7 +748,7 @@ test("S8: a roster the default leaves out is refused naming the parameter, nothi
 });
 
 test("S8: a briefing template under the left-out folder is named as the template", async () => {
-  const pkg = extrasPackage({ roster: "always/worker/murmur.yaml", template: "extras/briefing.md" });
+  const pkg = extrasPackage({ roster: "always/worker", template: "extras/briefing.md" });
   const project = freshDir("project");
   const r = await install(pkg, project);
   assert.equal(r.code, 1, `${r.out}\n${r.err}`);
@@ -759,14 +769,14 @@ test("S8: a two-parameter when names both values and both --set flags", async ()
   assert.equal(r.code, 1, `${r.out}\n${r.err}`);
   assert.equal(
     r.err,
-    'nexus transit preset install: the preset names extras/worker/murmur.yaml (stage "Work", roster), which package.yaml places only when a is x and b is true; to place it give --set a=x --set b=true, or change the value that makes the preset name it\nnothing was written\n',
+    'nexus transit preset install: the preset names extras/worker (stage "Work", roster), which package.yaml places only when a is x and b is true; to place it give --set a=x --set b=true, or change the value that makes the preset name it\nnothing was written\n',
   );
   const placed = await install(pkg, project, ["--set", "a=x", "--set", "b=true"]);
   assert.equal(placed.code, 0, `${placed.out}\n${placed.err}`);
 });
 
 test("S8: a roster naming a file absent from the package and covered by no entry keeps the load error", async () => {
-  const pkg = extrasPackage({ roster: "missing/worker/murmur.yaml" });
+  const pkg = extrasPackage({ roster: "missing/worker" });
   const project = freshDir("project");
   const r = await install(pkg, project, ["--set", "extra=true"]);
   assert.equal(r.code, 1, `${r.out}\n${r.err}`);

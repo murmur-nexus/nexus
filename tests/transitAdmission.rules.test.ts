@@ -32,15 +32,14 @@ import {
 } from "../src/transit/admission/index.js";
 import type { Card, Lease } from "../src/transit/board/index.js";
 import { loadPresetText, type Preset, type Stage } from "../src/transit/preset/index.js";
-import { AGENT_MANIFEST, TEMPLATE } from "./support/transitRun.js";
+import { AGENT_MANIFEST, TEMPLATE, writeSourceRoster } from "./support/transitRun.js";
 
 // ── The preset: Backlog (none) → Build → Check → Review → Done (none) ──────
 // Build produces a specification and Check a check-record; nothing requires
 // either, nor a field, unless a test's knobs say so.
 
 const DIR = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-admission-rules-")));
-fs.mkdirSync(path.join(DIR, "capsule"));
-fs.writeFileSync(path.join(DIR, "capsule", "murmur.yaml"), AGENT_MANIFEST);
+writeSourceRoster(DIR, "capsule", "capsule", AGENT_MANIFEST);
 fs.writeFileSync(path.join(DIR, "brief.md"), TEMPLATE);
 const ROOT = path.join(DIR, "workspaces");
 
@@ -57,7 +56,7 @@ interface PresetKnobs {
 async function preset(knobs: PresetKnobs = {}): Promise<Preset> {
   const working = (name: string) => ({
     name,
-    executor: { type: "roster", roster: { manifest: "capsule/murmur.yaml" }, template: "brief.md", stage_intent: name },
+    executor: { type: "roster", roster: { path: "rosters/capsule" }, template: "brief.md", stage_intent: name },
     advance_on: "executor_success",
   });
   const idle = (name: string) => ({ name, executor: null, advance_on: "manual" });

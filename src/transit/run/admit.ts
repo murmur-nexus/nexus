@@ -201,7 +201,8 @@ export function boardRunning(live: readonly Lease[]): RunningDemand[] {
  * their PROFILE_PERCENTILE; spacing from the
  * stage's `start_spacing_secs`, else learned. `stage` is the address's stage
  * (a track's spacing is its stage's). A `launchMemory` the board learned
- * (`learned` or `learned-capped`) replaces the caps' memory: the run launches with it.
+ * (`learned` or `learned-capped`) replaces the lead's declared memory in the caps: the lead
+ * launches with it.
  */
 export async function demandFor(opts: {
   board: BoardService;
@@ -218,9 +219,11 @@ export async function demandFor(opts: {
   const capsuleKey = capsuleKeyOf(roster);
   const profiles = await board.listRunProfiles({ address, capsuleKey, limit: PROFILE_WINDOW });
   const caps = capsOf(roster, opts.capsules);
-  const learned = opts.launchMemory?.source === "learned" || opts.launchMemory?.source === "learned-capped";
+  // A learned limit replaces the lead's declared one in the members' sum: the lead launches with it.
+  const launch = opts.launchMemory;
+  const learned = launch != null && (launch.source === "learned" || launch.source === "learned-capped") && launch.declaredBytes !== null;
   return expectedDemand({
-    caps: learned ? { ...caps, memoryBytes: opts.launchMemory!.bytes } : caps,
+    caps: learned ? { ...caps, memoryBytes: caps.memoryBytes - launch.declaredBytes! + launch.bytes } : caps,
     profiles,
     spacingSetting: stage.startSpacingSecs,
     memorySetting: stage.expectedMemoryBytes,
@@ -230,14 +233,13 @@ export async function demandFor(opts: {
 
 /**
  * Capsules a run of `executor` reserves (ADR 0016): the roster's declared
- * member count, at least 1, 1 for a single capsule, or 0 for a script. Throws when the roster
+ * member count, at least 1, or 0 for a script. Throws when the roster
  * file cannot be read.
  */
 export function reservationFor(executor: Executor): number {
   // A script is not a capsule: it holds no place under max_concurrent_capsules or --max-capsules.
   if (executor.type === "script") return 0;
-  if (executor.roster.kind === "roster") return Math.max(1, declaredMemberCount(executor.roster.file));
-  return 1;
+  return Math.max(1, declaredMemberCount(executor.roster.file));
 }
 
 function isRunning(card: Card, live: readonly Lease[]): boolean {

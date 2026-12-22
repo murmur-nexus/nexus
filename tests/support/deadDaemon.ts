@@ -9,7 +9,6 @@ import type { RunStopDeps } from "../../src/transit/intervene/stop.js";
 import type { Preset } from "../../src/transit/preset/index.js";
 import { createTickEngine, type TickReport } from "../../src/transit/run/index.js";
 import { fakeLauncher, type FakeLauncher } from "./fakeLauncher.js";
-import { machineWith, stopCapsuleReporting } from "./intervene.js";
 import { NO_REPORT_STORE } from "./reportStore.js";
 import { fakeClock, type FakeClock } from "./transitBoard.js";
 import { dmn, loadTestPreset, makeRunProject, seedCards, THREADED_AGENT_MANIFEST, type RunProject } from "./transitRun.js";
@@ -46,8 +45,8 @@ export interface DeadDaemonBoard {
   clock: FakeClock;
   cardId: string;
   number: number;
-  /** The run engine A launched and engine B stopped. */
-  sessionId: string;
+  /** The team run (`frm_…`) engine A launched and engine B stopped. */
+  runId: string;
   /** Engine B's one tick: the reconcile. */
   reconcile: TickReport;
   /** Engine B's launcher; it never launches. */
@@ -56,8 +55,8 @@ export interface DeadDaemonBoard {
 
 /**
  * Engine A (`dmn(7)`) dispatches one card at Build and is dropped. Engine B,
- * the same daemon id restarted 5 s later, reconciles it: stops the run (mur
- * lists it, the stop ends it) and stalls the card, but its release never runs.
+ * the same daemon id restarted 5 s later, reconciles it: stops the team (mur
+ * stop ends it) and stalls the card, but its release never runs.
  */
 export async function reconciledNotReleased(): Promise<DeadDaemonBoard> {
   const clock = fakeClock(DEAD_T0);
@@ -68,7 +67,7 @@ export async function reconciledNotReleased(): Promise<DeadDaemonBoard> {
   const launcherA = fakeLauncher();
   const a = await createTickEngine({ reports: NO_REPORT_STORE, board, preset, projectDir: project.dir, launcher: launcherA, daemonId: dmn(7) });
   await a.tick();
-  const sessionId = launcherA.launches[0].runId.sessionId!;
+  const runId = launcherA.launches[0].runId.formationId!;
 
   clock.advance(5000);
   const launcherB = fakeLauncher();
@@ -79,8 +78,8 @@ export async function reconciledNotReleased(): Promise<DeadDaemonBoard> {
     projectDir: project.dir,
     launcher: launcherB,
     daemonId: dmn(7),
-    stops: { ...NO_STOPS, readMachine: async () => machineWith(sessionId), stopCapsule: stopCapsuleReporting("ended") },
+    stops: { ...NO_STOPS, stopFormation: async (id: string) => ({ stopped: true, lines: [`stopped ${id}`] }) },
   });
   const reconcile = await b.tick();
-  return { project, board, preset, clock, cardId: card.cardId, number: card.number, sessionId, reconcile, launcherB };
+  return { project, board, preset, clock, cardId: card.cardId, number: card.number, runId, reconcile, launcherB };
 }

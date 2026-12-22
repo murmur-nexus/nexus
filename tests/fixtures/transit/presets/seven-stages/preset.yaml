@@ -34,7 +34,7 @@ stages:
   - name: Design
     executor:
       type: roster
-      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: templates/design.md
       stage_intent: |
         Cut one implementable slice from the source specification. Produce the slice
@@ -51,7 +51,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: templates/work.md
       stage_intent: "Implement the slice in the provided workspace and write a build summary."
     advance_on: executor_success
@@ -67,7 +67,7 @@ stages:
   - name: Review
     executor:
       type: roster
-      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: templates/review.md
       stage_intent: |
         Assess the implementation against its slice. If it does not pass, say why,

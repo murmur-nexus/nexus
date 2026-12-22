@@ -1,4 +1,4 @@
-// What the runtime-rust-sdlc changelog tests share (transitPresets.rustSdlc.changelog and .changelogRebase): a changelog, and
+// What the preset-runtime-rust-sdlc changelog tests share (transitPresets.rustSdlc.changelog and .changelogRebase): a changelog, and
 // how GitHub's main and a card's clone get one. It imports nothing at run time from rustSdlcGithub.ts, whose import installs
 // boards, so that .changelogRebase can do without them.
 import { execFileSync } from "node:child_process";

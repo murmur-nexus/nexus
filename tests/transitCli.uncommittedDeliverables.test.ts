@@ -260,8 +260,8 @@ function doctorProject(marks: { kind: string; reason: string }[] | null, served?
   fs.writeFileSync(p.presetFile, stringify(out));
   stub = installMurStub(served === undefined ? {} : { servedCommands: served });
   if (served === undefined) {
-    stub.setDoctor(p.folders.build, { exit: 0, stdout: READY });
-    stub.setDoctor(p.folders.review, { exit: 0, stdout: READY });
+    stub.setDoctor(p.rosterDirs.build, { exit: 0, stdout: READY });
+    stub.setDoctor(p.rosterDirs.review, { exit: 0, stdout: READY });
   }
   return p;
 }
@@ -275,8 +275,8 @@ test("S7: with two marks, doctor's stdout starts with the block, then today's li
   assert.deepEqual(text.out.split("\n"), [
     ...BLOCK,
     `host ${HOST}  mur ${stub!.bin}  (mur_version "nexus-stub")`,
-    "Build  ready  manifest build/murmur.yaml",
-    "Review  ready  manifest review/murmur.yaml",
+    "Build  ready  roster rosters/build",
+    "Review  ready  roster rosters/review",
     `2 ready, 0 refused, 0 unchecked of 2 capsule stages and tracks on ${HOST}`,
     "",
   ]);
@@ -293,8 +293,8 @@ test("S7: with no marks, doctor's stdout is today's lines exactly and --json has
   assert.equal(text.code, 0, text.err);
   assert.deepEqual(text.out.split("\n"), [
     `host ${HOST}  mur ${stub!.bin}  (mur_version "nexus-stub")`,
-    "Build  ready  manifest build/murmur.yaml",
-    "Review  ready  manifest review/murmur.yaml",
+    "Build  ready  roster rosters/build",
+    "Review  ready  roster rosters/review",
     `2 ready, 0 refused, 0 unchecked of 2 capsule stages and tracks on ${HOST}`,
     "",
   ]);

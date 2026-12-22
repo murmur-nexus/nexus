@@ -35,8 +35,9 @@ const STAGES = [
     mode: "branch",
     default_track: "careful",
     tracks: [
-      { name: "careful", executor: rosterExec("plan", { model: "opus-x" }) },
-      { name: "quick", executor: rosterExec("plan", { model: "sonnet-x" }) },
+      // Each track's roster names its own model (members[].model); the runs below record it.
+      { name: "careful", executor: rosterExec("careful") },
+      { name: "quick", executor: rosterExec("quick") },
     ],
     advance_on: "executor_success",
   },
@@ -104,7 +105,10 @@ const traceLine = (event_type: string, at: number, extra: Record<string, unknown
  * when the run has none), its lines between.
  */
 async function board(titles: string[], runs: Run[], moves: Move[] = []): Promise<string> {
-  const p = makeTracksProject({ manifests: ["plan"], stages: STAGES });
+  const p = makeTracksProject({ manifests: ["plan", "careful", "quick"], stages: STAGES });
+  for (const [name, model] of [["careful", "opus-x"], ["quick", "sonnet-x"]]) {
+    fs.appendFileSync(path.join(p.rosters[name]!, "roster.yaml"), `    model: ${model}\n`);
+  }
   const root = fs.mkdtempSync(path.join(p.dir, "records-"));
   const writeTrace = (id: string, run: Run, trace: Trace) => {
     const dir = path.join(root, id);

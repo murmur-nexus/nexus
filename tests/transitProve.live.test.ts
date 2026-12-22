@@ -21,7 +21,7 @@ test("--live runs each planted and control canary's judge once and measures its 
   const j = standInJudge();
   const tmp = useEmptyTmp();
   const out = path.join(freshDir("nexus-prove-out-"), "live");
-  const run = await prove(RESEARCH, [".", "--live", "--out", out], { proveLauncher: j.launcher, proveReports: j.store.reader });
+  const run = await prove(RESEARCH, [".", "--live", "--out", out], { proveLauncher: j.launcher, proveReports: j.store.reader, proveInstall: { run: async () => ({ exit: 0, stdout: "", stderr: "" }) } });
   assert.equal(run.code, 0, run.out + run.err);
   assert.equal(j.launches(), 4, "one live launch per copy");
   // The judge ran from a copy of the preset's folder: the preset itself was never written.
@@ -56,7 +56,7 @@ test("--live runs each planted and control canary's judge once and measures its 
   assert.match(judges[cleared + 1], /^ {6}edit\/card-\d+-1\.md:$/, "a control has no defect line");
 
   const handovers = section(run.out, "handovers");
-  assert.ok(handovers.includes("  live    Edit: runs capsules/editor-agent/murmur.yaml for 4 canaries; inference process, model sonnet"), handovers.join("\n"));
+  assert.ok(handovers.includes("  live    Edit: runs rosters/edit for 4 canaries; inference process, model sonnet (manifest)"), handovers.join("\n"));
 
   // The rejected cards went back to Synthesize, whose launch was refused: no second Edit launch.
   const doc = JSON.parse(fs.readFileSync(path.join(out, "report.json"), "utf8"));

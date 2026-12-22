@@ -110,7 +110,7 @@ test("S4: a stage that turns ready on a later check releases its cards", async (
     assert.ok(unready && unready.kind === "unready");
     assert.deepEqual(
       { number: unready.number, address: unready.address, capsule: unready.capsule, verdict: unready.verdict, host: unready.host, reason: unready.reason },
-      { number: 2, address: "Review", capsule: "manifest review/murmur.yaml", verdict: "refused", host: HOST, reason: "E-RUN-008 murmur/tool-git@0.3.0 — missing" },
+      { number: 2, address: "Review", capsule: "roster rosters/review", verdict: "refused", host: HOST, reason: "E-RUN-008 murmur/tool-git@0.3.0 — missing" },
     );
 
     s.clock.now = T0 + READINESS_RECHECK_MS - 1;
@@ -119,7 +119,7 @@ test("S4: a stage that turns ready on a later check releases its cards", async (
     s.clock.now = T0 + READINESS_RECHECK_MS;
     await s.gate.beforeTick();
     assert.equal(s.checks.length, 1);
-    assert.ok(s.seen.out.includes(`ready      Review  manifest review/murmur.yaml on ${HOST}\n`), s.seen.out);
+    assert.ok(s.seen.out.includes(`ready      Review  roster rosters/review on ${HOST}\n`), s.seen.out);
 
     const t2 = await s.engine.tick();
     assert.deepEqual(entries(t2, "dispatched").map((e) => [e.number, e.stage]), [[2, "Review"]]);
@@ -150,10 +150,10 @@ test("first-check printing: only what is not ready, its block on stderr; later o
   const s = await setup([reviewRefused, allReady]);
   try {
     await s.gate.start(reviewRefused(s.preset, s.p));
-    assert.equal(s.seen.out, `unready    Review  manifest review/murmur.yaml is refused on ${HOST}: E-RUN-008 murmur/tool-git@0.3.0 — missing\n`);
+    assert.equal(s.seen.out, `unready    Review  roster rosters/review is refused on ${HOST}: E-RUN-008 murmur/tool-git@0.3.0 — missing\n`);
     assert.equal(
       s.seen.err,
-      ["Review  refused  manifest review/murmur.yaml", "    error E-RUN-008  murmur/tool-git@0.3.0 — missing", "      Fix: mur install murmur/tool-git@0.3.0", ""].join("\n"),
+      ["Review  refused  roster rosters/review", "    error E-RUN-008  murmur/tool-git@0.3.0 — missing", "      Fix: mur install murmur/tool-git@0.3.0", ""].join("\n"),
     );
     s.clock.now += READINESS_RECHECK_MS;
     await s.gate.beforeTick();
@@ -161,7 +161,7 @@ test("first-check printing: only what is not ready, its block on stderr; later o
     assert.equal(s.seen.out.split("\n").length, 2, "an unchanged verdict prints nothing");
     s.clock.now += READINESS_RECHECK_MS;
     await s.gate.beforeTick();
-    assert.ok(s.seen.out.endsWith(`ready      Review  manifest review/murmur.yaml on ${HOST}\n`), s.seen.out);
+    assert.ok(s.seen.out.endsWith(`ready      Review  roster rosters/review on ${HOST}\n`), s.seen.out);
     assert.ok(!s.seen.out.includes("ready      Build"), "Build never changed");
   } finally {
     await s.board.close();
@@ -179,8 +179,8 @@ test("board records are written once per change, cardless, by the daemon id, wit
     assert.deepEqual(
       records.map((r) => [r.address, r.verdict, r.host, r.capsule, r.actor, r.errors.map((f) => f.code)]),
       [
-        ["Build", "ready", HOST, "manifest build/murmur.yaml", DAEMON, []],
-        ["Review", "refused", HOST, "manifest review/murmur.yaml", DAEMON, ["E-RUN-008"]],
+        ["Build", "ready", HOST, "roster rosters/build", DAEMON, []],
+        ["Review", "refused", HOST, "roster rosters/review", DAEMON, ["E-RUN-008"]],
       ],
     );
 
@@ -277,7 +277,7 @@ test("S6: a mur that goes away pauses the daemon, is recorded once per stage, an
     const written = (await events(s.board, "stage-readiness")).slice(before);
     assert.deepEqual(
       (await s.board.stageReadiness()).map((r) => [r.address, r.verdict, r.host, r.capsule, r.reason, r.errors, r.warnings]),
-      ["build", "review"].map((c) => [c === "build" ? "Build" : "Review", "unchecked", HOST, `manifest ${c}/murmur.yaml`, "There is no mur on $PATH.", [], 0]),
+      ["build", "review"].map((c) => [c === "build" ? "Build" : "Review", "unchecked", HOST, `roster rosters/${c}`, "There is no mur on $PATH.", [], 0]),
     );
     assert.equal(written.length, 2, "each capsule stage is recorded once");
     const list = await listed(s);
@@ -376,7 +376,7 @@ test("view: an address the preset binds with no verdict yet is held as not check
   const s = await setup([allReady], { daemon: false });
   try {
     const view = s.gate.view();
-    assert.deepEqual(view.holdFor("Build"), { address: "Build", capsule: "manifest build/murmur.yaml", verdict: "unchecked", host: HOST, reason: "not checked yet" });
+    assert.deepEqual(view.holdFor("Build"), { address: "Build", capsule: "roster rosters/build", verdict: "unchecked", host: HOST, reason: "not checked yet" });
     assert.equal(view.holdFor("Done"), null);
     assert.equal(view.holdFor("Nowhere"), null);
     await s.gate.start(allReady(s.preset, s.p));

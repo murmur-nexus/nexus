@@ -1,49 +1,12 @@
 import type { ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
 
-import {
-  launchFormation,
-  listRunningCapsules,
-  sendTask,
-  spawnCapsule,
-  spawnInstalledCapsule,
-  type CapsuleRecord,
-  type InstalledCapsule,
-  type LaunchedFormation,
-  type LaunchOptions,
-  type LaunchResult,
-} from "murmur-sdk-ts";
-import { parse as parseYaml } from "yaml";
-import { errorMessage } from "../../util.js";
+import { launchFormation, listRunningCapsules, type CapsuleRecord, type LaunchedFormation } from "murmur-sdk-ts";
 import { readRoster, type RosterMember } from "../preset/rosterMembers.js";
 
-// Launching one run (ADR 0017 d). A single capsule is `mur run --manifest`, or
-// `mur run --capsule --capsule-version` for an installed one, with its
-// workspace, context id and deadline, and then its briefing as one A2A task
-// under the same context id. A multi-member stage is `mur run --roster`
-// with the briefing file as its task, the card's workspace as its entry member's
-// `--workdir` and the card's context id as its `--context`. Either way the run's end is read from the
-// launched process's exit, which only this process can see: mur reports no
-// ended session's status in machine-readable form.
-
-interface SingleLaunchCommon {
-  /** The `--workdir`, or null for no workspace. */
-  workdir: string | null;
-  contextId: string;
-  deadlineSecs: number;
-  briefing: string;
-}
-
-/**
- * A single capsule by manifest (absolute path) or by installed coordinate. mur
- * finds an installed capsule in `<workdir>/.murmur/artifacts` (its own cwd's
- * without a workdir), then in `~/.murmur/artifacts`.
- */
-export type SingleLaunchRequest = SingleLaunchCommon &
-  ({ manifestPath: string; installed?: undefined } | { installed: InstalledCapsule; manifestPath?: undefined });
-
-/** What mur says when it refuses `--deadline` for a capsule that is not an agent (`E-IO-003`). */
-export const DEADLINE_NEEDS_AGENT = "--deadline requires an agent capsule";
+// Launching one run (ADR 0022): every model stage is `mur run --roster` with the briefing file as
+// its task, the card's workspace as its entry member's `--workdir` and the card's context id as
+// its `--context`. The run's end is read from the launched process's exit, which only this process
+// can see: mur reports no ended session's status in machine-readable form.
 
 export interface FormationLaunchRequest {
   /** The directory holding roster.yaml. */
@@ -90,9 +53,9 @@ export interface LaunchStamps {
  * `formation-start` event. Every path is as mur printed it; nexus computes none.
  */
 export interface RunSession {
-  /** The roster name; null for a single capsule. */
+  /** The roster name; null in a run recorded before ADR 0022 by a single capsule. */
   member: string | null;
-  /** True for the session whose report decides the run: a single capsule's own, a team's entry member. */
+  /** True for the session whose report decides the run: the team's entry member. */
   entry: boolean;
   sessionId: string;
   /** The records directory as mur named it (its trace.jsonl is inside); null when mur did not say. */
@@ -106,19 +69,18 @@ export interface RunSession {
 export interface LaunchedRun {
   runId: LaunchedRunId;
   /**
-   * The capsule sessions the run started: a single capsule's one, or a team's entry member first
-   * and then every other member in formation-line order. Empty for a script.
+   * The capsule sessions the run started: a team's entry member first and then every other
+   * member in formation-line order. Empty for a script.
    */
   sessions: RunSession[];
   /**
-   * The session whose task report decides the run: a single capsule's own session, a
-   * formation's entry member's. Transit reads the report by this id only. Null for a
+   * The session whose task report decides the run: the formation's entry member's. Transit reads the report by this id only. Null for a
    * script, which files no report.
    */
   reportSessionId: string | null;
-  /** The A2A task the briefing became; null for a formation, whose task is `--task`. */
+  /** Null: a formation's task is `--task`. Kept so run records written before ADR 0022 still read. */
   taskId: string | null;
-  /** `transit` when the capsule has no `inference:` block, so mur takes no `--deadline` and transit sends SIGTERM at it. */
+  /** `mur` for a formation, which takes `--deadline`; `transit` for a script, which transit ends at its deadline. */
   deadlineEnforcedBy: "mur" | "transit";
   /** The launch's start and ready marks; null for a script, which has no readiness. */
   readiness: LaunchStamps | null;
@@ -131,23 +93,7 @@ export interface LaunchedRun {
 }
 
 export interface RunLauncher {
-  launchSingle(req: SingleLaunchRequest): Promise<LaunchedRun>;
   launchFormation(req: FormationLaunchRequest): Promise<LaunchedRun>;
-}
-
-export type RunLaunchFailure = "task-refused";
-
-/** A run that started and was ended again before it took its task. */
-export class RunLaunchError extends Error {
-  readonly reason: RunLaunchFailure;
-  readonly sessionId: string | null;
-
-  constructor(reason: RunLaunchFailure, message: string, opts: { sessionId?: string | null; cause?: unknown } = {}) {
-    super(message, { cause: opts.cause });
-    this.name = "RunLaunchError";
-    this.reason = reason;
-    this.sessionId = opts.sessionId ?? null;
-  }
 }
 
 const ERROR_LINE = /^(?:\[[^\]]*\]\s*)?(error\[E-.*)$/;
@@ -159,22 +105,6 @@ export function firstErrorLine(lines: readonly string[]): string | null {
     if (match) return match[1];
   }
   return null;
-}
-
-/**
- * Whether mur accepts `--deadline` for this manifest: false only when it parses
- * as YAML and has no top-level `inference` key, since mur refuses a deadline
- * for a capsule that is not an agent (`E-IO-003`). Anything else is mur's to judge.
- */
-export function manifestTakesDeadline(manifestPath: string): boolean {
-  let parsed: unknown;
-  try {
-    parsed = parseYaml(readFileSync(manifestPath, "utf8"));
-  } catch {
-    return true;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return true;
-  return "inference" in parsed;
 }
 
 /** The members a roster.yaml declares, at least 1: the capsules its run reserves (ADR 0016). Throws RosterReadError when it cannot be read. */
@@ -222,85 +152,6 @@ function terminate(child: ChildProcess): void {
 }
 
 /**
- * Sends a launched single capsule its briefing and returns the run. Without
- * `takesDeadline`, transit sends SIGTERM at the deadline itself.
- */
-async function sendBriefing(
-  launched: LaunchResult,
-  readiness: LaunchStamps,
-  req: SingleLaunchRequest,
-  takesDeadline: boolean,
-  opts: { murBinary?: string; sendTimeoutMs: number; clock: () => number },
-): Promise<LaunchedRun> {
-  const child = launched.process;
-  let stoppedBy: RunEnd["stoppedByTransit"] = null;
-  let timer: NodeJS.Timeout | null = null;
-  const ended = watchEnd(child, () => launched.stderr.buffered, () => stoppedBy, opts.clock).finally(() => {
-    if (timer !== null) clearTimeout(timer);
-  });
-  if (!takesDeadline) {
-    timer = setTimeout(() => {
-      stoppedBy ??= "deadline";
-      terminate(child);
-    }, req.deadlineSecs * 1000);
-  }
-
-  let token: string | undefined;
-  let recordsDir: string | null = null;
-  try {
-    const running = await listRunningCapsules(opts.murBinary === undefined ? undefined : { murBinary: opts.murBinary });
-    const record = running.capsules.get(launched.sessionId);
-    token = record?.doorToken;
-    recordsDir = record?.recordsDir ?? null;
-  } catch {
-    // No listing: send without a token. An authenticated door then refuses, and that refusal is the reason.
-    // The session's records directory is then unknown.
-  }
-  let taskId: string;
-  try {
-    taskId = await sendTask(launched.url, req.briefing, {
-      contextId: req.contextId,
-      ...(token === undefined ? {} : { token }),
-      timeoutMs: opts.sendTimeoutMs,
-    });
-  } catch (err) {
-    stoppedBy ??= "stop";
-    terminate(child);
-    await ended;
-    const message = errorMessage(err);
-    throw new RunLaunchError("task-refused", `${launched.sessionId} did not take its briefing: ${message}`, {
-      sessionId: launched.sessionId,
-      cause: err,
-    });
-  }
-  return {
-    pid: child.pid ?? null,
-    runId: { sessionId: launched.sessionId },
-    sessions: [
-      {
-        member: null,
-        entry: true,
-        sessionId: launched.sessionId,
-        recordsDir,
-        workdirRoot: req.workdir,
-        capsule: launched.name,
-        version: launched.version,
-      },
-    ],
-    reportSessionId: launched.sessionId,
-    taskId,
-    deadlineEnforcedBy: takesDeadline ? "mur" : "transit",
-    readiness,
-    ended,
-    async stop() {
-      stoppedBy ??= "stop";
-      terminate(child);
-      await ended;
-    },
-  };
-}
-
-/**
  * A launched team's sessions: its entry member from the readiness line, then each peer from the
  * formation line. The SDK's formation launch lists no capsule, so a peer's records directory and
  * capsule come from one `mur ps --json` read, made only when there are peers. A failed read leaves
@@ -343,48 +194,13 @@ async function formationSessions(formation: LaunchedFormation, murBinary: string
 
 export interface SdkRunLauncherOptions {
   murBinary?: string;
-  /** Bound on the A2A send of a single capsule's briefing. */
-  sendTimeoutMs?: number;
   clock?: () => number;
 }
 
 /** The RunLauncher over murmur-sdk-ts. Every run is launched detached, so it outlives a driver that is stopped hard. */
 export function sdkRunLauncher(opts: SdkRunLauncherOptions = {}): RunLauncher {
   const clock = opts.clock ?? Date.now;
-  const sendTimeoutMs = opts.sendTimeoutMs ?? 30_000;
-  const brief = (launched: LaunchResult, readiness: LaunchStamps, req: SingleLaunchRequest, takesDeadline: boolean) =>
-    sendBriefing(launched, readiness, req, takesDeadline, { ...(opts.murBinary === undefined ? {} : { murBinary: opts.murBinary }), sendTimeoutMs, clock });
   return {
-    async launchSingle(req) {
-      const base: LaunchOptions = {
-        ...(req.workdir === null ? {} : { workdir: req.workdir }),
-        context: req.contextId,
-        detached: true,
-        ...(opts.murBinary === undefined ? {} : { murBinary: opts.murBinary }),
-      };
-      if (req.installed === undefined) {
-        const takesDeadline = manifestTakesDeadline(req.manifestPath);
-        const startedAt = clock();
-        const launched = await spawnCapsule(req.manifestPath, { ...base, ...(takesDeadline ? { deadline: req.deadlineSecs } : {}) });
-        const readyAt = clock();
-        return brief(launched, { startedAt, readyAt }, req, takesDeadline);
-      }
-      // Whether an installed capsule is an agent is read from mur's refusal, not from the artifact in its store.
-      let launched: LaunchResult;
-      let takesDeadline = true;
-      let startedAt = clock();
-      try {
-        launched = await spawnInstalledCapsule(req.installed, { ...base, deadline: req.deadlineSecs });
-      } catch (err) {
-        if (!(err instanceof Error) || !err.message.includes(DEADLINE_NEEDS_AGENT)) throw err;
-        takesDeadline = false;
-        startedAt = clock();
-        launched = await spawnInstalledCapsule(req.installed, base);
-      }
-      const readyAt = clock();
-      return brief(launched, { startedAt, readyAt }, req, takesDeadline);
-    },
-
     async launchFormation(req) {
       const startedAt = clock();
       const formation = await launchFormation(req.rosterDir, {

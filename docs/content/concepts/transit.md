@@ -7,7 +7,7 @@ work to do.
 |---|---|
 | Board | A project folder with a preset at `.nexus/transit/preset.yaml` |
 | Preset | The board's shape: its stages in order, the fields a card carries, the files stages may attach |
-| Stage | One step. It runs a capsule, a team, or a shell script, or runs nothing and waits for a person |
+| Stage | One step. It runs a team of capsules named in a roster folder (one capsule is a team of one), or a shell script, or runs nothing and waits for a person |
 | Card | One piece of work: a title and the fields the preset declares. It sits in one stage at a time |
 | Briefing | The task a stage's capsule receives, filled in from the stage's template with the card's details |
 | Deliverable | A file a stage attached to the card, for later stages and for you to read |
@@ -67,15 +67,13 @@ CPU runs short: the next cards wait instead.
 
 ### What a run is expected to need
 
-Each stage address (`Stage`, or `Stage.track`) keeps a profile for the capsule it runs. A changed
-manifest file starts a new profile.
+Each stage address (`Stage`, or `Stage.track`) keeps a profile for the roster it runs. A changed
+`roster.yaml`, or a changed `murmur.yaml` of a `source:` member, starts a new profile.
 
 | Run | Until three runs are measured | From then on |
 |---|---|---|
 | The stage sets [`expected_memory`](../reference/preset.md#stage-keys) | that size for the whole run, a team's included, and the capsule's caps for cores | the 90th percentile of the newest 20 measured runs: their peak memory, and the cores each used on average over its run |
-| A capsule from a manifest file | its caps: `capabilities.resources.cgroup_memory_bytes` (4 GiB when it declares none) and `cgroup_cpu_percent` ÷ 100 cores (1 when it declares none) | the same |
-| An installed capsule | 4 GiB and 1 core, mur's defaults: its manifest is not readable outside mur | the same |
-| A mur roster (team) | 4 GiB and 1 core for each member it declares, for the same reason | the same |
+| A roster | the sum of its members' caps. A `source:` member's are its manifest's `capabilities.resources.cgroup_memory_bytes` (4 GiB when it declares none) and `cgroup_cpu_percent` ÷ 100 cores (1 when it declares none). An installed member's are 4 GiB and 1 core, mur's defaults: its manifest is not readable outside mur | the same |
 
 An expected peak that is not measured yet is a guess, so it does not hold a run on an idle machine:
 when no Transit capsule runs anywhere on the machine and memory is above the reserve, the run starts.
@@ -127,7 +125,8 @@ capsule's caps.
 
 ### When a run reaches its memory limit
 
-A capsule's memory limit is its manifest's `capabilities.resources.cgroup_memory_bytes`. When a
+A capsule's memory limit is its manifest's `capabilities.resources.cgroup_memory_bytes`; the board
+raises the limit of the roster's lead, when every member of the roster is a `source:` member. When a
 command of the run needs more, the kernel kills it. The driver sees the kill in either of two
 places:
 
@@ -155,7 +154,8 @@ of a stage, counted from the visit's start or the newest `retry`, `rerun` or `re
 kill stalls the card, in case the stage leaks memory; `retry` allows two more raises.
 
 The board keeps what it learned in [`learned-limits.json`](../reference/cli.md#memory-limits-the-board-learns),
-by stage address and capsule name. Every later run of that stage starts at the learned limit, on any
+by stage address and capsule name. A raised run launches a copy of the roster under the system
+temp folder, so nothing in the project is written. Every later run of that stage starts at the learned limit, on any
 host that has the file. Each raise writes a `memory-raised` event and a `raised` line to the
 driver's output; neither needs a person.
 

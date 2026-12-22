@@ -1,6 +1,7 @@
-// Test helpers for the Transit driver: a temp project holding a capsule
-// manifest, a briefing template and a preset built from a short spec, and
-// cards seeded straight into its board.
+// Test helpers for the Transit driver: a temp project holding a capsule folder and the
+// one member roster that binds it (ADR 0022: every model stage binds a roster folder), a
+// briefing template and a preset built from a short spec, and cards seeded straight into
+// its board.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,7 +21,7 @@ inference:
 /** AGENT_MANIFEST with `lifecycle.conversation: threaded`: a run of it keeps a conversation, so it can be resumed. */
 export const THREADED_AGENT_MANIFEST = AGENT_MANIFEST + "lifecycle:\n  conversation: threaded\n";
 
-/** No `inference:` block: mur takes no --deadline for it. */
+/** No `inference:` block: a capsule that runs no model. */
 export const PLAIN_MANIFEST = `name: local/stub-tool
 version: 0.1.0
 `;
@@ -38,7 +39,13 @@ Notes from other stages:
 
 export interface StageSpec {
   name: string;
-  /** Default "manifest": the project's capsule/murmur.yaml. `null` is a stage where nothing runs. A path is relative to the preset file. */
+  /**
+   * Default "manifest": the one member roster `rosters/capsule`, whose member `lead` is the
+   * project's `capsule/` folder. "plain-manifest": `rosters/plain`, whose member is
+   * `capsule-plain/`. `{ capsule, version }`: a one member roster of that installed capsule, at
+   * `rosters/installed-<n>`. `{ path }` is relative to the preset file (the panel roster is
+   * written beside it). `null` is a stage where nothing runs.
+   */
   roster?: "manifest" | "plain-manifest" | { path: string } | { capsule: string; version: string } | null;
   /** `true`: apply and reverse are both `true`. */
   script?: boolean | { apply: string; reverse?: string; timeoutSecs?: number };
@@ -120,8 +127,12 @@ export interface RunProjectSpec {
 export interface RunProject {
   dir: string;
   presetFile: string;
+  /** `capsule/murmur.yaml`: the manifest of the default roster's one member. */
   manifest: string;
+  /** `capsule-plain/murmur.yaml`. */
   plainManifest: string;
+  /** `rosters/capsule`: the default roster's folder. */
+  roster: string;
   /** The tmpdir provider's root. */
   workspaceRoot: string;
   /**
@@ -148,8 +159,8 @@ function stageYaml(stage: StageSpec, workspaceRoot: string, otherWorkspaceRoot: 
     out.mode = "branch";
     out.default_track = "a";
     out.tracks = [
-      { name: "a", executor: { type: "roster", roster: { manifest: "../../capsule/murmur.yaml" }, template: "../../templates/brief.md", stage_intent: "a" } },
-      { name: "b", executor: { type: "roster", roster: { manifest: "../../capsule/murmur.yaml" }, template: "../../templates/brief.md", stage_intent: "b" } },
+      { name: "a", executor: { type: "roster", roster: { path: "../../rosters/capsule" }, template: "../../templates/brief.md", stage_intent: "a" } },
+      { name: "b", executor: { type: "roster", roster: { path: "../../rosters/capsule" }, template: "../../templates/brief.md", stage_intent: "b" } },
     ];
   } else if (stage.script) {
     const script = stage.script === true ? { apply: "true" } : stage.script;
@@ -164,10 +175,12 @@ function stageYaml(stage: StageSpec, workspaceRoot: string, otherWorkspaceRoot: 
   } else {
     const roster =
       stage.roster === undefined || stage.roster === "manifest"
-        ? { manifest: "../../capsule/murmur.yaml" }
+        ? { path: "../../rosters/capsule" }
         : stage.roster === "plain-manifest"
-          ? { manifest: "../../capsule/plain.yaml" }
-          : stage.roster;
+          ? { path: "../../rosters/plain" }
+          : "capsule" in stage.roster
+            ? { path: `../../rosters/${installedRosterName(stage.roster)}` }
+            : stage.roster;
     out.executor = {
       type: "roster",
       roster,
@@ -216,14 +229,47 @@ function stageYaml(stage: StageSpec, workspaceRoot: string, otherWorkspaceRoot: 
   return out;
 }
 
+/** The text of a roster.yaml with one `source:` member, `name`, the entry. */
+export function sourceRosterYaml(source: string, name = "lead", extra = ""): string {
+  return `roster_version: 1\nmembers:\n  - name: ${name}\n    source: ${source}\n    entry: true\n${extra}`;
+}
+
+/**
+ * A capsule folder at `<dir>/<folder>` holding `manifestText` as murmur.yaml and an empty
+ * murmur.lock, and the one member roster at `<dir>/rosters/<roster>` that binds it. Returns the
+ * manifest and the roster folder.
+ */
+export function writeSourceRoster(dir: string, folder: string, roster: string, manifestText: string, member = "lead"): { manifest: string; roster: string } {
+  const capsuleDir = path.join(dir, folder);
+  fs.mkdirSync(capsuleDir, { recursive: true });
+  const manifest = path.join(capsuleDir, "murmur.yaml");
+  fs.writeFileSync(manifest, manifestText);
+  fs.writeFileSync(path.join(capsuleDir, "murmur.lock"), "");
+  const rosterDir = path.join(dir, "rosters", roster);
+  fs.mkdirSync(rosterDir, { recursive: true });
+  fs.writeFileSync(path.join(rosterDir, "roster.yaml"), sourceRosterYaml(path.relative(rosterDir, capsuleDir), member));
+  return { manifest, roster: rosterDir };
+}
+
+/** The folder name under `rosters/` of the one member roster of an installed capsule. */
+function installedRosterName(installed: { capsule: string; version: string }): string {
+  return `installed-${installed.capsule.replace(/[^a-z0-9]+/g, "-")}-${installed.version.replace(/[^a-z0-9]+/g, "-")}`;
+}
+
 export function makeRunProject(spec: RunProjectSpec): RunProject {
   const dir = makeProject("transit-run");
   const workspaceRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-transit-run-ws-")));
-  fs.mkdirSync(path.join(dir, "capsule"), { recursive: true });
-  const manifest = path.join(dir, "capsule", "murmur.yaml");
-  const plainManifest = path.join(dir, "capsule", "plain.yaml");
-  fs.writeFileSync(manifest, spec.manifest ?? AGENT_MANIFEST);
-  fs.writeFileSync(plainManifest, PLAIN_MANIFEST);
+  const { manifest, roster } = writeSourceRoster(dir, "capsule", "capsule", spec.manifest ?? AGENT_MANIFEST);
+  const plainManifest = writeSourceRoster(dir, "capsule-plain", "plain", PLAIN_MANIFEST).manifest;
+  for (const s of spec.stages) {
+    if (typeof s.roster !== "object" || s.roster === null || !("capsule" in s.roster)) continue;
+    const rosterDir = path.join(dir, "rosters", installedRosterName(s.roster));
+    fs.mkdirSync(rosterDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(rosterDir, "roster.yaml"),
+      `roster_version: 1\nmembers:\n  - name: lead\n    capsule: ${s.roster.capsule}\n    version: ${JSON.stringify(s.roster.version)}\n    entry: true\n`,
+    );
+  }
   fs.mkdirSync(path.join(dir, "templates"), { recursive: true });
   fs.writeFileSync(path.join(dir, "templates", "brief.md"), spec.template ?? TEMPLATE);
   if (spec.stages.some((s) => typeof s.roster === "object" && s.roster !== null && "path" in s.roster)) writePanelRoster(dir);
@@ -249,7 +295,7 @@ export function makeRunProject(spec: RunProjectSpec): RunProject {
   const presetFile = path.join(dir, ".nexus", "transit", "preset.yaml");
   fs.mkdirSync(path.dirname(presetFile), { recursive: true });
   fs.writeFileSync(presetFile, stringify(preset));
-  return { dir, presetFile, manifest, plainManifest, workspaceRoot, otherWorkspaceRoot };
+  return { dir, presetFile, manifest, plainManifest, roster, workspaceRoot, otherWorkspaceRoot };
 }
 
 /** Admits every roster and installed capsule without running mur. */
@@ -289,7 +335,7 @@ export function dmn(n: number): string {
 }
 
 export interface TracksProjectSpec {
-  /** One agent manifest per name, at `<dir>/capsule/<name>.yaml`. */
+  /** One agent capsule per name, at `<dir>/capsule/<name>/murmur.yaml`, bound by the one member roster `<dir>/rosters/<name>`. */
   manifests: string[];
   /** Raw preset stages, written as given; see `rosterExec`. */
   stages: Record<string, unknown>[];
@@ -307,14 +353,16 @@ export interface TracksProject {
   presetFile: string;
   /** Absolute manifest path per name. */
   manifests: Record<string, string>;
+  /** Absolute roster folder per name. */
+  rosters: Record<string, string>;
   workspaceRoot: string;
 }
 
-/** A roster executor for `manifest` (a name given to makeTracksProject), as preset YAML. */
+/** A roster executor for the roster of `manifest` (a name given to makeTracksProject), as preset YAML. */
 export function rosterExec(manifest: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     type: "roster",
-    roster: { manifest: `../../capsule/${manifest}.yaml` },
+    roster: { path: `../../rosters/${manifest}` },
     template: "../../templates/brief.md",
     stage_intent: `Do the ${manifest} work.`,
     ...extra,
@@ -325,11 +373,11 @@ export function rosterExec(manifest: string, extra: Record<string, unknown> = {}
 export function makeTracksProject(spec: TracksProjectSpec): TracksProject {
   const dir = makeProject("transit-tracks");
   const workspaceRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-transit-run-ws-")));
-  fs.mkdirSync(path.join(dir, "capsule"), { recursive: true });
   const manifests: Record<string, string> = {};
+  const rosters: Record<string, string> = {};
   for (const name of spec.manifests) {
-    manifests[name] = path.join(dir, "capsule", `${name}.yaml`);
-    fs.writeFileSync(manifests[name], spec.manifestText?.[name] ?? `name: local/${name}\nversion: 0.1.0\ninference:\n  model: stub\n`);
+    const text = spec.manifestText?.[name] ?? `name: local/${name}\nversion: 0.1.0\ninference:\n  model: stub\n`;
+    ({ manifest: manifests[name], roster: rosters[name] } = writeSourceRoster(dir, path.join("capsule", name), name, text));
   }
   fs.mkdirSync(path.join(dir, "templates"), { recursive: true });
   fs.writeFileSync(path.join(dir, "templates", "brief.md"), TEMPLATE);
@@ -341,7 +389,7 @@ export function makeTracksProject(spec: TracksProjectSpec): TracksProject {
   const presetFile = path.join(dir, ".nexus", "transit", "preset.yaml");
   fs.mkdirSync(path.dirname(presetFile), { recursive: true });
   fs.writeFileSync(presetFile, stringify(preset));
-  return { dir, presetFile, manifests, workspaceRoot };
+  return { dir, presetFile, manifests, rosters, workspaceRoot };
 }
 
 /** A card at Build, whose `apply` script one tick has dispatched for real (`/bin/sh`), and the engine that holds it. */

@@ -1,6 +1,8 @@
 // selectCandidates: which keys a tick may claim, furthest along first, and stage concurrency.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 
 import { checkRule } from "../src/transit/admission/index.js";
 import type { Card, Lease, Report, VisitCounts } from "../src/transit/board/index.js";
@@ -83,7 +85,7 @@ test("orders by stage index descending, then position, then number; skips what c
     [[gone.cardId, 'stage "Gone" is not in the preset']],
   );
   const inst = candidates.find((c) => c.card.cardId === installed.cardId)!;
-  assert.equal(inst.executor.type === "roster" && inst.executor.roster.kind, "installed");
+  assert.equal(inst.executor.type === "roster" && path.basename(inst.executor.roster.dir), "installed-local-x-0-1-0");
 });
 
 test("runningAtStage counts cards by their stage and its tracks", () => {
@@ -101,6 +103,13 @@ function report(cardId: string, track: string, visit: number): Report {
     reportId: `rpt_${cardId}_${track}_${visit}`, cardId, stage: "Panel", sessionId: "ses_x", formationId: null, scriptId: null,
     outcome: "success", summary: null, extra: null, track, visit, at: 0,
   };
+}
+
+/** The one member roster `<dir>/rosters/judge`, whose entry is the installed capsule local/judge 0.1.0. */
+function writeJudgeRoster(dir: string): void {
+  const rosterDir = path.join(dir, "rosters", "judge");
+  fs.mkdirSync(rosterDir, { recursive: true });
+  fs.writeFileSync(path.join(rosterDir, "roster.yaml"), "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/judge\n    version: 0.1.0\n    entry: true\n");
 }
 
 async function tracksPreset() {
@@ -122,7 +131,7 @@ async function tracksPreset() {
         mode: "branch",
         default_track: "inst",
         tracks: [
-          { name: "inst", executor: { ...rosterExec("m"), roster: { capsule: "local/judge", version: "0.1.0" } } },
+          { name: "inst", executor: rosterExec("judge") },
           { name: "m", executor: rosterExec("m") },
         ],
         advance_on: "executor_success",
@@ -141,6 +150,7 @@ async function tracksPreset() {
       { name: "Merge", join: "all", executor: null, advance_on: "manual" },
     ],
   });
+  writeJudgeRoster(project.dir);
   return loadTestPreset(project.presetFile);
 }
 
@@ -186,7 +196,7 @@ test("S11: what cannot run is skipped, naming the track or visit, and yields no 
     ],
   );
   const picked = candidates.find((c) => c.card.cardId === inst.cardId)!;
-  assert.equal(picked.executor.type === "roster" && picked.executor.roster.kind, "installed");
+  assert.equal(picked.executor.type === "roster" && path.basename(picked.executor.roster.dir), "judge");
 });
 
 test("a fan-out stage with an installed track yields every track as a candidate", async () => {
@@ -198,22 +208,23 @@ test("a fan-out stage with an installed track yields every track as a candidate"
         mode: "fan_out",
         tracks: [
           { name: "m", executor: rosterExec("m") },
-          { name: "inst", executor: { ...rosterExec("m"), roster: { capsule: "local/judge", version: "0.1.0" } } },
+          { name: "inst", executor: rosterExec("judge") },
         ],
         advance_on: "executor_success",
       },
       { name: "FanJoin", join: "all", executor: null, advance_on: "manual" },
     ],
   });
+  writeJudgeRoster(project.dir);
   const preset = await loadTestPreset(project.presetFile);
   const fan = card("Fan", 0);
   const { candidates, skipped } = selectCandidates({ preset, cards: [fan], live: [], needsHuman: new Set() });
   assert.deepEqual(skipped, []);
   assert.deepEqual(
-    candidates.map((c) => [c.address, c.mode, c.executor.type === "roster" ? c.executor.roster.kind : c.executor.type]),
+    candidates.map((c) => [c.address, c.mode, c.executor.type === "roster" ? path.basename(c.executor.roster.dir) : c.executor.type]),
     [
-      ["Fan.m", "fan_out", "manifest"],
-      ["Fan.inst", "fan_out", "installed"],
+      ["Fan.m", "fan_out", "m"],
+      ["Fan.inst", "fan_out", "judge"],
     ],
   );
 });

@@ -1,4 +1,4 @@
-// c4598692: two runtime-rust-sdlc cards that both add a changelog entry run Build at once and both merge. The real Route, Guard
+// c4598692: two preset-runtime-rust-sdlc cards that both add a changelog entry run Build at once and both merge. The real Route, Guard
 // and Ship scripts run on the boards of rustSdlcGithub.ts, against its stand-in GitHub, with a `cargo` that does nothing.
 // The rebase alone is in transitPresets.rustSdlc.changelogRebase.test.ts, and Nexus's own before Build (S7) in
 // transitRun.rebaseOnStart.test.ts.
@@ -106,7 +106,7 @@ async function tickFromRoute(w: World, declared: string[][]) {
   }
 }
 
-describe("runtime-rust-sdlc changelogs", { concurrency: 8 }, () => {
+describe("preset-runtime-rust-sdlc changelogs", { concurrency: 8 }, () => {
 test("S1: two cards that both add a changelog entry run Build at once, and both merge with both entries on the trunk", async () => {
   const w = world("changelog-s1");
   startFrom(w, { [LOG]: OLD });

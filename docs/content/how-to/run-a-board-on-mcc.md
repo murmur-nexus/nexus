@@ -4,7 +4,7 @@ MCC, the Murmur Capsule Cloud, runs a [Transit](../concepts/transit.md) board fo
 starts, so your own machine does not have to stay on. One command, `mcc board send`, starts the box,
 sends your credentials to it and puts a preset's board on it, cloned from your GitHub repository.
 You add cards over SSH, follow the board from your machine, and bring the board and its records
-home when it is done. This article runs the shipped `runtime-rust-sdlc` preset, which takes a change
+home when it is done. This article runs the shipped `preset-runtime-rust-sdlc` preset, which takes a change
 to a Rust command line project to a merged pull request.
 
 ??? definition "What is an MCC box?"
@@ -14,7 +14,7 @@ to a Rust command line project to a merged pull request.
 
     - **Lifetime:** at most 24 hours for a board. The box also stops 30 minutes after it loses contact with MCC.
     - **Idle:** a box with no running card at the end of a paid hour is released, and its disk is deleted, unless you choose `hold` or `keep`. Step 4 sets `hold`.
-    - **Size:** small, medium or large, set by the number of capsules the preset runs. 1 capsule is small, 2 or 3 medium, 4 to 6 large. `runtime-rust-sdlc` runs 6 capsules, so its box is large.
+    - **Size:** small, medium or large, set by the number of capsules the preset runs. 1 capsule is small, 2 or 3 medium, 4 to 6 large. `preset-runtime-rust-sdlc` runs 6 capsules, so its box is large.
 
 ---
 
@@ -90,7 +90,7 @@ and has:
 - a committed `Cargo.lock`
 - an `AGENTS.md`
 
-`<presets>/runtime-rust-sdlc/proving/project/` is a small project that has both. The preset's
+`<presets>/preset-runtime-rust-sdlc/proving/project/` is a small project that has both. The preset's
 `README.md` says what each stage does.
 
 ### Check the GitHub token
@@ -101,7 +101,7 @@ new folder, install the preset there and run the check:
 
 ```bash
 git clone https://github.com/<owner>/<repo>.git token-check
-nexus transit preset install <presets>/runtime-rust-sdlc --project token-check --yes \
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project token-check --yes \
   --set github_repo=<owner>/<repo>
 bash token-check/.nexus/transit/scripts/board.sh preflight
 ```
@@ -139,7 +139,7 @@ Send the preset with a board id of your choice, the repository to clone, and the
 board pushes to:
 
 ```bash
-mcc board send <presets>/runtime-rust-sdlc --board demo \
+mcc board send <presets>/preset-runtime-rust-sdlc --board demo \
   --repo https://github.com/<owner>/<repo> \
   --set github_repo=<owner>/<repo>
 ```
@@ -161,7 +161,7 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       runtime-rust-sdlc@0.26.0, 6 capsules
+  Preset       preset-runtime-rust-sdlc@0.27.0, 6 capsules
   Needs        mur >=0.16.0 and nexus >=0.5.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.
@@ -347,8 +347,8 @@ To end a board without its results, run `mcc box release board-demo`; that leave
 | Credentials | `CLAUDE_CODE_OAUTH_TOKEN` and `GITHUB_TOKEN` in your mur config. mcc sends them by name after your yes and never prints a value |
 | Another token name | `--credential GITHUB_TOKEN=<LOCAL>` sends `LOCAL` as `GITHUB_TOKEN` |
 | Check the token | `board.sh preflight` in a clone with the preset installed asks GitHub whether the token works, before you pay for a box |
-| Send | `mcc board send <presets>/runtime-rust-sdlc --board <id> --repo <url> --set github_repo=<owner>/<repo>` prints a plan and asks one yes, on a terminal |
-| Box | Sized by the preset's capsules. small, medium or large. `runtime-rust-sdlc` takes a large box |
+| Send | `mcc board send <presets>/preset-runtime-rust-sdlc --board <id> --repo <url> --set github_repo=<owner>/<repo>` prints a plan and asks one yes, on a terminal |
+| Box | Sized by the preset's capsules. small, medium or large. `preset-runtime-rust-sdlc` takes a large box |
 | Lifetime | At most 24 hours, then the box stops itself. It also stops 30 minutes after it loses contact with MCC |
 | Idle box | Released with its disk at the end of a paid hour, unless you ran `mcc box hold board-<id>` or `mcc box keep board-<id>` |
 | Add a card | `ssh board-<id>`, then `nexus transit add … --project .` in `~/.nexus/transit/boards/<id>` |

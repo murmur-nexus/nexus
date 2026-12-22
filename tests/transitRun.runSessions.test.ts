@@ -1,6 +1,7 @@
 // The sessions a run started go on its start event exactly as the launcher returned
-// them (9ec3df39): a single capsule's one session on `capsule-spawned`, a team's entry
-// member and every other member on `formation-start`. The fake launcher stands in for mur.
+// them (9ec3df39): every model stage is a team (ADR 0022), so `formation-start` carries a
+// one member roster's one session, and a team's entry member and every other member. The
+// fake launcher stands in for mur.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -20,22 +21,25 @@ async function setup(spec: RunProjectSpec, launcher: FakeLauncher): Promise<{ bo
   return { board, tick: () => engine.tick() };
 }
 
-test("a single capsule's capsule-spawned carries exactly the launcher's one session", async () => {
+test("a one member roster's formation-start carries exactly the launcher's one session, the entry's", async () => {
   const launcher = fakeLauncher();
   const s = await setup({ stages: [{ name: "Build" }] }, launcher);
   try {
     await s.tick();
     const [card] = await s.board.listCards();
     const events = await s.board.listEvents({ cardId: card!.cardId });
-    const spawned = events.find((e) => e.kind === "capsule-spawned")!;
+    assert.equal(events.some((e) => e.kind === "capsule-spawned"), false, "no single capsule start");
+    const start = events.find((e) => e.kind === "formation-start")!;
     const launch = launcher.launches[0]!;
     assert.equal(launch.sessions.length, 1);
-    assert.deepEqual((spawned.payload as { sessions: unknown }).sessions, launch.sessions);
-    assert.equal(launch.sessions[0]!.sessionId, launch.runId.sessionId);
+    assert.deepEqual((start.payload as { sessions: unknown }).sessions, launch.sessions);
+    assert.equal(launch.sessions[0]!.sessionId, launch.reportSessionId);
+    assert.equal(launch.sessions[0]!.entry, true);
     // Read back, the run's one session is that one.
     const [run] = cardRunRecords(events, []);
     assert.deepEqual(run!.sessions, launch.sessions);
     assert.equal(run!.run, 1);
+    assert.equal(run!.kind, "formation");
   } finally {
     launcher.endAll();
     await s.board.close();

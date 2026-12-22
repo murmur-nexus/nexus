@@ -138,8 +138,7 @@ test("S3: Verify's exit 99 sends the card back to Build with its output as the n
     // Build runs again, briefed with the refusal.
     await s.engine.tick();
     const rerun = s.launcher.launches[1];
-    assert.ok(rerun.kind === "single");
-    assert.ok(rerun.request.briefing.includes(`- from Verify: ${NOTE}`), rerun.request.briefing);
+    assert.ok(rerun.briefing.includes(`- from Verify: ${NOTE}`), rerun.briefing);
 
     // Verify passes the second time: its success clears the note it left.
     s.launcher.end(1);

@@ -1,4 +1,4 @@
-// 26c10781: runtime-rust-sdlc pushes commits unsigned, whatever the host's git signs (S8), and preflight names what the
+// 26c10781: preset-runtime-rust-sdlc pushes commits unsigned, whatever the host's git signs (S8), and preflight names what the
 // token and this host lack before the board starts (S9). S1 to S7 are in transitPresets.rustSdlc.github.test.ts and
 // .githubChecks.
 import { describe, test } from "node:test";
@@ -12,7 +12,7 @@ import type { GithubState } from "./support/murToolGithub.js";
 import { ENV, ORIGIN, bash, git, world, write, type Ran, type World } from "./support/rustSdlcGithub.js";
 
 // Each test has its own folders and waits on processes, so they run side by side.
-describe("runtime-rust-sdlc without gh", { concurrency: 8 }, () => {
+describe("preset-runtime-rust-sdlc without gh", { concurrency: 8 }, () => {
 test("S8: signed commits are pushed unsigned with the same trees, authors, dates and messages, whatever the host's git signs", async () => {
   const w = world("s8");
   // A git that signs: a gpg that prints a signature, and commit.gpgsign on.

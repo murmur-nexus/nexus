@@ -23,7 +23,7 @@ const ORIGINAL_MACHINE = process.env.NEXUS_TRANSIT_MACHINE_FILE;
 process.env.NEXUS_TRANSIT_MACHINE_FILE = MACHINE_FILE;
 const LIBRARY = path.join(TMP, "lib");
 writePackage(LIBRARY, "agent", capsulePackage("agent", ["murmur/tool-read@0.3.0"]));
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   if (ORIGINAL_MACHINE === undefined) delete process.env.NEXUS_TRANSIT_MACHINE_FILE;

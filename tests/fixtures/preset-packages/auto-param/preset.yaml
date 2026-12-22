@@ -17,7 +17,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: capsules/probe/murmur.yaml }
+      roster: { path: rosters/probe }
       template: templates/briefing.md
       stage_intent: "Do the work."
     advance_on: executor_success

@@ -1,6 +1,7 @@
-// ec4ba9a4: runtime-rust-sdlc 0.22.0 installs both manifest sets by default; `transport`
-// picks the one that runs. Switching it on a committed board adds and removes no file,
-// and readiness (install and `nexus transit doctor`) pins and doctors only the active
+// ec4ba9a4: preset-runtime-rust-sdlc (runtime-rust-sdlc before 0.27.0) installs both manifest
+// sets by default; `transport` picks the one that runs: since 0.27.0 (d565e242) it is the source:
+// of each of the six one member rosters, and doctor runs in the roster folders. Switching it on a
+// committed board adds and removes no file, and readiness (install and `nexus transit doctor`) pins and doctors only the active
 // set. `install_set1_process` / `install_set2_http` leave a set out; leaving one
 // out on a reinstall removes its unchanged files and keeps an edited one. A `transport`
 // naming a set left out is refused before anything is written, naming the setting.
@@ -23,7 +24,7 @@ import { INSTALL_RECORD, MACHINE_INSTALL_RECORD } from "../src/transit/presetPac
 import { makeRepo, type TestRepo } from "./support/gitRepo.js";
 import { installMurStub } from "./support/murStub.js";
 
-const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc");
+const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-rsdlc-sets-test-")));
 const stub = installMurStub({ murVersion: "99.0.0" });
 const repos: TestRepo[] = [];
@@ -48,8 +49,11 @@ const MACHINE = {
 const BASE = { ...MACHINE, github_repo: "example/tally" };
 
 const ROLES = ["builder", "planner", "reviewer", "shipper", "verifier"];
-const setFiles = (set: string): string[] => ROLES.flatMap((r) => [`capsules/${set}/${r}/murmur.lock`, `capsules/${set}/${r}/murmur.yaml`]).sort();
+// d565e242: each role folder holds its instructions.md beside the manifest and lock.
+const setFiles = (set: string): string[] =>
+  ROLES.flatMap((r) => [`capsules/${set}/${r}/instructions.md`, `capsules/${set}/${r}/murmur.lock`, `capsules/${set}/${r}/murmur.yaml`]).sort();
 const SET1 = setFiles("set1-process");
+const ROSTERS = ["plan", "build", "review-standard", "review-careful", "verify", "ship-rescue"];
 const SET2 = setFiles("set2-http");
 
 interface Call {
@@ -212,16 +216,25 @@ test("S2: switching transport on a committed board adds and removes no file; onl
     assert.ok(r.calls.every((c) => !(c.cwd ?? "").includes(`/capsules/${other}/`)), JSON.stringify(r.calls));
     assert.match(r.out, /^readiness$/m);
     assert.match(r.out, /^ {2}6 ready, 0 refused, 0 unchecked of 6 capsule stages and tracks on test-host$/m);
-    const doctored = stub.doctorRuns().slice(before).map((d) => d.cwd);
-    assert.ok(doctored.length > 0);
-    assert.ok(doctored.every((cwd) => cwd.includes(`/capsules/${to}/`)), doctored.join("\n"));
+    // d565e242: doctor runs in each of the six roster folders, whose one member's source: names the active set.
+    const doctored = stub.doctorRuns().slice(before).map((d) => path.relative(transit(repo.dir), d.cwd).split(path.sep).join("/"));
+    assert.deepEqual([...new Set(doctored)].sort(), ROSTERS.map((r) => `rosters/${r}`).sort());
+    for (const r of ROSTERS) {
+      const text = fs.readFileSync(transit(repo.dir, "rosters", r, "roster.yaml"), "utf8");
+      assert.match(text, new RegExp(`^ +source: \\.\\./\\.\\./capsules/${to}/[a-z]+$`, "m"), r);
+      assert.doesNotMatch(text, new RegExp(other), r);
+    }
 
-    const status = porcelain(repo);
-    assert.ok(status.length > 0);
-    for (const l of status) assert.match(l, /^ M /, status.join("\n"));
-    assert.ok(status.includes(" M .nexus/transit/preset.yaml"), status.join("\n"));
-    assert.ok(status.includes(" M .nexus/transit/.preset-install.json"), status.join("\n"));
-    assert.equal(walk(transit(repo.dir, "capsules", other)).length, 10);
+    // d565e242: the switch changes the six roster.yaml sources, board.conf's RSDLC_TRANSPORT and the record; preset.yaml names no set.
+    assert.deepEqual(
+      porcelain(repo).sort(),
+      [
+        " M .nexus/transit/.preset-install.json",
+        ...ROSTERS.map((r) => ` M .nexus/transit/rosters/${r}/roster.yaml`),
+        " M .nexus/transit/scripts/board.conf",
+      ].sort(),
+    );
+    assert.equal(walk(transit(repo.dir, "capsules", other)).length, 15);
 
     const doctor = await nexus(["doctor", "--project", repo.dir]);
     assert.equal(doctor.code, 0, `${doctor.out}\n${doctor.err}`);
@@ -234,7 +247,7 @@ test("S3: one set only: the other is not placed, verify matches with and without
   const r = await install(repo.dir, { ...BASE, transport: "set2-http", install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
   assert.equal(fs.existsSync(transit(repo.dir, "capsules", "set1-process")), false);
-  assert.match(r.out, /^ {2}not placed capsules\/set1-process\/ \(10 files\): placed only when install_set1_process is true$/m);
+  assert.match(r.out, /^ {2}not placed capsules\/set1-process\/ \(15 files\): placed only when install_set1_process is true$/m);
   for (const extra of [[], ["--package", PACKAGE]]) {
     const v = await nexus(["preset", "verify", "--project", repo.dir, ...extra]);
     assert.equal(v.code, 0, `${v.out}\n${v.err}`);
@@ -286,7 +299,7 @@ test("S5: transport naming a set left out is refused, the setting named, and not
     a.err,
     "nexus transit preset install: the preset names capsules/set2-http/planner/murmur.yaml (stage \"Plan\", roster) and 4 more files under capsules/set2-http/, which package.yaml places only when install_set2_http is true; to place them give --set install_set2_http=true, or change the value that makes the preset name them\nnothing was written\n",
   );
-  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: runtime-rust-sdlc 0.26.0 into ${transit(empty.dir)} (first install)`]);
+  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: preset-runtime-rust-sdlc 0.27.0 into ${transit(empty.dir)} (first install)`]);
   assert.equal(fs.existsSync(path.join(empty.dir, ".nexus")), false);
   assert.deepEqual(a.calls, []);
 
@@ -319,7 +332,7 @@ test("S6: both sets installed with set2-http active installs and doctors ready, 
   const before = stub.doctorRuns().length;
   const r = await install(repo.dir, { ...BASE, transport: "set2-http" }, { pin: true });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.deepEqual(walk(transit(repo.dir, "capsules", "set1-process")).length, 10);
+  assert.deepEqual(walk(transit(repo.dir, "capsules", "set1-process")).length, 15);
   assert.doesNotMatch(r.out, /nexus-login|claude auth login/);
   assert.match(r.out, /^ {2}6 ready, 0 refused, 0 unchecked of 6 capsule stages and tracks on test-host$/m);
   assert.ok(r.calls.length > 0);
@@ -355,10 +368,29 @@ test("S7: an upgrade from a 0.10.2 set2-http install keeps transport and places 
   const wrote = [...r.out.matchAll(/^ {2}wrote +(capsules\/set1-process\/\S+)/gm)].map((m) => m[1]).sort();
   assert.deepEqual(wrote, SET1);
   assert.doesNotMatch(r.out, /^ {2}(removed|left) +capsules\/set2-http\//m);
-  assert.equal(walk(transit(repo.dir, "capsules", "set2-http")).length, 10);
-  const preset = fs.readFileSync(transit(repo.dir, "preset.yaml"), "utf8");
-  assert.match(preset, /capsules\/set2-http\/planner\/murmur\.yaml/);
-  assert.doesNotMatch(preset, /capsules\/set1-process\//);
+  assert.equal(walk(transit(repo.dir, "capsules", "set2-http")).length, 15);
+  // The rosters keep naming the recorded set.
+  for (const r of ROSTERS) {
+    const text = fs.readFileSync(transit(repo.dir, "rosters", r, "roster.yaml"), "utf8");
+    assert.match(text, /^ +source: \.\.\/\.\.\/capsules\/set2-http\/[a-z]+$/m, r);
+    assert.doesNotMatch(text, /set1-process/, r);
+  }
+});
+
+test("d565e242 S6: each capsule folder of both sets holds instructions.md, the same in both; no manifest names a system_prompt_file; check-manifests.sh passes", () => {
+  assert.equal(fs.existsSync(path.join(PACKAGE, "capsules", "instructions")), false, "capsules/instructions/ is gone");
+  for (const role of ROLES) {
+    const one = fs.readFileSync(path.join(PACKAGE, "capsules", "set1-process", role, "instructions.md"), "utf8");
+    const two = fs.readFileSync(path.join(PACKAGE, "capsules", "set2-http", role, "instructions.md"), "utf8");
+    assert.ok(one.trim().length > 0, role);
+    assert.equal(two, one, `${role}: the two sets' instructions.md differ`);
+    for (const set of ["set1-process", "set2-http"]) {
+      const manifest = fs.readFileSync(path.join(PACKAGE, "capsules", set, role, "murmur.yaml"), "utf8");
+      assert.doesNotMatch(manifest, /system_prompt/, `${set}/${role}`);
+    }
+  }
+  const out = execFileSync("bash", [path.join(PACKAGE, "proving", "check-manifests.sh")], { cwd: PACKAGE, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  assert.doesNotMatch(out, /FAIL/, out);
 });
 
 /** What each of the ten manifests of a board allows, `<set>/<role>` → shell.allow. */

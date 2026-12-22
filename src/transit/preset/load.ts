@@ -157,7 +157,7 @@ export function presetFileReferences(text: string, where: { file: string; baseDi
   const out: PresetFileReference[] = [];
   for (const p of pending) {
     const at = { stage: p.scope.stage ?? null, track: p.scope.track ?? null };
-    if (p.ref !== null && p.ref.form !== "installed") out.push({ ...at, field: "roster", abs: p.ref.abs });
+    if (p.ref !== null) out.push({ ...at, field: "roster", abs: p.ref.abs });
     if (p.template !== null) out.push({ ...at, field: "template", abs: p.template.abs });
   }
   return out;

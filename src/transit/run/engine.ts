@@ -126,8 +126,7 @@ import {
 } from "./confirmCheck.js";
 import { transitContextId } from "./contextId.js";
 import { cardEffect, EFFECT_EVENT_KINDS, effectExtra, effectRaiseReason, measureEffect, type EffectOutcome } from "./effect.js";
-import { manifestInferenceAt, prepareLaunchManifest } from "./modelManifest.js";
-import { launchInference, NO_RUN_INFERENCE, type RunInference } from "./runModel.js";
+import { prepareLaunchRoster } from "./launchRoster.js";
 import { MUR_RELEASES, ROSTER_LEAD_FOLDER_MUR } from "./murCheck.js";
 import { memberSettings, readRoster, RosterReadError, type MemberSettings } from "../preset/rosterMembers.js";
 import { daemonIdFor } from "./driverLock.js";
@@ -236,8 +235,6 @@ export const LEASE_GRACE_MS = 60_000;
 export const RECONCILE_TTL_MS = 60_000;
 /** How long a run's lease is extended for while its build output is removed. */
 export const SWEEP_LEASE_MS = 30 * 60_000;
-/** Bound on the A2A send of a single capsule's briefing. */
-export const DOOR_SEND_TIMEOUT_MS = 30_000;
 
 const RESULT_SUMMARY_MAX = 2000;
 const BRIEFING_DIR = "nexus-transit-briefings";
@@ -322,7 +319,7 @@ export interface InFlightRun {
   mode: RunMode;
   fence: number;
   runId: LaunchedRunId;
-  /** The session whose task report decides the run: the single capsule's, or the formation's entry member's. Null for a script. */
+  /** The session whose task report decides the run: the formation's entry member's. Null for a script. */
   reportSessionId: string | null;
   contextId: string | null;
   deadlineSecs: number;
@@ -387,7 +384,7 @@ interface Flight {
   end: RunEnd | null;
   /** The profile key of the capsule it runs; null for a script. */
   capsuleKey: string | null;
-  /** The memory limit a manifest's run launched with; null for a script, an installed capsule or a team. */
+  /** The memory limit the roster's lead launched with; null for a script or a roster with an installed member (launchMemory.ts). */
   launchMemory: LaunchMemory | null;
   /** What its samples saw, once its profile was recorded; null when it was not sampled. */
   usage?: RunUsage | null;
@@ -798,7 +795,7 @@ class Engine implements TickEngine {
     this.projectDir = opts.projectDir;
     this.daemonId = daemonId;
     this.boardId = boardId;
-    this.launcher = opts.launcher ?? sdkRunLauncher({ murBinary: opts.murBinary, clock: opts.clock, sendTimeoutMs: DOOR_SEND_TIMEOUT_MS });
+    this.launcher = opts.launcher ?? sdkRunLauncher({ murBinary: opts.murBinary, clock: opts.clock });
     this.machine = opts.machine ?? null;
     this.leaseGraceMs = opts.leaseGraceMs ?? LEASE_GRACE_MS;
     this.workspace = opts.workspace ?? createWorkspaceProvider;
@@ -1511,7 +1508,7 @@ class Engine implements TickEngine {
   }
 
   /**
-   * What the reap of a manifest's run does about its memory limit, decided before the result
+   * What the reap of a run whose lead's limit can be raised does about it, decided before the result
    * write; null for any other run. With no kill the plan changes nothing. A kill at an `auto`
    * limit raises it (`raisedMemoryBytes`) and learns it, here, before the write; a run that
    * failed or would stall then runs again, at most MAX_RAISES_PER_VISIT times a visit. A kill
@@ -3013,7 +3010,7 @@ class Engine implements TickEngine {
       // counted. Rules 1–6 are the card's; capacity is this key's, with its own reservation.
       const facts = await this.facts();
       const current = facts.cards.find((c) => c.cardId === card.cardId) ?? card;
-      // The memory limit a manifest's run launches with: the manifest's, or one the board learned.
+      // The memory limit the roster's lead launches with: its manifest's, or one the board learned.
       let launchMemory: LaunchMemory | null = null;
       if (executor.type === "roster") {
         const found = this.launchMemory.resolve(executor.roster, candidate.address, facts.host?.facts ?? null, this.preset.capacity);
@@ -3162,12 +3159,7 @@ class Engine implements TickEngine {
 
   /** Where `roster`'s task report is; a store once found is kept for the engine's life. */
   private async locate(roster: RunnableRoster, projectDir: string | null): Promise<ReportLocation> {
-    const key =
-      roster.kind === "manifest"
-        ? roster.manifest
-        : roster.kind === "installed"
-          ? `installed\n${roster.capsule}@${roster.version}\n${projectDir ?? ""}`
-          : rosterLocationKey(roster.dir, roster.file);
+    const key = rosterLocationKey(roster.dir, roster.file);
     const known = key === null ? undefined : this.locations.get(key);
     if (known !== undefined) return known;
     const location = await this.reports.locate(roster, projectDir);
@@ -3364,65 +3356,43 @@ class Engine implements TickEngine {
 
     const roster = executor.roster;
     const workdir = handle?.path ?? null;
-    const location = await this.locate(roster, workdir);
     const contextId = transitContextId(this.boardId, card.cardId, address);
-    // A team's members and what each runs with, in roster order; read once, for both start events.
-    let members: MemberSettings[] | null = null;
-    if (roster.kind === "roster") {
-      try {
-        members = readRoster(roster.file).members.map((m) => memberSettings(m));
-      } catch (err) {
-        if (err instanceof RosterReadError) return this.stallClaimed(run, ref, stallTrack, err.message);
-        throw err;
-      }
-    }
-    let briefingFile: string | null = null;
-    if (roster.kind === "roster") {
-      briefingFile = briefingFilePath(card.cardId, address, run.fence);
-      try {
-        writeBriefingFile(briefingFile, briefing);
-      } catch (err) {
-        removeFile(briefingFile);
-        return this.stallClaimed(run, ref, stallTrack, `the briefing file ${briefingFile} could not be written: ${message(err)}`);
-      }
+    // The team's members and what each runs with, in roster order; read once, for both start events.
+    let members: MemberSettings[];
+    try {
+      members = readRoster(roster.file).members.map((m) => memberSettings(m));
+    } catch (err) {
+      if (err instanceof RosterReadError) return this.stallClaimed(run, ref, stallTrack, err.message);
+      throw err;
     }
 
-    // The inference settings and memory limit the run launches with. A preset's
-    // `executor.model`, `effort` and `thinking`, and a memory limit the board learned, reach
-    // mur through one copy of the manifest beside it; admission, readiness, the profile key
-    // and the report store keep the original.
-    let launchManifest = roster.kind === "manifest" ? roster.manifest : null;
-    let inference: RunInference & { modelManifest?: string } = NO_RUN_INFERENCE;
-    const memory = roster.kind === "manifest" ? launchMemory : null;
-    if (roster.kind === "manifest") {
-      const override = { model: executor.model, effort: executor.effort, thinking: executor.thinking };
-      const setsInference = override.model !== null || override.effort !== null || override.thinking !== null;
-      const memoryBytes = memory !== null && memory.declaredBytes !== null && memory.bytes !== memory.declaredBytes ? memory.bytes : null;
-      if (setsInference || memoryBytes !== null) {
-        const prepared = prepareLaunchManifest(roster.manifest, { inference: setsInference ? override : null, memoryBytes });
-        if (!prepared.ok) {
-          const what =
-            !setsInference ? "the learned memory limit" : memoryBytes === null ? "the preset's inference settings" : "the preset's inference settings and the learned memory limit";
-          return this.stallClaimed(run, ref, stallTrack, `the manifest with ${what} could not be prepared: ${roster.manifest}: ${prepared.reason}`);
-        }
-        launchManifest = prepared.manifestPath;
-        inference = {
-          ...launchInference(setsInference ? override : { model: null, effort: null, thinking: null }, prepared.manifest),
-          ...(prepared.copy ? { modelManifest: prepared.manifestPath } : {}),
-        };
-      } else {
-        inference = launchInference({ model: null, effort: null, thinking: null }, manifestInferenceAt(roster.manifest));
+    // A memory limit the board learned for the lead reaches mur through a launch copy of the
+    // roster (launchRoster.ts); admission, readiness, the profile key and the learned limits
+    // keep the original. The report is located through the roster that is launched.
+    const memory = launchMemory;
+    let launchRoster: RunnableRoster = roster;
+    let launchCopy: string | null = null;
+    if (memory !== null && memory.declaredBytes !== null && memory.bytes !== memory.declaredBytes) {
+      const prepared = prepareLaunchRoster(roster.file, { leadMemoryBytes: memory.bytes });
+      if (!prepared.ok) {
+        return this.stallClaimed(run, ref, stallTrack, `the launch copy of the roster with the learned memory limit could not be prepared: ${prepared.reason}`);
       }
+      launchRoster = { kind: "roster", dir: prepared.rosterDir, file: prepared.rosterFile };
+      launchCopy = prepared.dir;
     }
     const memoryLimit = memory === null ? {} : { memoryLimit: { bytes: memory.bytes, source: memory.source } };
+    const location = await this.locate(launchRoster, workdir);
+
+    const briefingFile = briefingFilePath(card.cardId, address, run.fence);
+    try {
+      writeBriefingFile(briefingFile, briefing);
+    } catch (err) {
+      removeFile(briefingFile);
+      return this.stallClaimed(run, ref, stallTrack, `the briefing file ${briefingFile} could not be written: ${message(err)}`);
+    }
 
     // The starting mark, under the run's fence: nothing is spawned unless it is written.
-    const what =
-      roster.kind === "manifest"
-        ? { manifest: roster.manifest, ...inference }
-        : roster.kind === "installed"
-          ? { capsule: roster.capsule, version: roster.version, ...inference }
-          : { roster: roster.dir, members: request.capsules, memberSettings: members };
+    const what = { roster: roster.dir, members: request.capsules, memberSettings: members, ...(launchCopy === null ? {} : { launchCopy }) };
     try {
       await this.board.writeFenced(run, (tx) => {
         tx.appendEvent({
@@ -3441,18 +3411,7 @@ class Engine implements TickEngine {
 
     let launched: LaunchedRun;
     try {
-      launched =
-        roster.kind !== "roster"
-          ? await this.launcher.launchSingle({
-              ...(roster.kind === "manifest"
-                ? { manifestPath: launchManifest! }
-                : { installed: { name: roster.capsule, version: roster.version } }),
-              workdir,
-              contextId,
-              deadlineSecs,
-              briefing,
-            })
-          : await this.launcher.launchFormation({ rosterDir: roster.dir, workdir, contextId, deadlineSecs, briefingFile: briefingFile! });
+      launched = await this.launcher.launchFormation({ rosterDir: launchRoster.dir, workdir, contextId, deadlineSecs, briefingFile });
     } catch (err) {
       removeFile(briefingFile);
       return this.stallClaimed(run, ref, stallTrack, `the run did not start: ${launchFailure(err)}`);
@@ -3506,39 +3465,24 @@ class Engine implements TickEngine {
         : { startedAt: readiness.startedAt, readyAt: readiness.readyAt, launchMs: readiness.readyAt - readiness.startedAt };
     try {
       await this.board.writeFenced(run, (tx) => {
-        tx.appendEvent(
-          roster.kind !== "roster"
-            ? {
-                cardId: card.cardId,
-                kind: "capsule-spawned",
-                payload: {
-                  track: address,
-                  fence: run.fence,
-                  sessionId: runId.sessionId,
-                  ...(roster.kind === "manifest" ? { manifest: roster.manifest } : { capsule: roster.capsule, version: roster.version }),
-                  ...inference,
-                  ...memoryLimit,
-                  ...marks,
-                  sessions: launched.sessions.map((s) => ({ ...s })),
-                },
-              }
-            : {
-                cardId: card.cardId,
-                kind: "formation-start",
-                payload: {
-                  track: address,
-                  fence: run.fence,
-                  formationId: runId.formationId,
-                  roster: roster.dir,
-                  members: request.capsules,
-                  memberSettings: members,
-                  workspace: handle?.path ?? null,
-                  contextId,
-                  ...marks,
-                  sessions: launched.sessions.map((s) => ({ ...s })),
-                },
-              },
-        );
+        tx.appendEvent({
+          cardId: card.cardId,
+          kind: "formation-start",
+          payload: {
+            track: address,
+            fence: run.fence,
+            formationId: runId.formationId,
+            roster: roster.dir,
+            members: request.capsules,
+            memberSettings: members,
+            workspace: handle?.path ?? null,
+            contextId,
+            ...(launchCopy === null ? {} : { launchCopy }),
+            ...memoryLimit,
+            ...marks,
+            sessions: launched.sessions.map((s) => ({ ...s })),
+          },
+        });
         tx.appendEvent({
           cardId: card.cardId,
           kind: "card-claimed",

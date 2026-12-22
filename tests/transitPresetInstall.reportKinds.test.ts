@@ -18,7 +18,7 @@ const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-preset-
 const ORIGINAL_HOME = process.env.HOME;
 process.env.HOME = path.join(TMP, "home");
 fs.mkdirSync(process.env.HOME);
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   process.env.HOME = ORIGINAL_HOME;
@@ -74,6 +74,9 @@ artifacts:
 ${report ?? ""}`;
 }
 
+/** A one member roster whose lead is `capsules/<name>`. */
+const sourceRoster = (name: string) => `roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/${name}\n    entry: true\n`;
+
 const stage = (name: string, produces: string, roster: string) => `  - name: ${name}
     executor:
       type: roster
@@ -83,9 +86,9 @@ const stage = (name: string, produces: string, roster: string) => `  - name: ${n
     produces: [${produces}]
 `;
 
-/** S6: a planner listing only plan, an open builder, a branch stage with a no-report manifest and an installed capsule, a malformed checker. */
+/** S6: a planner listing only plan, an open builder, a branch stage with a no-report manifest and an installed lead, a malformed checker. */
 const S6: Record<string, string> = {
-  "package.yaml": 'format: 1\nname: kinds\nversion: "0.1.0"\n',
+  "package.yaml": 'format: 1\nname: kinds\nversion: "0.1.0"\nrequires: { mur: ">=0.18.0" }\n',
   "preset.yaml": `version: 2
 name: "Kinds"
 deliverable_kinds:
@@ -98,23 +101,23 @@ stages:
   - name: Backlog
     executor: null
     advance_on: manual
-${stage("Plan", "plan, touch-list", "{ manifest: capsules/planner/murmur.yaml }")}${stage("Build", "record", "{ manifest: capsules/builder/murmur.yaml }")}  - name: Ship
+${stage("Plan", "plan, touch-list", "{ path: rosters/planner }")}${stage("Build", "record", "{ path: rosters/builder }")}  - name: Ship
     mode: branch
     default_track: bot
     tracks:
       - name: bot
         executor:
           type: roster
-          roster: { manifest: capsules/bot/murmur.yaml }
+          roster: { path: rosters/bot }
           template: templates/briefing.md
       - name: team
         executor:
           type: roster
-          roster: { capsule: demo/team, version: "0.1.0" }
+          roster: { path: rosters/team }
           template: templates/briefing.md
     advance_on: executor_success
     produces: [change]
-${stage("Check", "plan", "{ manifest: capsules/checker/murmur.yaml }")}${stage("Recheck", "touch-list, risk", "{ manifest: capsules/planner/murmur.yaml }")}  - name: Done
+${stage("Check", "plan", "{ path: rosters/checker }")}${stage("Recheck", "touch-list, risk", "{ path: rosters/planner }")}  - name: Done
     executor: null
     advance_on: manual
 `,
@@ -128,6 +131,11 @@ ${stage("Check", "plan", "{ manifest: capsules/checker/murmur.yaml }")}${stage("
     "checker",
     "  - name: murmur/tool-report\n    runtime: tool\n    version: \"0.9.0\"\n    config:\n      deliverables: { kinds: plan }\n",
   ),
+  "rosters/planner/roster.yaml": sourceRoster("planner"),
+  "rosters/builder/roster.yaml": sourceRoster("builder"),
+  "rosters/bot/roster.yaml": sourceRoster("bot"),
+  "rosters/checker/roster.yaml": sourceRoster("checker"),
+  "rosters/team/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    capsule: demo/team\n    version: \"0.1.0\"\n    entry: true\n",
   "templates/briefing.md": "{{ card }}\n",
 };
 

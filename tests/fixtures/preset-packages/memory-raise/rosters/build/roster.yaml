@@ -1,0 +1,5 @@
+roster_version: 1
+members:
+  - name: builder
+    source: ../../capsules/builder
+    entry: true

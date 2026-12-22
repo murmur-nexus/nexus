@@ -1,6 +1,6 @@
 // e05f7857: a project names its system packages, and `preset needs` reports them. A `list`
 // parameter marked `system_packages: apt` holds apt package names, whatever gave the value;
-// runtime-rust-sdlc declares one, `apt_packages`, and `preset needs --json` lists what the
+// preset-runtime-rust-sdlc declares one, `apt_packages`, and `preset needs --json` lists what the
 // project recorded under `systemPackages` (schema 2). Every repository is a local one read
 // with the test's own git config, and mur is a stub.
 import { after, test } from "node:test";
@@ -29,7 +29,7 @@ const SRC = makeRepo("needs-system-packages");
 const TMP = SRC.parent;
 const ENV = SRC.env;
 const ORIGINAL = { HOME: process.env.HOME, machine: process.env.NEXUS_TRANSIT_MACHINE_FILE };
-const stub = installMurStub({ murVersion: "0.17.0" });
+const stub = installMurStub({ murVersion: "99.0.0" });
 process.env.HOME = ENV.HOME;
 process.env.NEXUS_TRANSIT_MACHINE_FILE = path.join(TMP, "machine.sqlite");
 after(() => {
@@ -41,7 +41,7 @@ after(() => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
-const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc");
+const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 const RUSTUP = path.join(TMP, "rustup");
 fs.mkdirSync(path.join(RUSTUP, "toolchains"), { recursive: true });
 const VALUES = ["--set", `rustup_home=${RUSTUP}`, "--set", `cargo_home=${TMP}/cargo`, "--set", `vendor_dir=${TMP}/vendor`, "--set", `verify_dir=${TMP}/verify`, "--set", "github_repo=example/tally", "--set", "trunk=main"];
@@ -97,7 +97,7 @@ async function needsText(...args: string[]): Promise<string> {
 const needs = async (...args: string[]) => JSON.parse(await needsText(...args)) as PresetNeedsDocument;
 const SECCOMP = [{ system: "apt", parameter: "apt_packages", packages: ["libseccomp-dev"] }];
 
-/** A project with runtime-rust-sdlc installed with `apt_packages=<packages>` and `.nexus/transit/` committed. */
+/** A project with preset-runtime-rust-sdlc installed with `apt_packages=<packages>` and `.nexus/transit/` committed. */
 async function installed(packages: string): Promise<string> {
   const dir = project();
   const r = await install(dir, "--set", `apt_packages=${packages}`);
@@ -117,7 +117,7 @@ test("(a) --project and --repo print the same bytes: schema 2 and the recorded a
   assert.equal(doc.schema, 2);
   assert.equal(NEEDS_SCHEMA, 2);
   assert.deepEqual(doc.systemPackages, SECCOMP);
-  assert.equal(doc.requires.nexus, ">=0.5.0");
+  assert.equal(doc.requires.nexus, ">=0.6.0");
   assert.ok(local.includes('"systemPackages":[{"system":"apt","parameter":"apt_packages","packages":["libseccomp-dev"]}]'), local);
 });
 

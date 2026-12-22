@@ -1,6 +1,7 @@
 format: 1
 name: auto-param
 version: "0.1.0"
+requires: { mur: ">=0.18.0" }
 description: "A package whose CPU and memory limits default to auto: worked out from the host at install."
 parameters:
   - name: cpu_percent

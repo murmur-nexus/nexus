@@ -1,4 +1,4 @@
-// 12b822cd: runtime-rust-sdlc's regression comparison leaves its folder nowhere: the package's own regress.sh, guard.sh
+// 12b822cd: preset-runtime-rust-sdlc's regression comparison leaves its folder nowhere: the package's own regress.sh, guard.sh
 // and the cleaning line of observe.sh with a stand-in `cargo`, on the boards of rustSdlcGithub.ts. The stand-in writes a
 // target folder as cargo does and prints test results.
 import { after, describe, test } from "node:test";

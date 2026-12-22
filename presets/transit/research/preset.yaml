@@ -1,7 +1,7 @@
 # The research pipeline from docs/transit/transit-preset-spec.md ("Non-coding boards"),
 # made runnable: the same stages, kinds and routing, with Gather, Synthesize and Edit each
-# bound to a capsule manifest beside this file and briefed by templates/briefing.md, and
-# Publish the spec's script. Where it goes beyond the spec's example, a comment says so.
+# bound to a roster under rosters/ whose one member is a capsule beside this file, briefed by
+# templates/briefing.md, and Publish the spec's script. Where it goes beyond the spec's example, a comment says so.
 # See ../README.md.
 version: 2
 name: "Research Pipeline"
@@ -26,7 +26,7 @@ stages:
   - name: Gather
     executor:
       type: roster
-      roster: { manifest: capsules/research-agent/murmur.yaml }  # a single capsule: it gets the tmpdir
+      roster: { path: rosters/gather }  # one member, the lead: it gets the tmpdir
       template: templates/briefing.md
       stage_intent: |
         Gather and cite sources that bear on the research question.
@@ -46,7 +46,7 @@ stages:
   - name: Synthesize
     executor:
       type: roster
-      roster: { manifest: capsules/writer-agent/murmur.yaml }
+      roster: { path: rosters/synthesize }
       template: templates/briefing.md
       stage_intent: |
         Write a synthesis from the gathered sources.
@@ -65,7 +65,7 @@ stages:
   - name: Edit
     executor:
       type: roster
-      roster: { manifest: capsules/editor-agent/murmur.yaml }
+      roster: { path: rosters/edit }
       template: templates/briefing.md
       stage_intent: |
         Assess the synthesis. If it does not hold up, say why and to whom.

@@ -37,7 +37,7 @@ stages:
   - name: Design
     executor:
       type: roster
-      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: templates/design.md
       stage_intent: |
         Read the card's source document and cut one slice from it. Produce a slice
@@ -62,7 +62,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: templates/work.md
       stage_intent: |
         Implement the slice inside the card's own checkout and branch, starting from
@@ -85,7 +85,7 @@ stages:
   - name: Review
     executor:
       type: roster
-      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: templates/review.md
       stage_intent: |
         Review the implementation against the slice, in the card's checkout, with the
@@ -119,7 +119,7 @@ stages:
   - name: Test
     executor:
       type: roster
-      roster: { manifest: capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: templates/test.md
       stage_intent: |
         Commit any outstanding work with a semantic message derived from the card, push

@@ -25,7 +25,7 @@ const HOME_B = path.join(TMP, "homeB");
 fs.mkdirSync(HOME_A);
 fs.mkdirSync(HOME_B);
 process.env.HOME = HOME_A;
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   process.env.HOME = ORIGINAL_HOME;
@@ -48,7 +48,7 @@ stages:
     workspace_provider: { type: tmpdir, config: { root: "{{ param.cache_dir }}/work" } }
     executor:
       type: roster
-      roster: { manifest: capsules/agent/murmur.yaml }
+      roster: { path: rosters/agent }
       template: templates/briefing.md
     advance_on: executor_success
   - name: Done
@@ -70,8 +70,10 @@ parameters:
     type: text
     question: "Which repository?"
     default: o/n
+requires: { mur: ">=0.18.0" }
 `,
   "preset.yaml": PRESET,
+  "rosters/agent/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/agent\n    entry: true\n",
   "capsules/agent/murmur.yaml": `name: agent
 version: "0.1.0"
 runtime: capsule
@@ -99,7 +101,7 @@ const PKG = (() => {
 })();
 
 const MACHINE_FILES = ["capsules/agent/murmur.yaml", "scripts/dirs.sh"];
-const TRACKED_FILES = ["capsules/agent/murmur.lock", "preset.yaml", "scripts/board.sh", "templates/briefing.md"];
+const TRACKED_FILES = ["capsules/agent/murmur.lock", "preset.yaml", "rosters/agent/roster.yaml", "scripts/board.sh", "templates/briefing.md"];
 
 interface Ran {
   code: number;
@@ -429,8 +431,10 @@ conditional_files:
     when: { transport: a }
   - path: capsules/b/
     when: { transport: b }
+requires: { mur: ">=0.18.0" }
 `,
-  "preset.yaml": PRESET.replace("{ manifest: capsules/agent/murmur.yaml }", '{ manifest: "capsules/{{ param.transport }}/agent/murmur.yaml" }'),
+  "preset.yaml": PRESET,
+  "rosters/agent/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/{{ param.transport }}/agent\n    entry: true\n",
   "templates/briefing.md": "# Briefing\n\n{{ card }}\n",
   ...Object.fromEntries(
     ["a", "b"].flatMap((set) =>

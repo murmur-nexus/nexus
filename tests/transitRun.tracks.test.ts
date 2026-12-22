@@ -25,7 +25,8 @@ interface Setup {
   launcher: FakeLauncher;
   engine: TickEngine;
   boardId: string;
-  manifests: Record<string, string>;
+  /** The one member roster folder of each capsule, by the name given to makeTracksProject. */
+  rosters: Record<string, string>;
   workspaceRoot: string;
   cardId: string;
 }
@@ -49,7 +50,7 @@ async function setup(
     daemonId: dmn(1),
   });
   const { boardId } = await board.info();
-  return { board, preset, launcher, engine, boardId, manifests: project.manifests, workspaceRoot: project.workspaceRoot, cardId: card.cardId };
+  return { board, preset, launcher, engine, boardId, rosters: project.rosters, workspaceRoot: project.workspaceRoot, cardId: card.cardId };
 }
 
 function kinds(report: TickReport): string[] {
@@ -66,14 +67,14 @@ function all<K extends TickEntry["kind"]>(report: TickReport, kind: K): Extract<
   return report.entries.filter((e) => e.kind === kind) as Extract<TickEntry, { kind: K }>[];
 }
 
-function manifestOf(launch: FakeLaunch): string | null {
-  return launch.kind === "single" ? (launch.request.manifestPath ?? null) : null;
+function rosterOf(launch: FakeLaunch): string {
+  return launch.request.rosterDir;
 }
 
 /** Index of the launch whose context id is the card's own at `address`, the `nth` such (0-based). */
 function launchAt(s: Setup, address: string, nth = 0): number {
   const ctx = transitContextId(s.boardId, s.cardId, address);
-  const found = s.launcher.launches.flatMap((l, i) => (l.kind === "single" && l.request.contextId === ctx ? [i] : []));
+  const found = s.launcher.launches.flatMap((l, i) => (l.request.contextId === ctx ? [i] : []));
   assert.ok(found.length > nth, `no launch ${nth} at ${address}`);
   return found[nth];
 }
@@ -129,8 +130,8 @@ test("S2a: a branch stage runs exactly its default track after a plain advance",
 
   const settle = s.launcher.launches.slice(1);
   assert.equal(settle.length, 1);
-  assert.equal(manifestOf(settle[0]), s.manifests.keep);
-  assert.equal(settle[0].kind === "single" && settle[0].request.contextId, transitContextId(s.boardId, s.cardId, "Settle.keep"));
+  assert.equal(rosterOf(settle[0]), s.rosters.keep);
+  assert.equal(settle[0].request.contextId, transitContextId(s.boardId, s.cardId, "Settle.keep"));
   assert.equal((await s.board.getLease(s.cardId, "Settle.keep"))?.fence, 1);
   assert.equal(await s.board.getLease(s.cardId, "Settle.revert"), null);
   assert.equal(await s.board.getLease(s.cardId, "Settle"), null);
@@ -164,8 +165,8 @@ test("S2b: a failed exit routed to Settle.revert runs only revert", async () => 
   const [routed] = await s.board.listTransitions(s.cardId);
   const [report] = await s.board.listReports(s.cardId);
   assert.deepEqual(
-    [routed.outcome, routed.exit, routed.fromStage, routed.toStage, routed.toTrack, routed.reportId, routed.sessionId],
-    ["routed", "to", "Triage", "Settle", "revert", report.reportId, s.launcher.launches[0].runId.sessionId],
+    [routed.outcome, routed.exit, routed.fromStage, routed.toStage, routed.toTrack, routed.reportId, routed.formationId],
+    ["routed", "to", "Triage", "Settle", "revert", report.reportId, s.launcher.launches[0].runId.formationId],
   );
   const [event] = await events(s, "card-routed");
   assert.deepEqual(event.payload, {
@@ -180,7 +181,7 @@ test("S2b: a failed exit routed to Settle.revert runs only revert", async () => 
   assert.equal(event.needsHuman, false);
   const settle = s.launcher.launches.slice(1);
   assert.equal(settle.length, 1);
-  assert.equal(manifestOf(settle[0]), s.manifests.revert);
+  assert.equal(rosterOf(settle[0]), s.rosters.revert);
   assert.equal(await s.board.getLease(s.cardId, "Settle.keep"), null);
   await s.board.close();
 });
@@ -294,7 +295,7 @@ test("S4a: one failed track under join all waits for the others, then stalls the
   assert.equal(stalled.needsHuman, true);
   const reason = (stalled.payload as { reason: string }).reason;
   assert.ok(reason.startsWith('join all at "Panel": '), reason);
-  assert.match(reason, /b failed \(run ses_[0-9a-f]+ ended with exit code 1\)/);
+  assert.match(reason, /b failed \(run frm_[0-9a-f]+ ended with exit code 1\)/);
   const [joined] = await events(s, "card-joined");
   assert.deepEqual((joined.payload as { passed: boolean; outcome: string }).outcome, "failed");
   await s.board.close();
@@ -418,12 +419,12 @@ function loop(maxVisits: number | null): TracksProjectSpec {
 async function step(s: Setup, reviewExit = 1): Promise<TickReport> {
   const [index] = s.launcher.running();
   const launch = s.launcher.launches[index];
-  s.launcher.end(index, { exitCode: manifestOf(launch) === s.manifests.review ? reviewExit : 0 });
+  s.launcher.end(index, { exitCode: rosterOf(launch) === s.rosters.review ? reviewExit : 0 });
   return s.engine.tick();
 }
 
 function workLaunches(s: Setup): number {
-  return s.launcher.launches.filter((l) => manifestOf(l) === s.manifests.work).length;
+  return s.launcher.launches.filter((l) => rosterOf(l) === s.rosters.work).length;
 }
 
 test("S6a: a loop runs until Work's max_visits, then stalls in Review for a person", async () => {
@@ -444,7 +445,7 @@ test("S6a: a loop runs until Work's max_visits, then stalls in Review for a pers
   const payload = stalled.payload as { reason: string; cap: unknown };
   assert.deepEqual(payload.cap, { stage: "Work", visits: 2, maxVisits: 2, to: "Work" });
   assert.ok(payload.reason.startsWith('max_visits: entering "Work" again would be visit 3'), payload.reason);
-  assert.match(payload.reason, /its max_visits is 2\. The run's result: run ses_[0-9a-f]+ ended with exit code 1$/);
+  assert.match(payload.reason, /its max_visits is 2\. The run's result: run frm_[0-9a-f]+ ended with exit code 1$/);
   assert.equal(stalled.needsHuman, true);
   const last = (await s.board.listTransitions(s.cardId)).at(-1)!;
   const lastReport = (await s.board.listReports(s.cardId)).at(-1)!;
@@ -566,9 +567,8 @@ test("S8d: a fan-out key that fails to launch stalls the card; its sibling's lat
   let ctxB = "";
   const s = await setup(fanOut("all", { tracks: ["a", "b"] }), "Panel", {
     launcher: (fake) => ({
-      launchSingle: (req) =>
-        req.contextId === ctxB ? Promise.reject(new Error("error[E-RUN-001]: no such capsule")) : fake.launchSingle(req),
-      launchFormation: (req) => fake.launchFormation(req),
+      launchFormation: (req) =>
+        req.contextId === ctxB ? Promise.reject(new Error("error[E-RUN-001]: no such capsule")) : fake.launchFormation(req),
     }),
   });
   ctxB = transitContextId(s.boardId, s.cardId, "Panel.b");

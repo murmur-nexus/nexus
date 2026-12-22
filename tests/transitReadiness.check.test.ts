@@ -1,6 +1,6 @@
 // Readiness checks: `mur doctor --json` read (parseDoctorJson), run (runDoctorJson, every
-// way it can give no document), and placed (checkReadiness: once per capsule, from the
-// folder it runs from, at most 4 at once); and the preset content digest.
+// way it can give no document), and placed (checkReadiness: once per roster, from its
+// folder, at most 4 at once); and the preset content digest.
 import { test, afterEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -14,7 +14,6 @@ import {
   holdOf,
   parseDoctorJson,
   presetContentDigest,
-  probeRosterYaml,
   READINESS_CONCURRENCY,
   runDoctorJson,
   type DoctorRun,
@@ -155,7 +154,7 @@ test("S7: a doctor that gives no document holds its capsule's addresses as unche
     const [build] = report.addresses;
     assert.equal(build.verdict, "unchecked");
     assert.equal(build.reason, reason);
-    assert.deepEqual(holdOf(build, HOST), { address: "Build", capsule: "manifest build/murmur.yaml", verdict: "unchecked", host: HOST, reason });
+    assert.deepEqual(holdOf(build, HOST), { address: "Build", capsule: "roster rosters/build", verdict: "unchecked", host: HOST, reason });
   }
 });
 
@@ -202,14 +201,17 @@ test("checkReadiness: a mur refused at the commands is mur-refused, and a preset
   assert.deepEqual(none, { kind: "checked", host: HOST, mur: null, murVersion: null, capsules: [], addresses: [] });
 });
 
-/** S8's preset: a shared murmur.yaml, a build.yaml, a mur roster, an installed capsule, a fan-out on two manifests, a script. */
+/**
+ * S8's preset: a roster two stages share, a second roster over the same capsule, a roster of
+ * installed members, one whose lead is installed, a fan-out on two rosters, and a script.
+ */
 function placementProject() {
   const p = makeReadinessProject(["shared", "fe", "be"], [
     manifestStage("Alpha", "shared"),
     manifestStage("Beta", "shared"),
     {
       name: "Gamma",
-      executor: { type: "roster", roster: { manifest: "../../plain/build.yaml" }, template: "../../templates/brief.md", stage_intent: "g" },
+      executor: { type: "roster", roster: { path: "../../rosters/gamma" }, template: "../../templates/brief.md", stage_intent: "g" },
       advance_on: "executor_success",
     },
     {
@@ -220,7 +222,7 @@ function placementProject() {
     },
     {
       name: "Inst",
-      executor: { type: "roster", roster: { capsule: "local/judge", version: "1.0.0" }, template: "../../templates/brief.md", stage_intent: "i" },
+      executor: { type: "roster", roster: { path: "../../rosters/inst" }, template: "../../templates/brief.md", stage_intent: "i" },
       advance_on: "executor_success",
     },
     {
@@ -236,19 +238,22 @@ function placementProject() {
     { name: "Ship", executor: { type: "script", apply: "true", reverse: "true" }, advance_on: "executor_success" },
     { name: "Done", executor: null, advance_on: "manual" },
   ]);
-  fs.mkdirSync(path.join(p.dir, "plain"));
-  const buildYaml = path.join(p.dir, "plain", "build.yaml");
-  fs.writeFileSync(buildYaml, "name: local/plain\nversion: 0.1.0\ninference:\n  model: stub\n");
+  const gamma = path.join(p.dir, "rosters", "gamma");
+  fs.mkdirSync(gamma, { recursive: true });
+  fs.writeFileSync(path.join(gamma, "roster.yaml"), "roster_version: 1\nmembers:\n  - name: gamma\n    source: ../../shared\n    entry: true\n");
+  const inst = path.join(p.dir, "rosters", "inst");
+  fs.mkdirSync(inst, { recursive: true });
+  fs.writeFileSync(path.join(inst, "roster.yaml"), "roster_version: 1\nmembers:\n  - name: judge\n    capsule: local/judge\n    version: 1.0.0\n    entry: true\n");
   const roster = fs.realpathSync(writePanelRoster(p.dir));
-  return { ...p, buildYaml, roster };
+  return { ...p, roster, gamma: fs.realpathSync(gamma), inst: fs.realpathSync(inst) };
 }
 
-test("S8: doctor runs once per capsule in the folder it runs from, with --json, and temporary folders are removed", async () => {
+test("S8: doctor runs once per roster folder, in it, with --json, and makes no temporary folder", async () => {
   const p = placementProject();
   const preset = (await loadPreset(p.presetFile)).preset;
   const s = stub();
-  s.setDoctor(p.folders.fe, { exit: 1, stdout: REFUSED_MISSING_ARTIFACT });
-  s.setDoctor(p.folders.be, { exit: 0, stdout: READY_WITH_WARNING });
+  s.setDoctor(p.rosterDirs.fe, { exit: 1, stdout: REFUSED_MISSING_ARTIFACT });
+  s.setDoctor(p.rosterDirs.be, { exit: 0, stdout: READY_WITH_WARNING });
   const report = await checkReadiness(preset, { projectDir: p.dir, rerun: "nexus transit doctor", host: HOST });
   assert.ok(report.kind === "checked", JSON.stringify(report));
   assert.equal(report.mur, s.bin);
@@ -257,28 +262,22 @@ test("S8: doctor runs once per capsule in the folder it runs from, with --json, 
   const runs = s.doctorRuns();
   assert.equal(runs.length, 6, JSON.stringify(runs, null, 2));
   assert.ok(runs.every((r) => r.args.join(" ") === "doctor --json"));
-  const byCwd = new Map(runs.map((r) => [r.cwd, r]));
-  assert.ok(byCwd.has(p.folders.shared), "the shared murmur.yaml is doctored in its own folder");
-  assert.ok(byCwd.has(p.roster), "the roster is doctored in its folder");
-  assert.ok(byCwd.has(p.folders.fe) && byCwd.has(p.folders.be));
-  const copied = runs.filter((r) => r.murmurYaml === fs.readFileSync(p.buildYaml, "utf8") && r.rosterYaml === null);
-  assert.equal(copied.length, 1);
-  assert.notEqual(copied[0].cwd, path.dirname(p.buildYaml));
-  assert.match(path.basename(copied[0].cwd), /^nexus-readiness-/);
-  const probe = runs.filter((r) => r.rosterYaml === probeRosterYaml("local/judge", "1.0.0"));
-  assert.equal(probe.length, 1);
-  for (const temp of [copied[0].cwd, probe[0].cwd]) assert.equal(fs.existsSync(temp), false, `${temp} is removed`);
+  assert.deepEqual(
+    runs.map((r) => r.cwd).sort(),
+    [p.rosterDirs.shared, p.gamma, p.roster, p.inst, p.rosterDirs.fe, p.rosterDirs.be].sort(),
+    "each roster in its own folder: the one two stages share once, and a second roster over the same capsule on its own",
+  );
 
   assert.deepEqual(
     report.addresses.map((a) => [a.address, a.verdict, a.capsule.label]),
     [
-      ["Alpha", "ready", "manifest shared/murmur.yaml"],
-      ["Beta", "ready", "manifest shared/murmur.yaml"],
-      ["Gamma", "ready", "manifest plain/build.yaml"],
+      ["Alpha", "ready", "roster rosters/shared"],
+      ["Beta", "ready", "roster rosters/shared"],
+      ["Gamma", "ready", "roster rosters/gamma"],
       ["Team", "ready", "roster rosters/panel"],
-      ["Inst", "ready", "capsule local/judge@1.0.0"],
-      ["Fan.fe", "refused", "manifest fe/murmur.yaml"],
-      ["Fan.be", "ready", "manifest be/murmur.yaml"],
+      ["Inst", "ready", "roster rosters/inst"],
+      ["Fan.fe", "refused", "roster rosters/fe"],
+      ["Fan.be", "ready", "roster rosters/be"],
     ],
   );
   assert.ok(!report.addresses.some((a) => a.stage === "Ship"), "the script stage binds nothing");
@@ -307,13 +306,25 @@ test("S8: at most READINESS_CONCURRENCY doctors run at once", async () => {
 
 // ── presetContentDigest ─────────────────────────────────────────────────────
 
-test("S11: the preset content digest covers the preset, templates, manifests and rosters, sorted, sha256sum-style", async () => {
+test("S11: the preset content digest covers the preset, templates, rosters and their members' manifests, sorted, sha256sum-style", async () => {
   const p = placementProject();
   const preset = (await loadPreset(p.presetFile)).preset;
   const content = presetContentDigest(preset, p.dir);
   assert.deepEqual(
     content.files.map((f) => f.path),
-    [".nexus/transit/preset.yaml", "be/murmur.yaml", "fe/murmur.yaml", "plain/build.yaml", "rosters/panel/roster.yaml", "shared/murmur.yaml", "templates/brief.md"],
+    [
+      ".nexus/transit/preset.yaml",
+      "be/murmur.yaml",
+      "fe/murmur.yaml",
+      "rosters/be/roster.yaml",
+      "rosters/fe/roster.yaml",
+      "rosters/gamma/roster.yaml",
+      "rosters/inst/roster.yaml",
+      "rosters/panel/roster.yaml",
+      "rosters/shared/roster.yaml",
+      "shared/murmur.yaml",
+      "templates/brief.md",
+    ],
   );
   const hex = (file: string) => createHash("sha256").update(fs.readFileSync(path.join(p.dir, file))).digest("hex");
   for (const f of content.files) assert.equal(f.sha256, hex(f.path), f.path);
@@ -330,9 +341,14 @@ test("S11: the preset content digest covers the preset, templates, manifests and
   const reloaded = (await loadPreset(p.presetFile)).preset;
   assert.notEqual(presetContentDigest(reloaded, p.dir).digest, content.digest);
 
-  // An unreadable manifest is listed with a null sha256.
+  // A member's file that is gone drops out, changing the digest; an unreadable roster.yaml is listed with a null sha256.
+  const before = presetContentDigest(reloaded, p.dir);
   fs.rmSync(path.join(p.dir, "fe", "murmur.yaml"));
+  const dropped = presetContentDigest(reloaded, p.dir);
+  assert.equal(dropped.files.find((f) => f.path === "fe/murmur.yaml"), undefined);
+  assert.notEqual(dropped.digest, before.digest);
+  fs.rmSync(path.join(p.dir, "rosters", "be", "roster.yaml"));
   const gone = presetContentDigest(reloaded, p.dir);
-  assert.equal(gone.files.find((f) => f.path === "fe/murmur.yaml")!.sha256, null);
+  assert.equal(gone.files.find((f) => f.path === "rosters/be/roster.yaml")!.sha256, null);
   assert.ok(gone.digest.startsWith("sha256:"));
 });

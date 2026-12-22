@@ -102,8 +102,7 @@ async function setup(provider: "git-clone" | "git-worktree" | "tmpdir"): Promise
 /** The workdir of launch `i`. */
 function workdir(s: Setup, i: number): string {
   const launch = s.launcher.launches[i];
-  assert.equal(launch.kind, "single");
-  return launch.kind === "single" ? launch.request.workdir! : "";
+  return launch.request.workdir!;
 }
 
 /** Ends launch `i` with a concluded report of `outcome`, attaching `build.md` as kind `build` when `attach`, and ticks. */

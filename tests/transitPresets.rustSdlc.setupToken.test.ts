@@ -1,4 +1,4 @@
-// 9aaec0df: runtime-rust-sdlc on a machine with a Claude Code setup token and no ~/.cargo.
+// 9aaec0df: preset-runtime-rust-sdlc on a machine with a Claude Code setup token and no ~/.cargo.
 // The set1-process manifests let CLAUDE_CODE_OAUTH_TOKEN through and nothing else in the
 // package does, and the install makes cargo_home when it is absent. Each test has its own
 // scratch home, put in process.env.HOME for every run because `~` expands against it; the
@@ -24,7 +24,7 @@ delete process.env[TOKEN];
 // A CARGO_HOME of the developer's would win over the scratch home's ~/.cargo.
 delete process.env.CARGO_HOME;
 
-const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc");
+const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-rsdlc-token-test-")));
 const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
@@ -185,11 +185,16 @@ test("Gate: nexus transit doctor finds every set1-process stage ready with the t
     message: "claude-code is not logged in for this user",
     fix: "log the harness in as this user on this host",
   };
-  stub.setDoctor("*", {
-    exit: 1,
-    stdout: JSON.stringify({ verdict: "refused", exit_code: 1, checks_passed: 1, errors: 1, warnings: 0, findings: [loggedOut] }),
-    whenEnv: { variable: TOKEN, answer: { exit: 0, stdout: READY } },
-  });
+  // Every stage binds a roster folder (ADR 0022), so mur doctor runs in the roster's folder, and
+  // the stub's whenEnv reads only a murmur.yaml there: it answers as mur would with the token
+  // that every member's manifest lets through, and as mur would without it.
+  for (const role of ROLES) {
+    const manifest = parseYaml(fs.readFileSync(path.join(m.project, ".nexus", "transit", "capsules", "set1-process", role, "murmur.yaml"), "utf8")) as {
+      capabilities: { env: { allow: string[] } };
+    };
+    assert.ok(manifest.capabilities.env.allow.includes(TOKEN), role);
+  }
+  stub.setDoctor("*", { exit: 0, stdout: READY });
   process.env[TOKEN] = FAKE_TOKEN;
   let withToken;
   try {
@@ -197,6 +202,10 @@ test("Gate: nexus transit doctor finds every set1-process stage ready with the t
   } finally {
     delete process.env[TOKEN];
   }
+  stub.setDoctor("*", {
+    exit: 1,
+    stdout: JSON.stringify({ verdict: "refused", exit_code: 1, checks_passed: 1, errors: 1, warnings: 0, findings: [loggedOut] }),
+  });
   assert.equal(withToken.code, 0, `${withToken.out}\n${withToken.err}`);
   assert.match(withToken.out, /^ *6 ready, 0 refused, 0 unchecked of 6 capsule stages and tracks on test-host$/m);
 
@@ -207,5 +216,5 @@ test("Gate: nexus transit doctor finds every set1-process stage ready with the t
 
   for (const run of [r, withToken, without]) assert.ok(!(run.out + run.err).includes(FAKE_TOKEN), "the token's value is printed nowhere");
   const doctored = new Set(stub.doctorRuns().map((d) => path.relative(fs.realpathSync(m.project), d.cwd)));
-  for (const role of ROLES) assert.ok(doctored.has(path.join(".nexus", "transit", "capsules", "set1-process", role)), role);
+  for (const roster of ["plan", "build", "review-standard", "review-careful", "verify", "ship-rescue"]) assert.ok(doctored.has(path.join(".nexus", "transit", "rosters", roster)), roster);
 });

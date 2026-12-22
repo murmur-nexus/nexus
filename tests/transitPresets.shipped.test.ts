@@ -10,6 +10,7 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import { deliverableTravelWarnings, loadPreset, PresetLoadError, type Exit, type Preset, type Stage } from "../src/transit/preset/index.js";
+import { readRoster } from "../src/transit/preset/rosterMembers.js";
 import { hostConfirmCheckRunner, readScriptDeliverables, scriptEnv, spawnScript } from "../src/transit/run/index.js";
 import { DEFAULT_ARTIFACTS, RETIRED_FILE_TOOL, toolNameOf } from "../src/artifactNames.js";
 import { makeGhStub } from "./support/ghStub.js";
@@ -81,18 +82,23 @@ test("S3: the research pipeline's stages, kinds, Edit loop and capsules", async 
   assert.deepEqual(routeTo(stage(p, "Edit").onOutcome.rejected), { to: "Synthesize", direction: "back", written: "return_to" });
   assert.equal(stage(p, "Gather").concurrency, 4);
   assert.equal(stage(p, "Synthesize").maxVisits, 3);
+  // Each model stage binds a roster folder whose one member, the entry, is the stage's capsule.
   const capsule = (s: Stage) => {
     assert.equal(s.work.kind, "single");
     const ex = s.work.kind === "single" ? s.work.executor : null;
-    assert.ok(ex?.type === "roster" && ex.roster.kind === "manifest");
-    return path.relative(RESEARCH, ex.roster.manifest);
+    assert.ok(ex?.type === "roster");
+    const { members } = readRoster(ex.roster.file);
+    assert.equal(members.length, 1, s.name);
+    const [lead] = members;
+    assert.ok(lead.form === "source" && lead.entry, s.name);
+    return [path.relative(RESEARCH, ex.roster.dir), path.relative(RESEARCH, lead.manifest)];
   };
   assert.deepEqual(
-    p.stages.filter((s) => s.work.kind !== "none" && s.name !== "Publish").map((s) => [s.name, capsule(s), s.requireReport, s.effectiveWorkspaceProvider.type]),
+    p.stages.filter((s) => s.work.kind !== "none" && s.name !== "Publish").map((s) => [s.name, ...capsule(s), s.requireReport, s.effectiveWorkspaceProvider.type]),
     [
-      ["Gather", "capsules/research-agent/murmur.yaml", true, "tmpdir"],
-      ["Synthesize", "capsules/writer-agent/murmur.yaml", true, "tmpdir"],
-      ["Edit", "capsules/editor-agent/murmur.yaml", true, "tmpdir"],
+      ["Gather", "rosters/gather", "capsules/research-agent/murmur.yaml", true, "tmpdir"],
+      ["Synthesize", "rosters/synthesize", "capsules/writer-agent/murmur.yaml", true, "tmpdir"],
+      ["Edit", "rosters/edit", "capsules/editor-agent/murmur.yaml", true, "tmpdir"],
     ],
   );
 
@@ -119,7 +125,7 @@ test("S5: a preset file copied without its directory does not load, and names wh
     (err: unknown) => {
       assert.ok(err instanceof PresetLoadError);
       const text = err.issues.map((i) => i.message).join("\n");
-      assert.match(text, /capsules\/research-agent\/murmur\.yaml/);
+      assert.ok(text.includes(path.join(dir, "rosters", "gather")), text);
       assert.ok(text.includes(path.join(dir, "templates")), text);
       return true;
     },
@@ -275,9 +281,10 @@ test("S10: the coding pipeline's check exits 0 on a merge, 1 while open, 2 when 
 test("release_workspace: the coding pipeline's Done gives the card's clone back, and no other stage does; so does the VM board's Done", async () => {
   const coding = await load(path.join(CODING, "preset.yaml"));
   assert.deepEqual(coding.stages.filter((s) => s.releaseWorkspace).map((s) => s.name), ["Done"]);
-  // The fixture is the manual's preset file alone; its capsule and templates are stubbed beside a copy.
+  // The fixture is the manual's preset file and its roster; its capsule and templates are stubbed beside a copy.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-vm-preset-"));
   fs.copyFileSync(path.join(FIXTURES, "vm-murmur-coding", "preset.yaml"), path.join(dir, "preset.yaml"));
+  fs.cpSync(path.join(FIXTURES, "vm-murmur-coding", "rosters"), path.join(dir, "rosters"), { recursive: true });
   fs.mkdirSync(path.join(dir, "capsules", "murmur-coder"), { recursive: true });
   fs.copyFileSync(path.join(CODING, "capsules", "coding-agent", "murmur.yaml"), path.join(dir, "capsules", "murmur-coder", "murmur.yaml"));
   fs.mkdirSync(path.join(dir, "templates"));

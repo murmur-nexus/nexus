@@ -45,9 +45,8 @@ function scopeOf(name: string): string | null {
 }
 
 /**
- * The scopes the capsules `preset` binds need, sorted: the `<scope>` of each `<scope>/<name>`
- * artifact a bound manifest declares, of each installed capsule's name, and of each member
- * capsule a bound roster names.
+ * The scopes the rosters `preset` binds need, sorted: the `<scope>` of each `<scope>/<name>`
+ * artifact a `source:` member's manifest declares, and of each installed member's name.
  */
 export function neededScopes(preset: Preset, projectDir: string): string[] {
   const out = new Set<string>();
@@ -56,27 +55,15 @@ export function neededScopes(preset: Preset, projectDir: string): string[] {
     if (s !== null) out.add(s);
   };
   for (const capsule of boundCapsules(preset, projectDir)) {
-    if (capsule.kind === "manifest" && capsule.path !== null) {
-      let text: string;
-      try {
-        text = fs.readFileSync(capsule.path, "utf8");
-      } catch {
-        continue;
-      }
-      for (const name of manifestArtifactNames(text)) add(name);
-    } else if (capsule.kind === "installed" && capsule.installed !== undefined) {
-      add(capsule.installed.capsule);
-    } else if (capsule.kind === "roster" && capsule.dir !== null) {
-      const members = rosterMembers(capsule.dir);
-      if (typeof members === "string") continue;
-      for (const m of members) {
-        if (m.form === "installed") add(m.capsule);
-        else {
-          try {
-            for (const name of manifestArtifactNames(fs.readFileSync(m.manifest, "utf8"))) add(name);
-          } catch {
-            // mur's doctor reports a member manifest it cannot read.
-          }
+    const members = rosterMembers(capsule.dir);
+    if (typeof members === "string") continue;
+    for (const m of members) {
+      if (m.form === "installed") add(m.capsule);
+      else {
+        try {
+          for (const name of manifestArtifactNames(fs.readFileSync(m.manifest, "utf8"))) add(name);
+        } catch {
+          // mur's doctor reports a member manifest it cannot read.
         }
       }
     }

@@ -105,19 +105,25 @@ for (const command of ["daemon", "run", "tick"]) {
   });
 }
 
-test("a mur without the roster launch refuses a roster preset, and starts a manifest-only one", async () => {
+test("a mur without the roster launch refuses a team preset and a one member roster preset alike, and starts a script-only one", async () => {
   stub = installMurStub({ servedCommands: servedWithout("mur run --roster --json") });
   const team = await project([{ name: "Team", roster: { path: "../../rosters/panel" } }, { name: "Done", roster: null }]);
   const refused = await nexus("run", "--project", team.dir);
   assert.equal(refused.code, 1, refused.err);
   assert.match(refused.err, /does not serve `mur run --roster --json`: its `mur version --json` does not list it\./);
   assert.ok(refused.err.includes('Transit runs `mur run --roster --json` to launch a team, for stage "Team".'), refused.err);
+
+  // Every model stage is a roster: a single capsule is a one member roster, launched the same way.
+  const solo = await project([{ name: "Build" }, { name: "Done", roster: null }]);
+  const soloRefused = await nexus("tick", "--project", solo.dir);
+  assert.equal(soloRefused.code, 1, soloRefused.err);
+  assert.ok(soloRefused.err.includes('Transit runs `mur run --roster --json` to launch a team, for stage "Build".'), soloRefused.err);
   assert.deepEqual(stub.runCalls(), []);
 
-  const solo = await project([{ name: "Build" }, { name: "Done", roster: null }]);
-  const started = await nexus("tick", "--project", solo.dir);
+  const script = await project([{ name: "Build", script: true }, { name: "Done", roster: null }]);
+  const started = await nexus("tick", "--project", script.dir);
   assert.equal(started.code, 0, started.err);
-  assert.equal(stub.runCalls().length, 1);
+  assert.deepEqual(stub.runCalls(), []);
 });
 
 test("no mur on $PATH: a capsule preset refuses with There is no mur on $PATH., a script-only preset starts", async (t) => {
@@ -144,12 +150,20 @@ test("no mur on $PATH: a capsule preset refuses with There is no mur on $PATH., 
 
 test("a daemon reload adding a roster stage its mur cannot launch pauses; rewriting it back resumes and dispatches", async (t) => {
   stub = installMurStub({ servedCommands: servedWithout("mur run --roster --json") });
-  const p = makeRunProject({ stages: [{ name: "Build" }, { name: "Team", roster: { path: "../../rosters/panel" } }, { name: "Done", roster: null }], workspace: "none" });
+  // Build is a script stage: with every model stage a roster, a preset this mur can run has none.
+  const p = makeRunProject({ stages: [{ name: "Build", script: true }, { name: "Team", roster: { path: "../../rosters/panel" } }, { name: "Done", roster: null }], workspace: "none" });
   const withTeam = fs.readFileSync(p.presetFile, "utf8");
   const doc = parse(withTeam) as { stages: { name: string }[] };
   doc.stages = doc.stages.filter((s) => s.name !== "Team");
   const withoutTeam = stringify(doc);
   fs.writeFileSync(p.presetFile, withoutTeam);
+  // Card 1's script run marks the first pass: no capsule stage, so no doctor runs.
+  const seeding = await openBoard({ projectDir: p.dir });
+  try {
+    await seedCards(seeding, [{ title: "Runs at once", stage: "Build" }]);
+  } finally {
+    await seeding.close();
+  }
 
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -174,7 +188,7 @@ test("a daemon reload adding a roster stage its mur cannot launch pauses; rewrit
   };
 
   // Started: the preset in force has no roster stage.
-  await until("the first pass", () => seen.out.includes("quiet") || stub!.calls().some((c) => c[0] === "doctor"));
+  await until("the first pass", () => /^advanced +card 1 {2}Build {2}to Done/m.test(seen.out));
   fs.writeFileSync(p.presetFile, withTeam);
   await until("the pause", () => seen.out.includes("paused     the mur check failed; nothing is dispatched until it passes"));
   assert.ok(seen.err.includes('Transit runs `mur run --roster --json` to launch a team, for stage "Team".'), seen.err);
@@ -188,13 +202,13 @@ test("a daemon reload adding a roster stage its mur cannot launch pauses; rewrit
     await board.close();
   }
   await new Promise((r) => setTimeout(r, 2500));
-  assert.ok(!seen.out.split("\n").some((l) => l.startsWith("dispatched")), seen.out);
+  assert.ok(!seen.out.split("\n").some((l) => /^(dispatched|advanced) +card 2 /.test(l)), seen.out);
   assert.deepEqual(stub.runCalls(), [], "nothing is launched while paused");
 
   fs.writeFileSync(p.presetFile, withoutTeam);
   await until("the resume", () => seen.out.includes("resumed    the mur check passed"));
   assert.equal(seen.out.split(`preset     reloaded from ${p.presetFile}`).length, 3, seen.out);
-  await until("the dispatch", () => stub!.runCalls().length === 1);
+  await until("the dispatch", () => /^advanced +card 2 {2}Build {2}to Done/m.test(seen.out));
   stop();
   await until("the exit", () => seen.settled);
   assert.equal(await exit, 0, seen.err);
@@ -227,9 +241,9 @@ test("roster-flags: a roster preset whose mur lacks --workdir with --roster is r
   assert.equal(ok.ok, true, JSON.stringify(ok));
 });
 
-test("roster-flags: a preset with no roster stage never asks, and runs no mur run --help", async () => {
+test("roster-flags: a preset with no roster stage (scripts only) never asks, and runs no mur run --help", async () => {
   stub = installMurStub();
-  const preset = await loadTestPreset((await project([{ name: "Build" }, { name: "Done", roster: null }])).presetFile);
+  const preset = await loadTestPreset((await project([{ name: "Build", script: true }, { name: "Done", roster: null }])).presetFile);
   let asked = 0;
   const checked = await checkPresetMur(preset, { rerun: RERUN, deps: { rosterFlags: () => (asked++, { workdir: false, context: false }) } });
   assert.equal(checked.ok, true);

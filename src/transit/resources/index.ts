@@ -23,7 +23,7 @@ export {
   resourcesOf,
   MUR_DEFAULT_CGROUP_MEMORY_BYTES,
   DEFAULT_CORES_PER_CAPSULE,
-  INSTALLED_CAPS_NOTE,
+  manifestCaps,
   ROSTER_CAPS_NOTE,
   type Caps,
   type RunRoster,

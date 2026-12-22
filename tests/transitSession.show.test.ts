@@ -11,7 +11,7 @@ import { MurBinaryNotFoundError } from "murmur-sdk-ts";
 import type { CapsuleRecord, Formation, FormationMember, MachineCapsules } from "../src/capsuleRegistry.js";
 import type { MemberState } from "../src/memberStates.js";
 import { murCannotListLines } from "../src/murCannotList.js";
-import { openBoard, type Card, type Report } from "../src/transit/board/index.js";
+import { openBoard, type Card } from "../src/transit/board/index.js";
 import { runTransitCli } from "../src/transit/cli.js";
 import { createTickEngine } from "../src/transit/run/index.js";
 import type { CardRun } from "../src/transit/session/cardRun.js";
@@ -257,7 +257,7 @@ test("through the CLI: a missing board, an unknown card, no card named, and a st
   } finally {
     await board.close();
   }
-  const sessionId = launcher.launches[0].runId.sessionId!;
+  const formationId = launcher.launches[0].runId.formationId!;
 
   const unknown = await show(project.dir, "99");
   assert.equal(unknown.code, 1);
@@ -272,11 +272,11 @@ test("through the CLI: a missing board, an unknown card, no card named, and a st
   assert.equal(lines[0], "card 1  Teach the dog to sit");
   assert.equal(lines[1], "stage    Build · stalled · visit 1");
   // The fake launcher is ready the moment it starts; its run ends at once on the wall clock.
-  assert.ok(lines.some((l) => new RegExp(`^run      Build · session ${sessionId} · stopped · launch 0\\.00s · ran \\d+s$`).test(l)), shown.out);
-  assert.ok(!shown.out.includes("nexus transit resume"), "a stateless capsule's run is not offered for resume");
+  assert.ok(lines.some((l) => new RegExp(`^run      Build · team ${formationId} · `).test(l)), shown.out);
+  assert.ok(!shown.out.includes("nexus transit resume"), "a team's run is not offered for resume");
 });
 
-test("S6: through the CLI, a threaded capsule's stopped run names nexus transit resume", async () => {
+test("S6: through the CLI, a threaded capsule's stopped team is not offered for resume: mur run --roster takes no --resume", async () => {
   const project = makeRunProject({ stages: [{ name: "Build" }, { name: "Check" }], manifest: THREADED_AGENT_MANIFEST });
   const board = await openBoard({ projectDir: project.dir, clock: fakeClock(1_790_065_600_000) });
   const preset = await loadTestPreset(project.presetFile);
@@ -290,42 +290,15 @@ test("S6: through the CLI, a threaded capsule's stopped run names nexus transit 
   } finally {
     await board.close();
   }
-  const sessionId = launcher.launches[0].runId.sessionId!;
+  const formationId = launcher.launches[0].runId.formationId!;
   const shown = await show(project.dir, "1");
   assert.equal(shown.code, 0, shown.err);
-  const resumable = new RegExp(`^run      Build · session ${sessionId} · stopped \\(nexus transit resume 1\\) · launch 0\\.00s · ran \\d+s$`);
-  assert.ok(shown.out.split("\n").some((l) => resumable.test(l)), shown.out);
+  assert.ok(shown.out.split("\n").some((l) => l.startsWith(`run      Build · team ${formationId} · `)), shown.out);
+  assert.ok(!shown.out.includes("nexus transit resume"), shown.out);
 });
 
-test("S7: offersResume holds for a stopped session checkCardResume would resume, unless a success report concluded it", async () => {
-  const threaded = makeRunProject({ stages: [{ name: "Build" }], manifest: THREADED_AGENT_MANIFEST });
-  const preset = await loadTestPreset(threaded.presetFile);
-  const stalled = card({ running: false, status: "stalled" });
-  const run = sesRun({ live: false });
-  const report = (outcome: Report["outcome"], sessionId = "ses_one"): Report => ({
-    reportId: "rpt_1",
-    cardId: stalled.cardId,
-    stage: "Build",
-    sessionId,
-    formationId: null,
-    scriptId: null,
-    outcome,
-    summary: null,
-    extra: null,
-    track: null,
-    visit: 1,
-    at: 1,
-  });
-  const args = { preset, boardId: "brd_x", card: stalled, runs: [run], run, projectDir: threaded.dir, reports: [] as Report[] };
-  assert.equal(offersResume(args), true);
-  assert.equal(offersResume({ ...args, reports: [report("success")] }), false, "a run that concluded success");
-  assert.equal(offersResume({ ...args, reports: [report("success", "ses_other"), report("failed")] }), true, "a failed report, and another run's success");
-  assert.equal(offersResume({ ...args, preset: null }), false, "no preset");
-  // A move back leaves the stage's old run behind a card that is idle there.
-  assert.equal(offersResume({ ...args, card: card({ running: false, status: "idle" }) }), false, "an idle card after a move back");
-  assert.equal(offersResume({ ...args, run: sesRun(), runs: [sesRun()] }), false, "a live run");
-  const stateless = makeRunProject({ stages: [{ name: "Build" }] });
-  assert.equal(offersResume({ ...args, preset: await loadTestPreset(stateless.presetFile), projectDir: stateless.dir }), false, "a stateless capsule");
+test("S7: offersResume never holds: every model stage runs as a team, and mur run --roster takes no --resume", () => {
+  assert.equal(offersResume(), false);
 });
 
 test("S12: a script run's lines: running, its group gone under a live lease, and ended; none reads the machine", async () => {

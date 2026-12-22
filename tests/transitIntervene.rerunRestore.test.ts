@@ -16,7 +16,7 @@ import { createTickEngine, type TickEngine } from "../src/transit/run/index.js";
 import { createWorkspaceProvider, type WorkspaceContext, type WorkspaceHandle, type WorkspaceProviderSpec } from "../src/transit/workspace/index.js";
 import { fakeLauncher, type FakeLauncher } from "./support/fakeLauncher.js";
 import { makeRepo, type TestRepo } from "./support/gitRepo.js";
-import { cli, machineWith, patchPreset, plantEntry, produce, snapshot, stopCapsuleReporting } from "./support/intervene.js";
+import { cli, patchPreset, plantEntry, produce, snapshot } from "./support/intervene.js";
 import { NO_REPORT_STORE, PASSING_PREFLIGHT } from "./support/reportStore.js";
 import { dmn, loadTestPreset, makeRunProject, seedCards, THREADED_AGENT_MANIFEST, type RunProject } from "./support/transitRun.js";
 
@@ -113,7 +113,7 @@ interface Entered {
   ref: string;
   engine: TickEngine;
   launcher: FakeLauncher;
-  sessionId: string;
+  runId: string;
 }
 
 /**
@@ -152,7 +152,7 @@ async function enterWork(w: World, opts: { live?: boolean } = {}): Promise<Enter
   await engine.tick();
   assert.equal(launcher.launches.length, 1);
   assert.notEqual(work, "");
-  const sessionId = launcher.launches[0].runId.sessionId!;
+  const runId = launcher.launches[0].runId.formationId!;
 
   const entered = (await w.board.listEvents({ cardId: w.card.cardId })).filter((e) => e.kind === "workspace-entered");
   assert.equal(entered.length, 1);
@@ -180,7 +180,7 @@ async function enterWork(w: World, opts: { live?: boolean } = {}): Promise<Enter
       });
     }
   }
-  return { design: sha, work, entry, snapshot: snap, ref, engine, launcher, sessionId };
+  return { design: sha, work, entry, snapshot: snap, ref, engine, launcher, runId };
 }
 
 function resetLine(w: World, e: Entered): string {
@@ -356,7 +356,7 @@ test("a live run: the rerun plans the restore once the run has stopped, and does
   try {
     const e = await enterWork(w, { live: true });
     const run = await cli(w.p.dir, ["rerun", "1", "--yes"], {
-      interventions: { workspace: w.workspace, readMachine: async () => machineWith(e.sessionId), stopCapsule: stopCapsuleReporting("ended") },
+      interventions: { workspace: w.workspace, stopFormation: async (id: string) => ({ stopped: true, lines: [`stopped ${id}`] }) },
     });
     assert.equal(run.code, 0, run.err);
     assert.ok(run.out.includes(`${resetLine(w, e)}discard every changed path and commit made since, read once the run has stopped\n`), run.out);
@@ -377,7 +377,7 @@ test("a live run whose snapshot is gone by the reset stalls with the executor's 
     git(w, ["update-ref", "-d", e.ref]);
     const head = git(w, ["rev-parse", "HEAD"]);
     const run = await cli(w.p.dir, ["rerun", "1", "--yes"], {
-      interventions: { workspace: w.workspace, readMachine: async () => machineWith(e.sessionId), stopCapsule: stopCapsuleReporting("ended") },
+      interventions: { workspace: w.workspace, stopFormation: async (id: string) => ({ stopped: true, lines: [`stopped ${id}`] }) },
     });
     assert.notEqual(run.code, 0);
     const why =

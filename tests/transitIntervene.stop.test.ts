@@ -1,11 +1,11 @@
-// `stop` (S9): a team with `mur stop <frm_…>`, a single capsule with its
-// session stop; the card is left stalled with a reason, and the run is fenced out.
+// `stop` (S9): every model stage runs a team, ended with `mur stop <frm_…>`; the
+// card is left stalled with a reason, and the run is fenced out. A session run
+// an older board recorded is still stopped with its session stop (S8).
 // A team `mur stop` finds not running (E-RUN-022) had already ended.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import type { CapsuleRecord } from "../src/capsuleRegistry.js";
 import { openBoard } from "../src/transit/board/index.js";
 import { stopFormation, type FormationStopReport } from "../src/formationStop.js";
 import { stopRun, type RunStopDeps, type RunStopResult } from "../src/transit/intervene/stop.js";
@@ -20,7 +20,7 @@ import { READY } from "./fixtures/murDoctorJson.js";
 const stub = installMurStub({ commands: { stop: { exit: 0, stdout: "stopped:  the team\nlauncher: pid 41, SIGTERM\n" } } });
 after(() => stub.restore());
 
-test("S9: stop ends a team with mur stop and a capsule with its session stop, leaving each card stalled and its run fenced out", async () => {
+test("S9: stop ends each card's team with mur stop, leaving each card stalled and its run fenced out", async () => {
   const p = makeRunProject({
     stages: [{ name: "Team", roster: { path: "../../rosters/panel" }, workspace: "none" }, { name: "Work" }, { name: "Done", roster: null }],
   });
@@ -30,8 +30,8 @@ test("S9: stop ends a team with mur stop and a capsule with its session stop, le
     const preset = await loadTestPreset(p.presetFile);
     const cards = await seedCards(board, [
       { title: "Team work", stage: "Team" },
-      { title: "Capsule work", stage: "Work" },
-      { title: "Stubborn capsule", stage: "Work" },
+      { title: "One-member team work", stage: "Work" },
+      { title: "Stubborn team", stage: "Work" },
       { title: "Resting", stage: "Done" },
     ]);
     const launcher = fakeLauncher();
@@ -40,19 +40,15 @@ test("S9: stop ends a team with mur stop and a capsule with its session stop, le
     assert.equal(launcher.launches.length, 3);
     const idOf = (n: number) => {
       const launch = launcher.launches.find((l) => engine.inFlight().find((f) => f.number === n)?.runId === l.runId)!;
-      return launch.runId.formationId ?? launch.runId.sessionId!;
+      return launch.runId.formationId!;
     };
     const frm = idOf(1);
-    const ses2 = idOf(2);
-    const ses3 = idOf(3);
-    assert.match(frm, /^frm_/);
-    const asked: string[] = [];
-    const ended = stopCapsuleReporting("ended", asked);
-    const refused = stopCapsuleReporting("refused", asked);
+    const frm2 = idOf(2);
+    const frm3 = idOf(3);
+    for (const id of [frm, frm2, frm3]) assert.match(id, /^frm_/);
     const interventions = {
-      stopFormation: (id: string) => stopFormation(id),
-      readMachine: async () => machineWith(ses2, ses3),
-      stopCapsule: (r: CapsuleRecord) => (r.sessionId === ses3 ? refused(r) : ended(r)),
+      stopFormation: async (id: string): Promise<FormationStopReport> =>
+        id === frm3 ? { stopped: false, lines: [`could not stop ${id}: mur stop exited 1`] } : stopFormation(id),
     };
 
     const one = await cli(p.dir, ["stop", "1", "--yes"], { interventions });
@@ -62,14 +58,16 @@ test("S9: stop ends a team with mur stop and a capsule with its session stop, le
     assert.match(one.out, /card 1 is stalled in Team\n$/);
     assert.deepEqual(stub.calls().filter((c) => c[0] === "stop"), [["stop", frm]]);
 
+    // A one-member roster is a team too: mur stop ends it.
     const two = await cli(p.dir, ["stop", "2", "--yes"], { interventions });
     assert.equal(two.code, 0, two.err);
-    assert.match(two.out, new RegExp(`stopped ${ses2}\ncard 2 is stalled in Work\n$`));
+    assert.match(two.out, new RegExp(`stop run ${frm2} at Work`));
+    assert.match(two.out, /stopped: {2}the team\n[\s\S]*card 2 is stalled in Work\n$/);
+    assert.deepEqual(stub.calls().filter((c) => c[0] === "stop"), [["stop", frm], ["stop", frm2]]);
 
     const three = await cli(p.dir, ["stop", "3", "--yes"], { interventions });
     assert.equal(three.code, 1);
-    assert.match(three.err, new RegExp(`nexus transit stop could not confirm that run ${ses3} at Work ended: could not stop ${ses3}`));
-    assert.deepEqual(asked, [ses2, ses3]);
+    assert.match(three.err, new RegExp(`nexus transit stop could not confirm that run ${frm3} at Work ended: could not stop ${frm3}`));
 
     const before = await board.listEvents({ cardId: cards[3].cardId });
     assert.deepEqual(await cli(p.dir, ["stop", "4"], { interventions }), { code: 0, out: "card 4 is not running; nothing to stop\n", err: "" });

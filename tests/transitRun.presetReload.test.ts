@@ -110,9 +110,7 @@ test("S1: after usePreset the next dispatch takes the new timeout; the run in fl
   const dispatched = find(t2, "dispatched", 1);
   assert.equal(dispatched.stage, "Check");
   assert.equal(dispatched.deadlineSecs, 60);
-  const launch = s.launcher.launches[1];
-  assert.equal(launch.kind, "single");
-  assert.equal(launch.kind === "single" ? launch.request.deadlineSecs : null, 60);
+  assert.equal(s.launcher.launches[1].request.deadlineSecs, 60);
   const lease = await s.board.getLease(card.cardId, "Check");
   assert.equal(lease!.expiresAt! - lease!.acquiredAt!, 60 * 1000 + LEASE_GRACE_MS);
   await s.board.close();
@@ -273,7 +271,7 @@ test("S6: a result whose target stage the reloaded preset lacks stalls the card 
   const s = await setup({ stages: [{ name: "Build" }, { name: "Check" }, { name: "Ship" }] }, [{ title: "Card", stage: "Build" }]);
   const [card] = await s.board.listCards();
   await s.engine.tick();
-  const runId = s.launcher.launches[0].runId.sessionId;
+  const runId = s.launcher.launches[0].runId.formationId;
 
   editPreset(s.presetFile, (doc) => {
     doc.stages = doc.stages.filter((st) => st.name !== "Check");
@@ -301,7 +299,7 @@ test("S6: a result whose target stage the reloaded preset lacks stalls the card 
 test("S6: a result whose target branch track the reloaded preset lacks stalls the card, naming Stage.track", async () => {
   const s = await setup({ stages: [{ name: "Build" }, { name: "Fork", tracks: true }] }, [{ title: "Card", stage: "Build" }]);
   await s.engine.tick();
-  const runId = s.launcher.launches[0].runId.sessionId;
+  const runId = s.launcher.launches[0].runId.formationId;
 
   editPreset(s.presetFile, (doc) => {
     const fork = stageOf(doc, "Fork");

@@ -35,6 +35,7 @@ test("S6: no --live, no planted or control canary, or a plain preset: nothing in
   // (c) --live on a plain copy of research.
   const plain = path.join(freshDir("nexus-prove-plain-"), "research");
   fs.cpSync(RESEARCH, plain, { recursive: true });
+  fs.rmSync(path.join(plain, "package.yaml"));
   const plainRun = await prove(plain, [".", "--live"], judgeIo(jc));
   assert.equal(plainRun.code, 0, plainRun.out + plainRun.err);
   assert.equal(jc.launches(), 4);

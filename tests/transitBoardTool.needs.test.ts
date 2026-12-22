@@ -88,7 +88,7 @@ test("an unready stage is in needs's answer as needs --json gives it", async () 
   try {
     await seedCards(board, [{ title: "one", stage: "Review" }]);
     await board.recordStageReadiness(
-      [{ address: "Review", stage: "Review", track: null, host: HOST, verdict: "refused", capsule: "manifest review/murmur.yaml", errors: [MISSING_ARTIFACT_FINDING], warnings: 0, reason: null }],
+      [{ address: "Review", stage: "Review", track: null, host: HOST, verdict: "refused", capsule: "roster rosters/review", errors: [MISSING_ARTIFACT_FINDING], warnings: 0, reason: null }],
       dmn(1),
     );
   } finally {

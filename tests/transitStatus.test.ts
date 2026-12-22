@@ -75,7 +75,7 @@ const STALLED_MOVES = (n: number, next: string | null, at: { stage?: string; fir
       `nexus transit retry ${n}`,
       at.preset === false
         ? `continues ${stage}'s session when it can; else drops this visit's work at ${stage}.${preview}`
-        : `keeps everything if ${stage}'s session can be continued; else drops this visit's files and deliverables at ${stage} and starts a new conversation.${preview}`,
+        : `keeps everything if the session of ${stage}'s team lead can be continued; else drops this visit's files and deliverables at ${stage} and starts a new conversation.${preview}`,
     ],
     ...(next === null ? [] : [FORWARD(n, stage, next)]),
     [`nexus transit park ${n}`, `drops nothing: keeps every commit, deliverable and conversation; nothing runs the card until nexus transit retry ${n}`],
@@ -99,8 +99,8 @@ test("S1: a card stalled by a failed run is listed with its reason and the comma
     clock.advance(90_000);
     launcher.end(0, { exitCode: 1, firstError: "error[E-RUN-040]: the task failed" });
     await engine.tick();
-    const sessionId = launcher.launches[0].runId.sessionId;
-    const reason = `run ${sessionId} ended with exit code 1: error[E-RUN-040]: the task failed`;
+    const formationId = launcher.launches[0].runId.formationId;
+    const reason = `run ${formationId} ended with exit code 1: error[E-RUN-040]: the task failed`;
     const [item] = await board.needsHuman();
     assert.equal(item.reason, reason);
 
@@ -262,7 +262,7 @@ test("running lines by card number: no file says no progress reported; a conclud
   const r = await runningProject(3);
   try {
     const now = Math.max(...r.claims.values()) + 90_000;
-    const byCard = new Map(r.launcher.launches.map((l) => [Number(/Card (\d+):/.exec(l.kind === "single" ? l.request.briefing : "")?.[1]), l]));
+    const byCard = new Map(r.launcher.launches.map((l) => [Number(/Card (\d+):/.exec(l.briefing)?.[1]), l]));
     r.store.write(byCard.get(3)!.reportSessionId, { outcome: "success", summary: "Built.", reported_at: new Date(now - 30_000).toISOString() });
     const shown = await statusAt(now, r.project.dir);
     const lines = shown.out.split("\n");
@@ -920,7 +920,7 @@ test("a card a judge's max_rounds stalled is listed as stalled, its max_rounds: 
       launcher.end(launcher.running()[0], { exitCode });
       await engine.tick();
     }
-    const reviewRun = launcher.launches.at(-1)!.runId.sessionId;
+    const reviewRun = launcher.launches.at(-1)!.runId.formationId;
     const reason =
       `max_rounds: the failed exit of "Review" has sent the card to "Build" 1 times on this trip; its max_rounds is 1. ` +
       `The run's result: run ${reviewRun} ended with exit code 1`;

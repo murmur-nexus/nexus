@@ -1,4 +1,4 @@
-// The boards, repositories and stand-ins of the runtime-rust-sdlc tests that run its scripts with no `gh` and no git login
+// The boards, repositories and stand-ins of the preset-runtime-rust-sdlc tests that run its scripts with no `gh` and no git login
 // for GitHub (transitPresets.rustSdlc.github, .githubChecks, .githubPreflight, .programs, .changelog and .changelogRebase).
 // The package is installed once for each value of allow_merge; every test works on its own copy of that board, with a `mur`
 // that answers for GitHub (murToolGithub.ts), a `gh` that records calls and fails, and an origin git may not reach.
@@ -17,7 +17,7 @@ import { runTransitCli } from "../../src/transit/cli.js";
 import { installMurStub } from "./murStub.js";
 import { installMurToolGithub, type Check, type GithubState, type MurToolGithub } from "./murToolGithub.js";
 
-export const PACKAGE = path.resolve(import.meta.dirname, "..", "..", "presets", "transit", "runtime-rust-sdlc");
+export const PACKAGE = path.resolve(import.meta.dirname, "..", "..", "presets", "transit", "preset-runtime-rust-sdlc");
 export const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-rsdlc-github-test-")));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 

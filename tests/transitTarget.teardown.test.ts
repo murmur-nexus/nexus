@@ -18,7 +18,7 @@ import type { TargetOperatorIo } from "../src/transit/target/operator.js";
 import { readTargetRecord } from "../src/transit/target/record.js";
 import { TEARDOWN_LOG_ENTRY } from "../src/transit/target/local.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
-import { machineWith, stopCapsuleReporting } from "./support/intervene.js";
+import { machineWith } from "./support/intervene.js";
 import { installMurStub } from "./support/murStub.js";
 import { NO_REPORT_STORE, PASSING_PREFLIGHT } from "./support/reportStore.js";
 import { dmn, seedCards } from "./support/transitRun.js";
@@ -33,9 +33,9 @@ process.env.NEXUS_TRANSIT_MACHINE_FILE = MACHINE_FILE;
 const WORKSPACES = path.join(TMP, "workspaces");
 const LIBRARY = path.join(TMP, "lib");
 writePackage(LIBRARY, "demo", demoPackage());
-// Build: a script on a tmpdir workspace, left for a person; Work: one manifest capsule.
+// Build: a script on a tmpdir workspace, left for a person; Work: a one member roster.
 writePackage(LIBRARY, "tmpwork", {
-  "package.yaml": 'format: 1\nname: tmpwork\nversion: "0.1.0"\n',
+  "package.yaml": 'format: 1\nname: tmpwork\nversion: "0.1.0"\nrequires: { mur: ">=0.18.0" }\n',
   "preset.yaml": `version: 2
 name: "tmpwork"
 mode: transit
@@ -50,7 +50,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: capsules/agent/murmur.yaml }
+      roster: { path: rosters/agent }
       template: templates/brief.md
       stage_intent: "Do the work."
     advance_on: executor_success
@@ -58,6 +58,7 @@ stages:
     executor: null
     advance_on: manual
 `,
+  "rosters/agent/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/agent\n    entry: true\n",
   "capsules/agent/murmur.yaml": 'name: local/agent\nversion: "0.1.0"\nruntime: capsule\ninference:\n  model: stub\n',
   "templates/brief.md": "# Brief\n\n{{ card }}\n",
 });
@@ -65,7 +66,7 @@ const SCRATCH_HOME = path.join(TMP, "home");
 const MUR_CONFIG = path.join(SCRATCH_HOME, ".murmur", "config.yaml");
 fs.mkdirSync(path.dirname(MUR_CONFIG), { recursive: true });
 fs.writeFileSync(MUR_CONFIG, "credentials:\n  NEXUS_TRANSIT_TOOL_KEY: set-by-a-person\n");
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   if (ORIGINAL_MACHINE === undefined) delete process.env.NEXUS_TRANSIT_MACHINE_FILE;
@@ -113,15 +114,18 @@ test("teardown stops everything, releases clones, archives the board, and can ru
   const daemon = fakeDaemon(4900);
   const op = fakeOperator();
   const asked: string[] = [];
-  let sessionId = "";
+  let formationId = "";
   const io = {
     cwd: TMP,
     machineFile: MACHINE_FILE,
     presetLibrary: LIBRARY,
     hostName: "host-t",
     interventions: {
-      readMachine: async () => machineWith(sessionId),
-      stopCapsule: stopCapsuleReporting("ended", asked),
+      readMachine: async () => machineWith(),
+      stopFormation: async (id: string) => {
+        asked.push(id);
+        return { stopped: true, lines: [`stopped team ${id}`] };
+      },
     },
     target: { ...daemon.io, murConfigFile: MUR_CONFIG, operator: op.ops },
   };
@@ -149,7 +153,7 @@ test("teardown stops everything, releases clones, archives the board, and can ru
     engine2 = await engineOf();
     await engine2.tick();
     assert.equal(launcher.launches.length, 1);
-    sessionId = launcher.launches[0].runId.sessionId!;
+    formationId = launcher.launches[0].runId.formationId!;
     assert.ok((await board.listCards()).find((c) => c.number === 2)!.running, "card 2 is running");
 
     const first = await runTarget(["teardown", "local", "--board", "t-1"], io);
@@ -166,7 +170,7 @@ test("teardown stops everything, releases clones, archives the board, and can ru
       `wrote the board log entry "${TEARDOWN_LOG_ENTRY}"`,
     ]);
     assert.deepEqual(op.calls, ["unsubscribe operator", "stop 8001", "stop 8000"]);
-    assert.deepEqual(asked, [sessionId], "card 2's capsule was stopped through the existing stop");
+    assert.deepEqual(asked, [formationId], "card 2's team was stopped through the existing stop");
     assert.deepEqual(daemon.signals, [{ pid: 4900, signal: "SIGTERM" }]);
     assert.deepEqual(first.doc.daemon, { running: false, pid: null, env: null, group: null });
     assert.equal(first.doc.operator.state, "stopped");

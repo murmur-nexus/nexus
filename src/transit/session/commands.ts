@@ -2,17 +2,16 @@ import type { BoardService, Card } from "../board/index.js";
 import type { TransitCliIo } from "../command.js";
 import type { Preset } from "../preset/index.js";
 import type { WatchOutcome } from "../../watchMode.js";
-import { chatBusyLine, holdCardForChat } from "../run/chatHold.js";
 import { resolveCardAttach } from "./attach.js";
 import { cardRuns } from "./cardRun.js";
-import { resolveCardResume } from "./resume.js";
+import { checkCardResume } from "./resume.js";
 import { line } from "../../util.js";
 
 // The bodies of `nexus transit attach|resume`, past flag parsing and the board lookup
 // in cli.ts (`show`, which prints a card's run with `formatCardRun`, is in
 // ../intervene/commands.ts). Attach and resume are two mechanisms (spec §9.2): attach opens
-// Track A's watch view on the card's live capsule, resume opens nexus's own resume of
-// its stopped session. Each resolves before any screen is drawn, so a refusal never
+// Track A's watch view on the card's live capsule; resume says why a stopped run is not
+// reopened (ADR 0022). Attach resolves before any screen is drawn, so a refusal never
 // flashes one, and loads the terminal UI only once it has something to show.
 
 interface CardCommandArgs {
@@ -124,85 +123,29 @@ export async function runAttach(io: TransitCliIo, args: AttachArgs): Promise<num
   }
 }
 
-/** `nexus transit resume`: continue the card's stopped session as `nexus --resume <ses_…>` does. */
+/**
+ * `nexus transit resume`: why the card's stopped run is not reopened. Every model stage runs as a
+ * team (ADR 0022), and mur run --roster takes no --resume, so this always refuses, saying what does.
+ */
 export async function runResume(io: TransitCliIo, args: ResumeArgs): Promise<number> {
-  const { board } = args;
-  const n = args.card.number;
-  // Held before the card is read: the tick reads holds after it lists idle cards, so either
-  // it sees this hold or this read sees the card it claimed (see the engine's dispatch).
-  const held = holdCardForChat(board, args.card.cardId);
-  if (held.kind === "busy") {
-    await board.close();
-    line(io.stderr, chatBusyLine(n, held.holder));
-    return 1;
-  }
-  const { hold } = held;
-  // Quitting the chat exits the process, so the hold goes with it.
-  const releaseOnExit = () => hold.release();
-  process.once("exit", releaseOnExit);
-  const letGo = () => {
-    process.off("exit", releaseOnExit);
-    hold.release();
-  };
   let card: Card;
   let runs: Awaited<ReturnType<typeof cardRuns>>;
   let boardId: string;
   try {
-    boardId = (await board.info()).boardId;
-    card = await board.getCard(args.card.cardId);
-    runs = await cardRuns(board, card);
-  } catch (err) {
-    letGo();
-    throw err;
+    boardId = (await args.board.info()).boardId;
+    card = await args.board.getCard(args.card.cardId);
+    runs = await cardRuns(args.board, card);
   } finally {
-    await board.close();
+    await args.board.close();
   }
-  const resolved = await resolveCardResume({
+  const refusal = checkCardResume({
     preset: args.preset,
     boardId,
     card,
     runs,
     projectDir: args.projectDir,
     ...(args.track === undefined ? {} : { track: args.track }),
-  }).catch((err: unknown) => {
-    letGo();
-    throw err;
   });
-  if (resolved.kind === "refused") {
-    letGo();
-    line(io.stderr, resolved.line);
-    return 1;
-  }
-  const { manifestPath, workdir, resume, attach, conversationOnly } = resolved.target;
-  if (!interactive(io)) {
-    letGo();
-    line(
-      io.stderr,
-      `nexus transit resume needs a terminal to continue card ${n}'s session; nexus --resume ${resume.sessionId} --workdir ${workdir} is the same session`,
-    );
-    return 1;
-  }
-
-  const [{ Terminal, TUI }, { App }, { loadConfig }, { PromptHistory }] = await Promise.all([
-    import("../../tui/index.js"),
-    import("../../App.js"),
-    import("../../config.js"),
-    import("../../promptHistory.js"),
-  ]);
-  // What src/index.ts does after resolveResume, in the same order. Quitting the App
-  // exits the process, exactly as it does from `nexus --resume`.
-  const tui = new TUI(new Terminal());
-  tui.start();
-  const app = new App(tui, {
-    config: loadConfig(),
-    promptHistory: new PromptHistory(args.projectDir),
-    manifestPath,
-    workdir,
-    resume,
-    ...(attach === undefined ? {} : { attach }),
-    conversationOnly,
-  });
-  tui.addChild(app.root);
-  tui.requestRender();
-  return new Promise<number>(() => undefined);
+  line(io.stderr, refusal.line);
+  return 1;
 }

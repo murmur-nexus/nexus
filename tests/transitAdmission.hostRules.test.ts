@@ -15,11 +15,10 @@ import { admit, formatWait, type AdmissionFacts, type AdmissionRequest } from ".
 import type { Card, Lease } from "../src/transit/board/index.js";
 import { loadPresetText, type Preset, type Stage } from "../src/transit/preset/index.js";
 import { DEFAULT_HOST_LIMITS, type HostFacts, type RunDemand, type RunningDemand } from "../src/transit/resources/index.js";
-import { AGENT_MANIFEST, TEMPLATE } from "./support/transitRun.js";
+import { AGENT_MANIFEST, TEMPLATE, writeSourceRoster } from "./support/transitRun.js";
 
 const DIR = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-host-rules-")));
-fs.mkdirSync(path.join(DIR, "capsule"));
-fs.writeFileSync(path.join(DIR, "capsule", "murmur.yaml"), AGENT_MANIFEST);
+writeSourceRoster(DIR, "capsule", "capsule", AGENT_MANIFEST);
 fs.writeFileSync(path.join(DIR, "brief.md"), TEMPLATE);
 
 const GiB = 2 ** 30;
@@ -34,7 +33,7 @@ async function preset(extra: Record<string, unknown> = {}): Promise<Preset> {
       { name: "Backlog", executor: null, advance_on: "manual" },
       {
         name: "Work",
-        executor: { type: "roster", roster: { manifest: "capsule/murmur.yaml" }, template: "brief.md", stage_intent: "work" },
+        executor: { type: "roster", roster: { path: "rosters/capsule" }, template: "brief.md", stage_intent: "work" },
         advance_on: "executor_success",
       },
       { name: "Done", executor: null, advance_on: "manual" },

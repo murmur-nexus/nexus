@@ -1,5 +1,5 @@
 // `nexus transit run|tick` end to end through the SDK, with the stub mur serving each run
-// from its own process: a single capsule, a multi-member roster, and a card held back by a
+// from its own process: a one member roster, a multi-member roster, and a card held back by a
 // dependency. The other `transitRun.stubMur*` files cover the rest.
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +19,7 @@ afterEach(() => {
   stub = null;
 });
 
-test("run: a single capsule gets its workspace, context id and deadline, then its briefing over A2A", async () => {
+test("run: a one member roster gets --roster, its workspace, context id and deadline, and its briefing in --task", async () => {
   stub = installMurStub();
   const p = await project({ stages: [{ name: "Build" }, { name: "Done", roster: null }] }, [{ title: "Teach the dog to sit", stage: "Build" }]);
   const card = p.cards[0];
@@ -31,21 +31,22 @@ test("run: a single capsule gets its workspace, context id and deadline, then it
   const workspace = path.join(p.workspaceRoot, card.cardId);
   const contextId = transitContextId(p.boardId, card.cardId, "Build");
   assert.ok(argv.includes("--json"));
-  assert.equal(flagValue(argv, "--manifest"), p.manifest);
+  assert.equal(flagValue(argv, "--roster"), p.roster);
+  assert.equal(flagValue(argv, "--manifest"), undefined);
   assert.equal(flagValue(argv, "--workdir"), workspace);
   assert.equal(flagValue(argv, "--context"), contextId);
   assert.equal(flagValue(argv, "--deadline"), "300");
 
-  const messages = stub.receivedMessages();
-  assert.equal(messages.length, 1);
-  assert.equal(messages[0].contextId, contextId);
-  assert.match(messages[0].text, /Card 1: Teach the dog to sit/);
-  assert.ok(messages[0].text.includes(workspace));
+  assert.deepEqual(stub.receivedMessages(), [], "nothing goes over A2A");
+  const tasks = stub.receivedTasks();
+  assert.equal(tasks.length, 1);
+  assert.match(tasks[0].task, /Card 1: Teach the dog to sit/);
+  assert.ok(tasks[0].task.includes(workspace));
 
   const board = await openBoard({ projectDir: p.dir });
   try {
     const lease = await board.getLease(card.cardId, "Build");
-    assert.equal(lease?.sessionId, messages[0].sessionId);
+    assert.equal(lease?.formationId, tasks[0].formationId);
     assert.equal(lease?.daemonId, null);
     const now = await board.getCard(card.cardId);
     assert.equal(now.stage, "Done");
@@ -53,8 +54,8 @@ test("run: a single capsule gets its workspace, context id and deadline, then it
   } finally {
     await board.close();
   }
-  assert.match(run.out, /^dispatched +card 1 {2}Build {2}ses_/m);
-  assert.match(run.out, new RegExp(`^ended +card 1  Build  ${messages[0].sessionId} exit 0  no report; exit code decides$`, "m"));
+  assert.match(run.out, /^dispatched +card 1 {2}Build {2}frm_/m);
+  assert.match(run.out, new RegExp(`^ended +card 1  Build  ${tasks[0].formationId} exit 0  no report; exit code decides$`, "m"));
   assert.match(run.out, /^advanced +card 1 {2}Build {2}to Done$/m);
   assert.match(run.out.trimEnd().split("\n").pop()!, /^quiet +1 dispatched, 1 advanced, 0 completed, 0 stalled$/);
 });

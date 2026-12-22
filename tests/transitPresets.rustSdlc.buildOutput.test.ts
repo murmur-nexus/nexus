@@ -1,4 +1,4 @@
-// 12b822cd: runtime-rust-sdlc leaves no build output behind: Verify, on the installed board with a fake launcher.
+// 12b822cd: preset-runtime-rust-sdlc leaves no build output behind: Verify, on the installed board with a fake launcher.
 // The regression comparison's folder is in transitPresets.rustSdlc.regressFolder.test.ts.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -44,7 +44,7 @@ async function atVerify(name: string) {
       const i = launcher.launches.length - 1;
       assert.equal(launcher.running().length, 1, entries.map(formatEntry).join("\n"));
       const launch = launcher.launches[i];
-      assert.ok(launch.kind === "single" && launch.request.workdir);
+      assert.ok(launch.request.workdir);
       const workdir = launch.request.workdir;
       const session = path.join(dir, "records", launch.reportSessionId);
       const found = fs.existsSync(path.join(workdir, "verification.md"));

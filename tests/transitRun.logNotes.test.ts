@@ -2,7 +2,6 @@
 // {{notes}}: the engine reads them when it composes a dispatch's briefing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 
 import { interventionActor } from "../src/transit/actor.js";
 import { openBoard, type BoardService } from "../src/transit/board/index.js";
@@ -30,7 +29,7 @@ async function setup(spec: RunProjectSpec, cards: { title: string; stage: string
 }
 
 function briefingOf(launch: FakeLaunch): string {
-  return launch.kind === "single" ? launch.request.briefing : fs.readFileSync(launch.request.briefingFile, "utf8");
+  return launch.briefing;
 }
 
 function cardOf(launch: FakeLaunch): number {

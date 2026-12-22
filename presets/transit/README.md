@@ -1,17 +1,18 @@
 # Transit presets
 
-Ready-made boards for `nexus transit`. Each folder holds a board's stages, the capsules that run
-them and their briefings.
+Ready-made boards for `nexus transit`. Each folder holds a board's stages, the rosters and capsules
+that run them, and their briefings. Every stage that runs a model binds a roster folder under
+`rosters/`, whose `roster.yaml` names its members.
 
 | Preset | What it does |
 |---|---|
 | [`research`](research/) | Answers a question: gathers sources, writes a synthesis, has it judged, and publishes it once a person approves |
-| [`runtime-rust-sdlc`](runtime-rust-sdlc/README.md) | Takes a change to a Rust command line project from request to merged code, checking the result at every step |
+| [`preset-runtime-rust-sdlc`](preset-runtime-rust-sdlc/README.md) | Takes a change to a Rust command line project from request to merged code, checking the result at every step. It was `runtime-rust-sdlc` before 0.27.0; its CHANGELOG says how a project moves |
 
 Install one into a project:
 
 ```
-nexus transit preset install <folder of the preset> --project <project>
+nexus transit preset install <folder or name of the preset> --project <project>
 ```
 
 The npm package does not include these presets; clone this repository to get them.

@@ -15,7 +15,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: ../seven-stages/capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: ../seven-stages/templates/work.md
       stage_intent: "Implement the slice."
     advance_on: executor_success
@@ -23,7 +23,7 @@ stages:
   - name: Review
     executor:
       type: roster
-      roster: { manifest: ../seven-stages/capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       template: ../seven-stages/templates/review.md
       stage_intent: "Assess the implementation."
     advance_on: executor_success

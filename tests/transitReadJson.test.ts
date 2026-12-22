@@ -233,7 +233,7 @@ const WAYS_2 = [
   {
     command: "nexus transit retry 2",
     effect:
-      "keeps everything if Work's session can be continued; else drops this visit's files and deliverables at Work and starts a new conversation. Preview: nexus transit retry 2 --dry-run",
+      "keeps everything if the session of Work's team lead can be continued; else drops this visit's files and deliverables at Work and starts a new conversation. Preview: nexus transit retry 2 --dry-run",
   },
   { command: "nexus transit park 2", effect: "drops nothing: keeps every commit, deliverable and conversation; nothing runs the card until nexus transit retry 2" },
 ];

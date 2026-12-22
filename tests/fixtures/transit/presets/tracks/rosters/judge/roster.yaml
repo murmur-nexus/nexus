@@ -1,0 +1,6 @@
+roster_version: 1
+members:
+  - name: judge
+    capsule: local/judge
+    version: "0.1.0"
+    entry: true

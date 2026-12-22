@@ -43,7 +43,7 @@ test("S1: a daemon killed between its reconcile's stall and its release leaves a
   try {
     const entry = only(s.reconcile, "reconciled");
     assert.equal(entry.stalled, true);
-    assert.equal(formatEntry(entry).includes(`stalled: the transit driver restarted while run ${s.sessionId} was in flight (fence 1); transit stopped it`), true);
+    assert.equal(formatEntry(entry).includes(`stalled: the transit driver restarted while run ${s.runId} was in flight (fence 1); transit stopped it`), true);
 
     const card = await s.board.getCard(s.cardId);
     assert.equal(card.status, "stalled");
@@ -59,11 +59,12 @@ test("S1: a daemon killed between its reconcile's stall and its release leaves a
     assert.ok(lease.expiresAt! >= s.clock(), "the leftover lease is live");
     assert.equal(await s.board.isRunning(s.cardId), false);
 
-    const show = await cli(s.project.dir, ["show", String(s.number)]);
+    // A team's run is read from mur ps: the machine lists none of its members.
+    const show = await cli(s.project.dir, ["show", String(s.number)], { interventions: { readMachine: async () => machineWith() } });
     assert.equal(show.code, 0, show.err);
     assert.ok(show.out.includes("\nstage    Build · stalled · visit 1\n"), show.out);
     assert.ok(!show.out.includes("· running"), show.out);
-    assert.ok(show.out.includes(`session ${s.sessionId} · stopped`), show.out);
+    assert.ok(show.out.includes(`team ${s.runId} · not running on this machine`), show.out);
 
     const outcome = await planRetry(
       {
@@ -79,7 +80,7 @@ test("S1: a daemon killed between its reconcile's stall and its release leaves a
     assert.equal(outcome.kind, "plan", JSON.stringify(outcome));
     if (outcome.kind !== "plan") return;
     assert.ok(outcome.plan.keys.includes("Build"), JSON.stringify(outcome.plan.keys));
-    assert.deepEqual(outcome.plan.stops.map((st) => [st.address, st.runId]), [["Build", s.sessionId]]);
+    assert.deepEqual(outcome.plan.stops.map((st) => [st.address, st.runId]), [["Build", s.runId]]);
     assert.equal(s.launcherB.launches.length, 0);
   } finally {
     await s.board.close();
@@ -95,7 +96,7 @@ test("S2: once the leftover lease expires another daemon reports it kept; the ca
     const first = await c.tick();
     const expired = only(first, "expired");
     assert.deepEqual([expired.effect, expired.status, expired.fence, expired.daemonId], ["kept", "stalled", 1, dmn(7)]);
-    assert.ok(formatEntry(expired).endsWith(`lease on Build (fence 1, ${s.sessionId}) expired; the card stays stalled`), formatEntry(expired));
+    assert.ok(formatEntry(expired).endsWith(`lease on Build (fence 1, ${s.runId}) expired; the card stays stalled`), formatEntry(expired));
     const second = await c.tick();
     assert.deepEqual(kinds(second), []);
 
@@ -121,12 +122,12 @@ test("S3: the same daemon id restarted inside the TTL releases the leftover leas
   const s = await reconciledNotReleased();
   try {
     s.clock.advance(1000);
-    const { engine: d, launcher } = await engineOn(s, 7, { ...NO_STOPS, readMachine: async () => machineWith() });
+    const { engine: d, launcher } = await engineOn(s, 7, { ...NO_STOPS, stopFormation: async () => ({ stopped: false, notRunning: true, lines: ["error[E-RUN-022]: no member of the team is running"] }) });
     const report = await d.tick();
     const entry: Reconciled = only(report, "reconciled");
     assert.equal(entry.stalled, false);
     assert.equal(entry.stop, "already-ended");
-    assert.ok(entry.reason.includes(s.sessionId) && entry.reason.includes("fence 1") && entry.reason.includes("already ended"), entry.reason);
+    assert.ok(entry.reason.includes(s.runId) && entry.reason.includes("fence 1") && entry.reason.includes("already ended"), entry.reason);
     assert.ok(entry.reason.endsWith("the card was already stalled in Build, so it was left as it was."), entry.reason);
     assert.match(formatEntry(entry), /^reconciled card 1 {2}Build {2}released: /);
 
@@ -240,24 +241,24 @@ test("S8: a run whose lease runs out before it reports an end stalls its card wi
     const engine = await createTickEngine({ reports: NO_REPORT_STORE, board, preset, projectDir: project.dir, launcher, daemonId: dmn(1), leaseGraceMs: 1000 });
     await engine.tick();
     assert.equal(launcher.launches.length, 1);
-    const sessionId = launcher.launches[0].runId.sessionId!;
+    const formationId = launcher.launches[0].runId.formationId!;
 
     clock.advance(10 * 1000 + 1000 + 1);
     const first = await engine.tick();
     const expired = only(first, "expired");
     assert.deepEqual([expired.effect, expired.status], ["stalled", "stalled"]);
     assert.ok(
-      formatEntry(expired).endsWith(`lease on Build (fence 1, ${sessionId}) expired before its run ended; the card is stalled and needs a person`),
+      formatEntry(expired).endsWith(`lease on Build (fence 1, ${formationId}) expired before its run ended; the card is stalled and needs a person`),
       formatEntry(expired),
     );
     assert.equal((await board.getCard(card.cardId)).status, "stalled");
     const [stall] = await stalledEvents(board, card.cardId);
     assert.equal(stall.needsHuman, true);
-    const payload = stall.payload as { cause: string; fence: number; sessionId: string; reason: string };
-    assert.deepEqual([payload.cause, payload.fence, payload.sessionId], ["lease-expired", 1, sessionId]);
-    assert.ok(stall.reason!.includes(`expired before run ${sessionId}`) && stall.reason!.includes(`mur stop ${sessionId}`), stall.reason!);
+    const payload = stall.payload as { cause: string; fence: number; formationId: string; reason: string };
+    assert.deepEqual([payload.cause, payload.fence, payload.formationId], ["lease-expired", 1, formationId]);
+    assert.ok(stall.reason!.includes(`expired before run ${formationId}`) && stall.reason!.includes(`mur stop ${formationId}`), stall.reason!);
     const transitions = await board.listTransitions(card.cardId);
-    assert.deepEqual(transitions.map((t) => [t.outcome, t.fromStage, t.toStage, t.sessionId, t.actor]), [["stalled", "Build", "Build", sessionId, dmn(1)]]);
+    assert.deepEqual(transitions.map((t) => [t.outcome, t.fromStage, t.toStage, t.formationId, t.actor]), [["stalled", "Build", "Build", formationId, dmn(1)]]);
 
     await engine.tick();
     assert.equal(launcher.launches.length, 1);
@@ -307,7 +308,7 @@ test("S9: a fan-out track whose lease lapses stalls the card; its sibling's end 
 
     const { boardId } = await board.info();
     const bContext = transitContextId(boardId, card.cardId, "Panel.b");
-    const bIndex = launcher.launches.findIndex((l) => l.kind === "single" && l.request.contextId === bContext);
+    const bIndex = launcher.launches.findIndex((l) => l.request.contextId === bContext);
     assert.ok(bIndex >= 0);
     launcher.end(bIndex);
     const reaped = await engine.tick();

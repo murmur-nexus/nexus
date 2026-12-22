@@ -1,5 +1,5 @@
 // 7fe1c8be: a board sizes its capsules from the host when nobody sets a limit. The real
-// runtime-rust-sdlc package installed through the CLI, against the stub mur, on hosts
+// preset-runtime-rust-sdlc package installed through the CLI, against the stub mur, on hosts
 // faked with a NEXUS_TRANSIT_HOST_FACTS file: with no limit given, no capsule manifest
 // declares cgroup_cpu_percent, each declares the host's memory share, RSDLC_CAPSULE_JOBS
 // is the host's CPU share, the tracked record keeps `auto` and the machine record the
@@ -23,7 +23,7 @@ import { capsOf } from "../src/transit/resources/caps.js";
 import { defaultHostProbe, HOST_FACTS_ENV } from "../src/transit/resources/host.js";
 import { installMurStub } from "./support/murStub.js";
 
-const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc");
+const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 const INTEGER_FIXTURE = path.resolve(import.meta.dirname, "fixtures", "preset-packages", "integer-param");
 const AUTO_FIXTURE = path.resolve(import.meta.dirname, "fixtures", "preset-packages", "auto-param");
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-preset-auto-test-")));
@@ -159,10 +159,10 @@ test("with no limit given on a 32 vCPU, 128 GiB host, no manifest caps CPU and e
   const exclude = fs.readFileSync(path.join(project, ".git", "info", "exclude"), "utf8").split("\n");
   for (const rel of [...MANIFESTS, "scripts/machine.conf"]) assert.ok(exclude.includes(`/.nexus/transit/${rel}`), rel);
 
-  // Admission reads one core and the memory share for the builder.
-  const builder = transit(project, "capsules", "set1-process", "builder", "murmur.yaml");
+  // Admission reads one core and the memory share for Build's roster, whose one member is the builder.
+  const build = transit(project, "rosters", "build");
   assert.deepEqual(
-    (({ cores, memoryBytes }) => ({ cores, memoryBytes }))(capsOf({ kind: "manifest", manifest: builder }, 1)),
+    (({ cores, memoryBytes }) => ({ cores, memoryBytes }))(capsOf({ kind: "roster", dir: build, file: path.join(build, "roster.yaml") }, 1)),
     { cores: 1, memoryBytes: SHARE_MEMORY },
   );
 
@@ -209,14 +209,14 @@ test("a --set for Build gives Build its numbers, the rest stay auto, and a reins
 
 /** A copy of the package as 0.22.0 declared it: no auto and Route's default 900. */
 function oldPackage(): string {
-  const dir = path.join(TMP, "runtime-rust-sdlc-0.22.0");
+  const dir = path.join(TMP, "preset-runtime-rust-sdlc-0.22.0");
   if (fs.existsSync(dir)) return dir;
   fs.cpSync(PACKAGE, dir, { recursive: true });
   const file = path.join(dir, "package.yaml");
   const text = fs
     .readFileSync(file, "utf8")
     .replace(/^ {4}auto: (cpu|memory)\n/gm, "")
-    .replace('version: "0.26.0"', 'version: "0.22.0"')
+    .replace('version: "0.27.0"', 'version: "0.22.0"')
     .replace(/(name: route_timeout_secs\n(?: {4}.*\n)*? {4}default: )3600/, "$1900");
   fs.writeFileSync(file, text);
   return dir;
@@ -233,7 +233,7 @@ test("an older record's numbers are kept, with source recorded, and Route's 900 
 
   const r = await install(PACKAGE, project, BIG);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /runtime-rust-sdlc 0\.26\.0 into .* \(upgrade from 0\.22\.0\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.27\.0 into .* \(upgrade from 0\.22\.0\)/);
   assert.match(r.out, /^ {2}route_timeout_secs +900 +recorded$/m);
   const want: Record<string, number> = { plan: 200, build: 400, review: 400, ship: 100, verify: 400 };
   for (const stage of STAGES) {
@@ -291,7 +291,7 @@ test("preset needs reads no host fact, and its document keeps its shape", async 
     const doc = JSON.parse(r.out);
     assert.equal(doc.schema, 2);
     assert.deepEqual(Object.keys(doc).sort(), ["capsules", "credentials", "harnessLogins", "package", "requires", "schema", "systemPackages", "unresolved"]);
-    assert.deepEqual(doc.requires, { mur: ">=0.16.0", nexus: ">=0.5.0" });
+    assert.deepEqual(doc.requires, { mur: ">=0.18.0", nexus: ">=0.6.0" });
   } finally {
     if (before === undefined) delete process.env[HOST_FACTS_ENV];
     else process.env[HOST_FACTS_ENV] = before;

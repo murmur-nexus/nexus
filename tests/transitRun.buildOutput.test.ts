@@ -21,7 +21,7 @@ import {
 } from "../src/transit/run/index.js";
 import { NO_STOPS } from "./support/deadDaemon.js";
 import { fakeLauncher, type FakeLauncher } from "./support/fakeLauncher.js";
-import { machineWith, produce, stopCapsuleReporting } from "./support/intervene.js";
+import { produce } from "./support/intervene.js";
 import { makeReportStore, PASSING_PREFLIGHT, type ReportFileFields, type ReportStoreFixture } from "./support/reportStore.js";
 import { fakeClock, type FakeClock } from "./support/transitBoard.js";
 import { dmn, loadTestPreset, makeRunProject, makeTracksProject, rosterExec, seedCards, type StageSpec } from "./support/transitRun.js";
@@ -288,6 +288,11 @@ async function world(opts: { verify?: Partial<StageSpec>; cards?: number; record
   };
 }
 
+/** A `stopFormation` whose `mur stop` stopped the team, or refused. */
+function stopFormationReporting(stopped: boolean) {
+  return async (formationId: string) => ({ stopped, lines: [stopped ? `stopped ${formationId}` : `could not stop ${formationId}`] });
+}
+
 const GONE = { session: false, workspace: false };
 const LEFT = { session: true, workspace: true };
 const warnings = (entries: TickEntry[]): string[] => entries.flatMap((e) => (e.kind === "warning" ? [`${e.stage}: ${e.message}`] : []));
@@ -470,7 +475,7 @@ test("S7: what cannot be removed is one warning, and the run's outcome and route
   fs.chmodSync(path.join(w.workdir(0), "held"), 0o700);
   const said = warnings(entries);
   assert.equal(said.length, 1, said.join("\n"));
-  assert.ok(said[0].startsWith(`Verify: card 1: build output of run ${w.launcher.launches[0].reportSessionId} was left behind: ${path.join(w.workdir(0), "held", "tgt")} could not`), said[0]);
+  assert.ok(said[0].startsWith(`Verify: card 1: build output of run ${w.launcher.launches[0].runId.formationId} was left behind: ${path.join(w.workdir(0), "held", "tgt")} could not`), said[0]);
   assert.deepEqual([(await w.board.getCard(w.cards[0].cardId)).stage, w.left(0)], ["Ship", GONE]);
   await w.board.close();
 });
@@ -496,10 +501,10 @@ test("S8: a restarted engine removes the old run's build output before it stalls
   const w = await world();
   await w.engine.tick();
   w.leave(0);
-  const sessionId = w.launcher.launches[0].reportSessionId;
+  const runId = w.launcher.launches[0].runId.formationId!;
   const during: unknown[] = [];
   const b = await w.restart({
-    stops: { ...NO_STOPS, readMachine: async () => machineWith(sessionId), stopCapsule: stopCapsuleReporting("ended") },
+    stops: { ...NO_STOPS, stopFormation: stopFormationReporting(true) },
     sweep: async (input) => {
       const lease = await w.board.getLease(w.cards[0].cardId, "Verify");
       during.push((await w.board.getCard(w.cards[0].cardId)).status, lease?.daemonId, (lease?.expiresAt ?? 0) - w.clock());
@@ -514,9 +519,9 @@ test("S8: a restarted engine removes the old run's build output before it stalls
       cardId: w.cards[0].cardId,
       number: 1,
       stage: "Verify",
-      runId: sessionId,
+      runId,
       fence: 1,
-      reason: `the transit driver restarted while run ${sessionId} was in flight (fence 1); transit stopped it, and it was not resumed.`,
+      reason: `the transit driver restarted while run ${runId} was in flight (fence 1); transit stopped it, and it was not resumed.`,
       stop: "stopped",
       stalled: true,
     },
@@ -530,10 +535,10 @@ test("S8: when the old run could not be stopped nothing is removed, and a warnin
   const w = await world();
   await w.engine.tick();
   w.leave(0);
-  const sessionId = w.launcher.launches[0].reportSessionId;
-  const b = await w.restart({ stops: { ...NO_STOPS, readMachine: async () => machineWith(sessionId), stopCapsule: stopCapsuleReporting("refused") } });
+  const runId = w.launcher.launches[0].runId.formationId!;
+  const b = await w.restart({ stops: { ...NO_STOPS, stopFormation: stopFormationReporting(false) } });
   const { entries } = await b.tick();
-  assert.deepEqual(warnings(entries), [`Verify: card 1: build output of run ${sessionId} was left behind: the run could not be stopped, so nothing was removed`]);
+  assert.deepEqual(warnings(entries), [`Verify: card 1: build output of run ${runId} was left behind: the run could not be stopped, so nothing was removed`]);
   const reconciled = entries.find((e) => e.kind === "reconciled");
   assert.ok(reconciled?.kind === "reconciled" && reconciled.stop === "not-stopped" && reconciled.stalled);
   assert.deepEqual(w.left(0), LEFT);
@@ -544,8 +549,7 @@ test("S8: a restarted engine removes nothing for a stage without the key", async
   const w = await world({ verify: { removeBuildOutput: false } });
   await w.engine.tick();
   w.leave(0);
-  const sessionId = w.launcher.launches[0].reportSessionId;
-  const b = await w.restart({ stops: { ...NO_STOPS, readMachine: async () => machineWith(sessionId), stopCapsule: stopCapsuleReporting("ended") } });
+  const b = await w.restart({ stops: { ...NO_STOPS, stopFormation: stopFormationReporting(true) } });
   assert.deepEqual((await b.tick()).entries.map((e) => e.kind), ["reconciled"]);
   assert.deepEqual(w.left(0), LEFT);
   await w.board.close();

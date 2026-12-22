@@ -1,6 +1,6 @@
-// What Transit needs from mur, per executor kind, and checkPresetMur over injected
-// command checks and version reports: the order of its two checks (the SDK's commands,
-// then `doctor --json` at schema 1) and each refusal's lines.
+// What Transit needs from mur for its model stages, every one of them a team (ADR 0022),
+// and checkPresetMur over injected command checks and version reports: the order of its
+// two checks (the SDK's commands, then `doctor --json` at schema 1) and each refusal's lines.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MurBinaryNotFoundError, MurCommandNotServedError, type MurCommand } from "murmur-sdk-ts";
@@ -8,7 +8,6 @@ import { MurBinaryNotFoundError, MurCommandNotServedError, type MurCommand } fro
 import { checkPresetMur, DOCTOR_REFUSAL_HEADLINE, MUR_REFUSAL_HEADLINE, transitMurCommands } from "../src/transit/run/index.js";
 import { loadTestPreset, makeRunProject, type StageSpec } from "./support/transitRun.js";
 
-const CAPSULE_COMMANDS: MurCommand[] = ["mur run --json", "mur ps --json", "mur token", "mur run --explain-scope --json"];
 const TEAM_COMMANDS: MurCommand[] = ["mur run --roster --json", "mur ps --json", "mur token", "mur run --explain-scope --json"];
 
 async function presetOf(stages: StageSpec[]) {
@@ -16,25 +15,25 @@ async function presetOf(stages: StageSpec[]) {
   return { p, preset: await loadTestPreset(p.presetFile) };
 }
 
-test("transitMurCommands: a manifest stage needs launch, ps, token and explain-scope, each for that stage", async () => {
+test("transitMurCommands: a one member roster's stage needs the roster launch, ps, token and explain-scope, each for that stage", async () => {
   const { preset } = await presetOf([{ name: "Build" }, { name: "Done", roster: null }]);
   const needs = transitMurCommands(preset);
   assert.deepEqual(
     needs.map((n) => n.command),
-    CAPSULE_COMMANDS,
+    TEAM_COMMANDS,
   );
   assert.ok(needs.every((n) => n.addresses.length === 1 && n.addresses[0] === "Build"));
   assert.deepEqual(
     needs.map((n) => n.why),
-    ["to launch a capsule", "to find a launched capsule and to stop one", "to reach a launched capsule's door", "to find each run's task report"],
+    ["to launch a team", "to find a launched capsule and to stop one", "to reach a launched capsule's door", "to find each run's task report"],
   );
 });
 
-test("transitMurCommands: an installed capsule needs what a manifest needs; a mur roster needs the roster launch instead", async () => {
+test("transitMurCommands: a roster of an installed capsule and a roster of two members need what a one member roster needs", async () => {
   const installed = await presetOf([{ name: "Inst", roster: { capsule: "local/demo", version: "0.1.0" } }]);
   assert.deepEqual(
     transitMurCommands(installed.preset).map((n) => n.command),
-    CAPSULE_COMMANDS,
+    TEAM_COMMANDS,
   );
   const team = await presetOf([{ name: "Team", roster: { path: "../../rosters/panel" }, workspace: "none" }]);
   const needs = transitMurCommands(team.preset);
@@ -43,6 +42,7 @@ test("transitMurCommands: an installed capsule needs what a manifest needs; a mu
     TEAM_COMMANDS,
   );
   assert.equal(needs[0].why, "to launch a team");
+  assert.equal(needs.some((n) => n.command === "mur run --json"), false, "no stage launches a single capsule");
 });
 
 test("transitMurCommands: tracks are named by Stage.track; a mixed preset lists each command's addresses in stage order", async () => {
@@ -56,8 +56,7 @@ test("transitMurCommands: tracks are named by Stage.track; a mixed preset lists 
   assert.deepEqual(
     transitMurCommands(preset).map((n) => [n.command, n.addresses]),
     [
-      ["mur run --json", ["Build.a", "Build.b", "Inst"]],
-      ["mur run --roster --json", ["Team"]],
+      ["mur run --roster --json", ["Build.a", "Build.b", "Team", "Inst"]],
       ["mur ps --json", ["Build.a", "Build.b", "Team", "Inst"]],
       ["mur token", ["Build.a", "Build.b", "Team", "Inst"]],
       ["mur run --explain-scope --json", ["Build.a", "Build.b", "Team", "Inst"]],
@@ -95,7 +94,7 @@ test("checkPresetMur: the commands are checked in table order, once; a refusal n
       versionReport: () => assert.fail("the version report was read"),
     },
   });
-  assert.deepEqual(asked, [CAPSULE_COMMANDS]);
+  assert.deepEqual(asked, [TEAM_COMMANDS]);
   assert.equal(result.ok, false);
   assert.ok(!result.ok && result.kind === "commands");
   const needed = new MurCommandNotServedError("/opt/mur", "$PATH", "mur run --explain-scope --json", "other-schema").needed;
@@ -117,13 +116,13 @@ test("checkPresetMur: an older schema gets no other-nexus line; no mur names no 
     rerun: "nexus transit tick",
     deps: {
       checkCommands: () => {
-        throw new MurCommandNotServedError("/opt/mur", "$PATH", "mur run --json", "other-schema", { served: 0 });
+        throw new MurCommandNotServedError("/opt/mur", "$PATH", "mur run --roster --json", "other-schema", { served: 0 });
       },
     },
   });
   assert.ok(!older.ok);
   assert.ok(!older.lines.some((l) => l.startsWith("Or use a nexus")), older.lines.join("\n"));
-  assert.ok(older.lines.includes('Transit runs `mur run --json` to launch a capsule, for stage "Build".'), older.lines.join("\n"));
+  assert.ok(older.lines.includes('Transit runs `mur run --roster --json` to launch a team, for stage "Build".'), older.lines.join("\n"));
 
   const none = await checkPresetMur(preset, {
     rerun: "nexus transit tick",

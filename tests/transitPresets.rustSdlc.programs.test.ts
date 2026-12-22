@@ -1,4 +1,4 @@
-// 12604fd8: `board.sh start` and `board.sh preflight` of runtime-rust-sdlc start each program inside the Build, Review and
+// 12604fd8: `board.sh start` and `board.sh preflight` of preset-runtime-rust-sdlc start each program inside the Build, Review and
 // Verify capsules (`mur doctor --programs`) and compile the trunk's tests once, offline, before any card runs. `mur` and
 // GitHub are the stand-in of murToolGithub.ts; `cargo` is the one below. What the manifests hold is in
 // transitPresetsRustSdlc.sets.test.ts.
@@ -99,7 +99,7 @@ function setting(w: World, name: string, value: string): void {
   fs.writeFileSync(conf, next);
 }
 
-describe("runtime-rust-sdlc checks the programs and the tests", { concurrency: 8 }, () => {
+describe("preset-runtime-rust-sdlc checks the programs and the tests", { concurrency: 8 }, () => {
 test("start runs the programs in the three capsules, compiles the trunk's tests offline, then starts the daemon", async () => {
   const w = programsWorld("happy");
   const head = git(w.project, ["rev-parse", "HEAD"]);
@@ -222,7 +222,7 @@ test("manifests older than the settings: the capsules that lack the program, and
   const w = programsWorld("older", CRATE, {});
   setting(w, "RSDLC_EXTRA_PROGRAMS", "python3 cargo");
   assertStopped(w, await board(w, "start"), [
-    "python3 does not run in the builder and reviewer capsules: python3 is not in capabilities.shell.allow; the manifests on this machine are older than the settings: run nexus transit preset install runtime-rust-sdlc again",
+    "python3 does not run in the builder and reviewer capsules: python3 is not in capabilities.shell.allow; the manifests on this machine are older than the settings: run nexus transit preset install preset-runtime-rust-sdlc again",
   ]);
   assert.equal(w.github.runs().filter((a) => a[0] === "doctor")[0][3], "cargo,python3", "a program is asked about once");
   // The set that runs is the one that is checked.

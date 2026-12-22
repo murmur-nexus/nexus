@@ -1,4 +1,4 @@
-// b298cdfa: what a runtime-rust-sdlc board writes to GitHub. A pull request title is `<commit type>: <card title>`, a commit
+// b298cdfa: what a preset-runtime-rust-sdlc board writes to GitHub. A pull request title is `<commit type>: <card title>`, a commit
 // subject is `<commit type>(<last 8 characters of the card ID>): <card title>`, and no `#<number>` points at somebody's issue.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,11 +11,11 @@ import { CO_AUTHOR, PACKAGE, TITLE, git, passed, world, write, type World } from
 // A real card ID's shape: its first characters are a timestamp.
 const CARD = "crd_019b3f2a6c7e7d10a1b2c3d48a29a045";
 
-/** The commit command an installed instruction gives its capsule, its two placeholders filled, staging everything. */
+/** The commit command an installed capsule's instructions.md gives it, its two placeholders filled, staging everything. */
 function commitCommand(w: World, role: "planner" | "builder", title: string): string {
-  const text = fs.readFileSync(path.join(w.board, "capsules", "instructions", `${role}.md`), "utf8");
+  const text = fs.readFileSync(path.join(w.board, "capsules", "set1-process", role, "instructions.md"), "utf8");
   const found = /`git add [^`]*? && (git commit -m "[^`]*")`/.exec(text);
-  assert.ok(found, `${role}.md gives no commit command`);
+  assert.ok(found, `${role}/instructions.md gives no commit command`);
   return `git add -A && ${found[1].replace("<commit type>", "feat").replace("<card title>", title)}`;
 }
 

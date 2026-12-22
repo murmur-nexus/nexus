@@ -511,8 +511,7 @@ export async function loadShow(ctx: InterventionContext, card: Card): Promise<Sh
   dependencies.sort((a, b) => a.number - b.number);
   const reports = await board.listReports(card.cardId);
   const runs = await cardRuns(board, card);
-  const { boardId } = await board.info();
-  const resumeHint = (run: CardRun) => offersResume({ preset, boardId, card, runs, run, projectDir: ctx.projectDir, reports });
+  const resumeHint = (_run: CardRun) => offersResume();
   const deliverables = await board.listDeliverables(card.cardId, { includeSuperseded: true });
   const transitions = await board.listTransitions(card.cardId);
   const statuses = await readCardRunStatus(runs, { readMachine: ctx.deps.readMachine, rerun: `nexus transit show ${card.number}` });

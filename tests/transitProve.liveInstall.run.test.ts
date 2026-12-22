@@ -1,5 +1,5 @@
 // `nexus transit prove --live` on a preset package: before the first canary, the live
-// judge's murmur.yaml capsule gets `mur install` (`--frozen` with a murmur.lock) in its
+// judge roster's source member gets `mur install` (`--frozen` with a murmur.lock) in its
 // folder of the run's copy, and the package folder is never written.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,10 +15,10 @@ test("S1: --live on a package installs the judge's artifacts in the run's copy b
   const pkg = researchPackage();
   const j = c.judgeThenTmp();
   const atLaunch: number[] = [];
-  const launchSingle = j.launcher.launchSingle.bind(j.launcher);
-  j.launcher.launchSingle = async (req) => {
+  const launchFormation = j.launcher.launchFormation.bind(j.launcher);
+  j.launcher.launchFormation = async (req) => {
     atLaunch.push(c.stub.installCalls().length);
-    return launchSingle(req);
+    return launchFormation(req);
   };
   const run = await prove(pkg, [".", "--live"], judgeIo(j));
   assert.equal(run.code, 0, run.out + run.err);

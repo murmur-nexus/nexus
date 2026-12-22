@@ -1,4 +1,4 @@
-// c4598692: rs_rebase of runtime-rust-sdlc's lib.sh, run alone on a card's clone: a changelog both sides added to holds every
+// c4598692: rs_rebase of preset-runtime-rust-sdlc's lib.sh, run alone on a card's clone: a changelog both sides added to holds every
 // entry under its own heading, and any other change to it conflicts. transitPresets.rustSdlc.changelog.test.ts runs the scripts
 // that call it.
 import { after, test } from "node:test";
@@ -11,7 +11,7 @@ import path from "node:path";
 import { commit, git, GIT_ENV, inClone, LOG, OLD, pushTrunk, startFrom, type Repos } from "./support/rustSdlcChangelog.js";
 
 const MARKER = /^(<{7}|\|{7}|={7}|>{7})/m;
-const SCRIPTS = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc", "scripts");
+const SCRIPTS = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc", "scripts");
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-rsdlc-changelog-test-")));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 

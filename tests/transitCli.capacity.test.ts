@@ -228,7 +228,7 @@ async function profilesWith(
         cardId: "crd_0192a4b8c9d07e3f8a1b2c3d4e5f6a7b",
         stage: "Work",
         address: "Work",
-        capsuleKey: capsuleKeyOf({ kind: "manifest", manifest: project.manifest }),
+        capsuleKey: capsuleKeyOf({ kind: "roster", dir: project.roster, file: path.join(project.roster, "roster.yaml") }),
         runId: `ses_${i}`,
         fence: i + 1,
         startedAt: T0 + i * 60_000,

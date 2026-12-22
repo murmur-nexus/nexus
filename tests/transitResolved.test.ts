@@ -155,7 +155,7 @@ test("the needs list: a resolved stalled card is listed by since then number, it
       .map((cmd, i) => `    $ ${cmd}\n      ${effects(n)[i]}\n`)
       .join("");
   const effects = (n: number) => [
-    `keeps everything if Build's session can be continued; else drops this visit's files and deliverables at Build and starts a new conversation. Preview: nexus transit retry ${n} --dry-run`,
+    `keeps everything if the session of Build's team lead can be continued; else drops this visit's files and deliverables at Build and starts a new conversation. Preview: nexus transit retry ${n} --dry-run`,
     "drops nothing: keeps every commit, deliverable and Build's conversation; Check runs next",
     `drops nothing: keeps every commit, deliverable and conversation; nothing runs the card until nexus transit retry ${n}`,
   ];

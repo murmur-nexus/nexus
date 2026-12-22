@@ -138,11 +138,11 @@ export interface BriefingTemplate {
   placeholders: string[];
 }
 
-/** ADR 0017 c: a mur roster, or a single capsule by manifest or by installed name and version. */
-export type RosterRef =
-  | { kind: "roster"; dir: string; file: string }
-  | { kind: "manifest"; manifest: string }
-  | { kind: "installed"; capsule: string; version: string };
+/**
+ * ADR 0022: every model stage binds a mur roster folder. `kind` is kept so a reader can tell a
+ * roster reference from other things it is handed; it has one value.
+ */
+export type RosterRef = { kind: "roster"; dir: string; file: string };
 
 export interface RosterExecutor {
   type: "roster";
@@ -152,31 +152,14 @@ export interface RosterExecutor {
   /** Opaque: not checked against the roster's members. */
   config: Record<string, unknown>;
   timeoutSecs: number | null;
-  /**
-   * `executor.model`, trimmed: the model the run launches with in place of the manifest's
-   * `inference.model`. Null when the key is absent or null. Set only on a `manifest` roster.
-   */
-  model: string | null;
-  /**
-   * `executor.effort`, trimmed: the reasoning effort word the run launches with in place of
-   * the manifest's `inference.effort`. Null when the key is absent or null. Set only on a
-   * `manifest` roster. Whether the driver takes the word is for `mur` to say at launch.
-   */
-  effort: string | null;
-  /**
-   * `executor.thinking`: the thinking setting the run launches with in place of the
-   * manifest's `inference.thinking`. Null when the key is absent or null. Set only on a
-   * `manifest` roster.
-   */
-  thinking: ThinkingSetting | null;
 }
 
-/** The values `executor.thinking` and `inference.thinking` take. */
+/** The values a roster member's `thinking` and a manifest's `inference.thinking` take. */
 export type ThinkingSetting = "enabled" | "disabled";
 
 export const THINKING_SETTINGS: readonly ThinkingSetting[] = ["enabled", "disabled"];
 
-/** The longest `executor.effort` a preset may write, after trimming. */
+/** The longest effort word a roster member or manifest may write, after trimming. */
 export const EFFORT_MAX = 64;
 
 const EFFORT_WORD = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -190,7 +173,7 @@ export function isEffortWord(value: string): boolean {
   return value.length <= EFFORT_MAX && EFFORT_WORD.test(value);
 }
 
-/** The longest `executor.model` a preset may write, after trimming. */
+/** The longest model id a roster member or manifest may write, after trimming. */
 export const MODEL_ID_MAX = 200;
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$/;
