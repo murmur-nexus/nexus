@@ -386,6 +386,8 @@ interface Flight {
   capsuleKey: string | null;
   /** The memory limit the roster's lead launched with; null for a script or a roster with an installed member (launchMemory.ts). */
   launchMemory: LaunchMemory | null;
+  /** How many members the roster has, as read at dispatch; null for a script. */
+  memberCount: number | null;
   /** What its samples saw, once its profile was recorded; null when it was not sampled. */
   usage?: RunUsage | null;
   /** What its reap does about a kill at its memory limit, once decided, so a reap that is retried does not decide again. */
@@ -1467,15 +1469,18 @@ class Engine implements TickEngine {
   }
 
   /**
-   * Whether the kernel killed a process of the run at its memory limit: its cgroups'
-   * `oom_kill` went up while it ran, or a session's trace names `cgroup_memory_bytes` as the
-   * limit a command hit. Null when neither saw a kill.
+   * Whether the kernel killed a process of the roster's lead at its memory limit, the only
+   * limit the board raises: the lead's trace names `cgroup_memory_bytes` as the limit a command
+   * hit, or, for a one member roster, its cgroups' `oom_kill` went up while it ran. The sampler
+   * watches the whole `mur run --roster` process tree, which cannot tell members apart, so a
+   * team's cgroup count is not read; nor is a peer's trace, whose kill is at the peer's own
+   * limit. Null when neither saw a kill of the lead.
    */
   private async memoryHitOf(flight: Flight): Promise<MemoryHit | null> {
-    const cgroup = flight.usage?.oomKills ?? null;
+    const cgroup = flight.memberCount === 1 ? (flight.usage?.oomKills ?? null) : null;
     let trace = 0;
     for (const session of flight.launched.sessions) {
-      if (session.recordsDir === null) continue;
+      if (!session.entry || session.recordsDir === null) continue;
       trace += (await countMemoryLimitKills(session.recordsDir)) ?? 0;
     }
     const byCgroup = cgroup !== null && cgroup > 0;
@@ -3449,6 +3454,7 @@ class Engine implements TickEngine {
       end: null,
       capsuleKey: capsuleKeyOf(roster),
       launchMemory: memory,
+      memberCount: members.length,
       startedAt: this.clock(),
       profiled: false,
       published: null,
@@ -3612,6 +3618,7 @@ class Engine implements TickEngine {
       end: null,
       capsuleKey: null,
       launchMemory: null,
+      memberCount: null,
       startedAt: this.clock(),
       profiled: false,
       published: null,

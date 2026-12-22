@@ -290,6 +290,47 @@ Each canary reads `met`, and the report lists what the canaries exercised. Add `
 Edit's real capsule judge three syntheses with a planted defect and one clean one; its catch rate
 is under `judges`. See [Proving a preset](../reference/cli.md#proving-a-preset).
 
+### A project that installed `runtime-rust-sdlc`
+
+`runtime-rust-sdlc` is the package's earlier name. Installing `preset-runtime-rust-sdlc` over it is
+refused, and nothing is written:
+
+```
+nexus transit preset install: runtime-rust-sdlc 0.26.0 is installed in <project>/.nexus/transit, and preset-runtime-rust-sdlc is another package; to install preset-runtime-rust-sdlc anyway, remove <project>/.nexus/transit/.preset-install.json first
+nothing was written
+```
+
+Stop the board and let the cards in flight stop. Then, on every machine that installed it:
+
+1. Print the values the board was installed with, and keep them:
+
+    ```bash
+    jq .values .nexus/transit/.preset-install.json .nexus/transit/.preset-install.local.json
+    ```
+
+2. Remove the old package's files and its two install records. Files you changed go with them;
+   git still has them:
+
+    ```bash
+    cd .nexus/transit
+    jq -r '.files | keys[]' .preset-install.json .preset-install.local.json | xargs -d '\n' rm -f --
+    rm -f .preset-install.json .preset-install.local.json
+    cd ../..
+    ```
+
+3. Install the new package, with `--set` for each value from step 1 that is not the default
+   (`transport`, `github_repo` and the toolchain folders at least), and `--credential` if you gave
+   one before:
+
+    ```bash
+    nexus transit preset install preset-runtime-rust-sdlc --project . --set transport=<set> --set github_repo=<owner/repo>
+    ```
+
+4. Commit `.nexus/transit/`. The board's cards and state, `learned-limits.json` included, are kept.
+
+Removing only `.preset-install.json` is not enough: the install keeps every file that differs from
+the new package and writes a `.new` copy beside it, so the old stages would keep running.
+
 ## Step 3 — add a card
 
 Write a card file into `.nexus/transit/cards/` (see [Card files](../reference/card-files.md)). A
@@ -336,9 +377,6 @@ nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <clone
 
 See [Values that belong to one machine](../reference/cli.md#values-that-belong-to-one-machine).
 
-A project that installed the package under its earlier name, `runtime-rust-sdlc`, is refused by
-`preset-runtime-rust-sdlc` until it moves: the package's `CHANGELOG.md`, under 0.27.0, gives the
-steps.
 To run preset-runtime-rust-sdlc's board on a Linux host and reach it from another device, see
 [Set up Transit in a repository](set-up-transit-in-a-repository.md).
 

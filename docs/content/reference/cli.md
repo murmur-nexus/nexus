@@ -2315,6 +2315,7 @@ When the environment variable `NEXUS_TRANSIT_HOST_FACTS` names a JSON file
 
 When the kernel kills a capsule's command at a memory limit on [`auto`](preset.md#sizing-a-limit-from-the-host-auto),
 the board raises the limit and keeps it ([When a run reaches its memory limit](../concepts/transit.md#when-a-run-reaches-its-memory-limit)).
+Only a kill of the stage roster's lead raises its limit; a peer killed at its own limit raises nothing.
 It keeps every raise in one file, `.nexus/transit/learned-limits.json`:
 
 ```json

@@ -1854,7 +1854,7 @@ members:
 | `executor.model`, `effort`, `thinking` | Refused: set them on the member in `roster.yaml` |
 | [`nexus transit retry`](cli.md) | Continues the lead's conversation when its manifest is `lifecycle.conversation: threaded` |
 | `nexus transit resume` | Refused: `mur run --roster` takes no `--resume` |
-| A [learned memory limit](cli.md#memory-limits-the-board-learns) | Applies to the lead's manifest, when every member is a `source:` member. The run launches a copy of the roster under the system temp folder; nothing in the project is written. A roster with an installed member gets no raise |
+| A [learned memory limit](cli.md#memory-limits-the-board-learns) | Applies to the lead's manifest, when every member is a `source:` member. Only a kill of the lead raises its limit: a peer killed at its own limit raises nothing. The run launches a copy of the roster under the system temp folder; nothing in the project is written. A roster with an installed member gets no raise |
 | `nexus transit logs` | `formation-start` and `capsule-starting` show each member's model, effort and thinking, and where each came from: `roster`, `manifest`, or `model set by its capsule` |
 | Login, preflight `credentials`, `commit_identity` warnings, provisioning | Read each `source:` member's `murmur.yaml` |
 | Report kinds | Read from the lead's `murmur.yaml` when the lead is a `source:` member |

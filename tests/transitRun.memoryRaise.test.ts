@@ -86,7 +86,13 @@ test("S2: an auto limit the kernel killed the run at is raised 2 GiB → 4 GiB, 
   try {
     const installed = transitPath(dir, ...BUILD_MANIFEST.split("/"));
     const roster = transitPath(dir, "rosters", "build");
-    const projectFiles = (): string[] => fs.readdirSync(transitPath(dir), { recursive: true }).map(String).sort();
+    // The board's own folder is left out: doltlite makes and removes lock files in it as it writes.
+    const projectFiles = (): string[] =>
+      fs
+        .readdirSync(transitPath(dir), { recursive: true })
+        .map(String)
+        .filter((f) => f !== "board" && !f.startsWith(`board${path.sep}`))
+        .sort();
     const before = projectFiles();
     d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 1));
     const first = await d.engine.tick();
@@ -386,6 +392,94 @@ test("S7: a kill only the trace saw (resource_limit cgroup_memory_bytes) raises 
     assert.deepEqual((await events(d, "formation-stop"))[0]!.memoryLimit, { bytes: 2 * GiB, source: "auto", reached: { by: "trace", oomKills: 1, peakBytes: 2e9 } });
     assert.equal((await events(d, "memory-raised"))[0]!.by, "trace");
     assert.equal(launchedMemory(d, 1), 4 * GiB);
+  } finally {
+    await d.close();
+  }
+});
+
+/**
+ * Makes the installed Build roster a two member roster of `source:` members: the builder stays
+ * the lead, and a checker (capsule mr-checker, a copy of the builder's folder with a fixed 1 GiB
+ * limit) joins it as a peer.
+ */
+function addPeer(dir: string): void {
+  const builder = transitPath(dir, "capsules", "builder");
+  const checker = transitPath(dir, "capsules", "checker");
+  fs.cpSync(builder, checker, { recursive: true });
+  const manifest = parse(fs.readFileSync(path.join(checker, "murmur.yaml"), "utf8")) as Record<string, any>;
+  manifest.name = "mr-checker";
+  manifest.capabilities.resources.cgroup_memory_bytes = GiB;
+  fs.writeFileSync(path.join(checker, "murmur.yaml"), stringify(manifest));
+  const roster = transitPath(dir, "rosters", "build", "roster.yaml");
+  const doc = parse(fs.readFileSync(roster, "utf8")) as { members: Record<string, unknown>[] };
+  doc.members.push({ name: "checker", source: "../../capsules/checker" });
+  fs.writeFileSync(roster, stringify(doc));
+}
+
+/** A trace in `recordsDir` whose one command the kernel killed at its cgroup_memory_bytes. */
+function killedTrace(recordsDir: string): void {
+  fs.mkdirSync(recordsDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(recordsDir, "trace.jsonl"),
+    [
+      JSON.stringify({ event_type: "session_start", timestamp: "2026-12-21T10:00:00Z" }),
+      JSON.stringify({ event_type: "shell", command: "cargo build", exit_code: 137, resource_limit: "cgroup_memory_bytes" }),
+      "",
+    ].join("\n"),
+  );
+}
+
+test("S9: a kill of a peer of a two member roster does not raise the lead's limit: no raise, nothing learned, no rerun", async () => {
+  const dir = await project("peer-kill", { installGiB: 5 });
+  addPeer(dir);
+  const records = scratchDir("records");
+  made.push(records);
+  const launcher = fakeLauncher({ pidOf, members: ["checker"], recordsDir: (session) => path.join(records, session) });
+  const d = await raiseDriver(dir, { hostGiB: 32, launcher });
+  try {
+    // The whole launcher tree's oom_kill went up, and only the peer's trace names the limit.
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 1));
+    await d.engine.tick();
+    const peer = d.launcher.launches[0]!.sessions.find((s) => !s.entry)!;
+    killedTrace(path.join(records, peer.sessionId));
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const report = await d.engine.tick();
+    assert.deepEqual(kinds(report.entries), ["ended", "stalled"], JSON.stringify(report.entries, null, 2));
+    assert.ok(!entriesOf(report, "stalled")[0]!.reason.includes("memory limit"), entriesOf(report, "stalled")[0]!.reason);
+    assert.deepEqual(await events(d, "memory-raised"), []);
+    assert.deepEqual((await events(d, "formation-stop"))[0]!.memoryLimit, { bytes: 2 * GiB, source: "auto", reached: null });
+    assert.equal(fs.existsSync(transitPath(dir, LEARNED_LIMITS_FILE)), false, "nothing is learned");
+    assert.equal(d.launcher.launches.length, 1, "the card is not run again");
+  } finally {
+    await d.close();
+  }
+});
+
+test("S9: a kill of the lead of a two member roster raises the lead's limit, and the launch copy carries both members", async () => {
+  const dir = await project("lead-kill", { installGiB: 5 });
+  addPeer(dir);
+  const records = scratchDir("records");
+  made.push(records);
+  const launcher = fakeLauncher({ pidOf, members: ["checker"], recordsDir: (session) => path.join(records, session) });
+  const d = await raiseDriver(dir, { hostGiB: 32, launcher });
+  try {
+    d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9));
+    await d.engine.tick();
+    killedTrace(path.join(records, d.launcher.launches[0]!.reportSessionId));
+    d.launcher.end(0, { exitCode: 1, endedAt: d.clock() });
+    const report = await d.engine.tick();
+    assert.deepEqual(kinds(report.entries), ["ended", "memory-raised", "dispatched"], JSON.stringify(report.entries, null, 2));
+    const [raised] = await events(d, "memory-raised");
+    assert.equal(raised!.capsule, "mr-builder");
+    assert.equal(raised!.by, "trace");
+    assert.equal(learnedAt(dir), 4 * GiB);
+    assert.equal(launchedMemory(d, 1), 4 * GiB);
+    const copied = readRoster(path.join(formation(d, 1).rosterDir, "roster.yaml")).members;
+    assert.deepEqual(copied.map((m) => m.name), ["builder", "checker"]);
+    const checker = copied[1]!;
+    assert.ok(checker.form === "source");
+    const peerManifest = parse(fs.readFileSync(checker.manifest, "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: unknown } } };
+    assert.equal(peerManifest.capabilities.resources.cgroup_memory_bytes, GiB, "the peer's limit is unchanged");
   } finally {
     await d.close();
   }

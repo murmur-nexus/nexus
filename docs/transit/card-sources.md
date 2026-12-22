@@ -24,7 +24,7 @@ is not in the code today.
 | `nexus transit add` | Always there | Exists |
 | TOML card files | Put `<id>.toml` in `.nexus/transit/cards/` | Exists. See [card-file-format.md](card-file-format.md) |
 | Markdown card files | Put a `.md` file in the same folder | New |
-| GitHub issues | Run `bash .nexus/transit/scripts/board.sh issues <label>`, by hand or on a timer | New, in the `runtime-rust-sdlc` preset |
+| GitHub issues | Run `bash .nexus/transit/scripts/board.sh issues <label>`, by hand or on a timer | New, in the `preset-runtime-rust-sdlc` preset |
 
 - Whether git ignores card files is the project's choice, made in its own `.gitignore`. nexus behaves
   the same either way. The `.gitignore` nexus writes in `.nexus/transit/` (`BOARD_GITIGNORE_TEXT` in
@@ -63,7 +63,7 @@ It should print the path and the line.
 ### The body
 
 - The body is the text of one card field. The preset names that field with a new optional top-level
-  key in `preset.yaml`, `body_field`. It is `request` in `runtime-rust-sdlc` and `question` in
+  key in `preset.yaml`, `body_field`. It is `request` in `preset-runtime-rust-sdlc` and `question` in
   `research`. It must name a declared `text` field, or the preset does not load.
 - A file with a body is refused when there is no preset, when the preset has no `body_field`, or when
   the front matter sets that same field.
@@ -125,7 +125,7 @@ and puts it back.
 
 ### How a card is made
 
-1. `issues.sh`, new in the `runtime-rust-sdlc` preset, reads GitHub through the preset's GitHub
+1. `issues.sh`, new in the `preset-runtime-rust-sdlc` preset, reads GitHub through the preset's GitHub
    capsule (`issue_list`, then `issue_view` for each issue).
 2. For each issue that passes the checks, it writes one JSON file with `jq`.
 3. It runs the new `nexus transit add --from <file>`.
@@ -157,7 +157,7 @@ text that is unique on the board; it reads nothing inside it.
 - `add --from` always puts the card in the preset's first stage. A file cannot choose another.
 - It refuses when there is no preset, or when the first stage is not one where nothing runs and a
   person moves the card: `executor: null` and `advance_on: manual`.
-- `Intake` in `runtime-rust-sdlc` and `Requests` in `research` both qualify.
+- `Intake` in `preset-runtime-rust-sdlc` and `Requests` in `research` both qualify.
 - Such a stage is already protected from the board tool: `protectedStages` in
   `src/transit/operator/grant.ts` returns every stage a person gates (`advance_on: manual` or
   `external_confirmation`) but the last.
@@ -270,8 +270,8 @@ operation that reads or writes an issue. It gets three new ones:
 | A. Markdown card files | nexus | The Markdown reader, import and watcher support, `body_field` in the preset format and both presets, the guard in `edit` | nothing |
 | B. A card's origin | nexus | `nexus transit add --from <file>`, the stored origin and its unique key, the cleaning of its text, the first-stage rule, the marking in briefings, `TRANSIT_ORIGIN`, the origin in `show` | nothing |
 | C. Issue operations | murmur-artifacts | `issue_list`, `issue_view`, `issue_comment`, `allow_comment_issue`, the README tables, a release | nothing |
-| D. Take issues | nexus (preset `runtime-rust-sdlc`) | `issues.sh`, `board.sh issues <label>`, the new `tool-github` version, the Issues permission check | B, and C released |
-| E. Write back | nexus (preset `runtime-rust-sdlc`) | `Closes #n`, the one comment, the cleaned title | D, and b298cdfa, which changes the same title and body (merged in #8) |
+| D. Take issues | nexus (preset `preset-runtime-rust-sdlc`) | `issues.sh`, `board.sh issues <label>`, the new `tool-github` version, the Issues permission check | B, and C released |
+| E. Write back | nexus (preset `preset-runtime-rust-sdlc`) | `Closes #n`, the one comment, the cleaned title | D, and b298cdfa, which changes the same title and body (merged in #8) |
 
 - A, B and C can be built at the same time. A is useful alone.
 - Each nexus card brings its own tests and user docs under `docs/content/`.
@@ -297,7 +297,7 @@ document. It may not change a rule without a new decision.
 | `TRANSIT_ORIGIN` | Environment of a stage's scripts | B |
 | `<outside-text source="…">` | Briefings of cards with an origin | B |
 | `issue_list`, `issue_view`, `issue_comment`, `allow_comment_issue` | `tool-github`, repo murmur-artifacts | C |
-| `board.sh issues <label>`, `issues.sh` | Preset `runtime-rust-sdlc` | D |
+| `board.sh issues <label>`, `issues.sh` | Preset `preset-runtime-rust-sdlc` | D |
 
 ## Not built at first
 

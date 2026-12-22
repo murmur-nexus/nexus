@@ -127,11 +127,14 @@ capsule's caps.
 
 A capsule's memory limit is its manifest's `capabilities.resources.cgroup_memory_bytes`; the board
 raises the limit of the roster's lead, when every member of the roster is a `source:` member. When a
-command of the run needs more, the kernel kills it. The driver sees the kill in either of two
+command of the lead needs more, the kernel kills it. The board sees the kill in either of two
 places:
 
-- the `oom_kill` count in the `memory.events` of the run's cgroups went up while the run ran;
-- the session's `trace.jsonl` has an event whose `resource_limit` is `cgroup_memory_bytes`.
+- the `oom_kill` count in the `memory.events` of the run's cgroups went up while the run ran. The
+  board reads it only for a roster of one member, because the count covers every member;
+- the lead's `trace.jsonl` has an event whose `resource_limit` is `cgroup_memory_bytes`.
+
+A peer killed at its own limit raises nothing.
 
 What the board does then depends on where the limit came from:
 
