@@ -724,7 +724,7 @@ left to do
 |---|---|
 | first line | The package, its version and the target, then `first install`, `upgrade from <version>` or `reinstall` |
 | `parameters` | Each value, `none` for an empty [list](preset.md#parameters), and where it came from: `--set`, `recorded`, `answer`, `$<NAME>`, `from origin`, `from origin HEAD`, `from git user.email` or `default`, followed by `· this machine` for a [machine value](#values-that-belong-to-one-machine). An `auto` value shows what this host gave it: `auto, no limit` for `auto: cpu`, `auto, <bytes> from the host` for `auto: memory`, or `auto, <bytes>, the default: this host gives no memory figure`. `forgotten <name>` for a recorded value the new version no longer declares |
-| `credentials` | Only when the package declares a credential. Each credential, its variable, where the variable came from (`--credential`, `recorded` or `default`) and `set` or `not set`. `forgotten <name>` for a recorded credential the new version no longer declares |
+| `credentials` | Only when the package declares a credential. Each credential the values select (one with a [`when`](preset.md#credentials) only when it holds), its variable, where the variable came from (`--credential`, `recorded` or `default`) and `set` or `not set`. `forgotten <name>` for a recorded credential the new version no longer declares |
 | `files` | One line per file (below), `created <dir>` for each folder a `create: true` path parameter made, then `not placed <path> (<n> files): placed only when <condition>` for each [`conditional_files`](preset.md#files-placed-only-for-some-values) entry these values leave out |
 | `git` | The lines added to the repository's `.git/info/exclude` (`excluded  <line>`), or `nothing to exclude: <file> already holds every line`. `tracked   <path>` for each machine file git already tracks. `not a git repository: <dir>; nothing excluded` outside git, or one `warning:` line when git or the exclude file fails; neither changes the exit code |
 | `artifacts` | Per roster: `done`, `failed` with the [error line](#install-error-line) of the command that failed, or `to do` with the reason. For each `source:` member, `mur install --frozen in <source>` when its folder has a `murmur.lock`, `mur install in <source>` without one; for an installed member, `mur install -g <capsule>@<version>` |
@@ -920,9 +920,7 @@ nothing was written
 
 A reference with no version is refused with the versions the stores hold; one that is in neither
 store is refused naming both paths and the `mur install -g <reference>` that stores it. An accepted
-archive installs exactly as its folder would. Its files are read from a temporary folder,
-`nexus-preset-<random>`, removed when the command ends. The machine record's `source` is the
-archive's path, so a later [`preset verify`](#verifying-an-installed-preset), `nexus transit
+archive installs exactly as its folder would, and nexus records the archive's path, so a later [`preset verify`](#verifying-an-installed-preset), `nexus transit
 capacity` and a memory raise read the same archive again.
 
 Every member folder ships its `murmur.lock`, so the artifact step runs `mur install --frozen` in
@@ -1290,7 +1288,7 @@ nothing is written:
 | `<preset file>: stages[<i>].executor.roster.path: holds a template (…); …` | A preset binds the same roster folders whatever its values |
 | `<roster.yaml>: member <name>: source <path> lies outside the package; …` | |
 | `<roster.yaml>: members[<i>].source: <setting> is used in a roster source path, so it must declare its values: make it a select` | Only a `select` or a `boolean` setting may choose a member's folder: the summary lists one variant per value |
-| `<folder>/murmur.yaml: <pointer>: ${<NAME>} is read from the environment of whoever runs the capsule, and no credentials: entry of package.yaml declares it; …` | A capsule reads a key only through a [credential](preset.md#credentials), `${{{ credential.<name> }}}` |
+| `<folder>/murmur.yaml: <pointer>: ${<NAME>} is read from the environment of whoever runs the capsule, and no credentials: entry of package.yaml declares it; …` | A capsule reads a key only through a [credential](preset.md#credentials), `{{ '${{{ credential.<name> }}}' }}` |
 
 Exits 0 when it packed, 1 when it refused, 2 on a usage error.
 
