@@ -1,4 +1,4 @@
-// The tick engine under the host rules (ADR 0018): fake launcher pids, a fake
+// The tick engine under the host rules: fake launcher pids, a fake
 // cgroup reader, an injected host and one clock. Memory and CPU decide what
 // starts, spacing spreads a stage's starts, ended runs teach the profile, the
 // count ceilings still hold, a run whose caps can never fit still starts on an

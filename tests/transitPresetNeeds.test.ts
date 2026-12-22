@@ -1,7 +1,7 @@
 // 08b8803f: `nexus transit preset needs`. S1 to S3 read nexus's own preset library; the rest
 // build packages in temporary folders. Nothing here needs mur: the command starts no process,
 // and the installs of S5, S7 and S10 pin no artifact. Every model stage binds a roster folder
-// (ADR 0022); a capsule of the package is a one member roster whose member is its `source:`.
+//; a capsule of the package is a one member roster whose member is its `source:`.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";

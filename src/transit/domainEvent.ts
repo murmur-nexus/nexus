@@ -13,7 +13,7 @@ import { refuse } from "./json.js";
 import { errorMessage, line } from "../util.js";
 
 // `nexus transit event <name> --card <card>`: one `domain` event, a fact a person
-// or a script asserts, written onto a card and never interpreted (ADR 0012). It
+// or a script asserts, written onto a card and never interpreted. It
 // moves no card and runs no mur: a card awaiting the event is confirmed by
 // settleAwaiting on the next tick or daemon pass, and a name the preset lists
 // under domain_events.needs_human raises a person as the board writes it.

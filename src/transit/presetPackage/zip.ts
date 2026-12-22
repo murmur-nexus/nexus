@@ -1,4 +1,4 @@
-// The zip reader and writer of a packed preset (`<name>-<version>.mur.zip`, ADR 0022 section 6).
+// The zip reader and writer of a packed preset (`<name>-<version>.mur.zip`).
 // The writer makes byte-identical archives from the same entries: no folder entries, entries
 // sorted by name, a fixed 1980-01-01 timestamp, unix modes 0644 or 0755, UTF-8 names, sizes and
 // CRC in the local header and no zip64. The reader takes stored and deflated entries only, and

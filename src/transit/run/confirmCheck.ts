@@ -4,8 +4,7 @@ import { errorMessage } from "../../util.js";
 
 // A stage's confirm_check (preset spec "Awaiting"): a shell line the driver
 // runs on the host, on a schedule, while a card waits at an
-// `external_confirmation` stage. It is a fact source, not a judge (ADR 0012,
-// ADR 0013): the runtime reads only its exit status, and on exit 0 records the
+// `external_confirmation` stage. It is a fact source, not a judge: the runtime reads only its exit status, and on exit 0 records the
 // stage's `confirmed_by` domain event on the card, the same opaque event a
 // person types with `nexus transit event`. What that event means is still
 // `settleAwaiting`'s alone to decide.

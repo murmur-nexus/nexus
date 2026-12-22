@@ -63,7 +63,7 @@ export function raisableLeadManifest(roster: RunRoster): string | null {
 /**
  * The launch memory of a run of `roster` at `address`: its lead's (`raisableLeadManifest`),
  * keyed in the learned limits by `address` and the lead's capsule name, as a single capsule's
- * run was before ADR 0022. Null for a roster with an installed member, which is never raised.
+ * run was before rosters. Null for a roster with an installed member, which is never raised.
  * A learned file that does not read leaves the run at its manifest's limit and comes back as
  * `problem`. Never throws.
  */

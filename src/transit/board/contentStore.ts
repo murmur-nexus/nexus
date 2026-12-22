@@ -24,7 +24,7 @@ import type {
 import type { BoardCommit } from "./history.js";
 import type { NeedsHumanEntry } from "./needsHuman.js";
 
-// The one interface board content sits behind (ADR 0017 e). It is implemented
+// The one interface board content sits behind. It is implemented
 // on doltlite (DoltliteContentStore, ./doltliteContentStore.ts), which gives the
 // board a history: a commit per tick and per command write.
 

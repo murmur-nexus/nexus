@@ -8,7 +8,7 @@
 // through its BoardService; the event is recorded by running `nexus transit event`
 // in-process through the board tool's execVerb, so a fire records exactly what the
 // command records by hand. Names are compared as text: nothing reads what an event
-// means (ADR 0012).
+// means.
 
 import os from "node:os";
 import path from "node:path";

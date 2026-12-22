@@ -3,7 +3,7 @@ import type { Preset } from "../preset/index.js";
 import { pickRun, type CardRun } from "./cardRun.js";
 
 // `nexus transit resume`: why a card's stopped run is not reopened. Every model stage runs as a
-// team (ADR 0022), and mur run --roster takes no --resume, so there is no session to reopen;
+// team, and mur run --roster takes no --resume, so there is no session to reopen;
 // nexus transit retry continues the lead's conversation. A conversation only: nothing here
 // writes to the board.
 
@@ -42,7 +42,7 @@ export interface PresetOverride {
 /**
  * The inference settings a run's preset set, as its start event recorded them: each value
  * whose source is `preset`, else null. A `thinking` other than `enabled` or `disabled` is null.
- * Only runs started before ADR 0022, by a single capsule whose preset set `executor.model`,
+ * Only runs started before rosters, by a single capsule whose preset set `executor.model`,
  * `effort` or `thinking`, recorded any.
  */
 export function presetOverrideOf(run: Pick<CardRun, "model" | "modelFrom" | "effort" | "effortFrom" | "thinking" | "thinkingFrom">): PresetOverride {
@@ -95,7 +95,7 @@ export function checkCardResume(input: CardResumeInput): CardResumeRefusal {
       true,
     );
   }
-  // A session run was started before ADR 0022 by a single capsule; its stage runs as a team now.
+  // A session run was started before rosters by a single capsule; its stage runs as a team now.
   const ran =
     id.kind === "formation"
       ? `ran as team ${id.formationId} at ${run.address}`
@@ -110,7 +110,7 @@ export function checkCardResume(input: CardResumeInput): CardResumeRefusal {
 
 /**
  * Whether `show` hints `nexus transit resume` for a stopped run: never, since every model stage
- * runs as a team whose lead mur cannot resume (ADR 0022).
+ * runs as a team whose lead mur cannot resume.
  */
 export function offersResume(): boolean {
   return false;

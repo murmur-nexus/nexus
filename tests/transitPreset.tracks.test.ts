@@ -206,7 +206,7 @@ test("a stage with neither executor nor tracks", async () => {
   assert.equal(issue.message, "a stage needs executor or tracks; write executor: null for a stage where nothing runs");
 });
 
-test("a mur roster on a fan_out track takes the workspace it would get, from the board, the stage or the track (ADR 0022)", async () => {
+test("a mur roster on a fan_out track takes the workspace it would get, from the board, the stage or the track", async () => {
   for (const text of [
     edit([PANEL_PROVIDER, ""]),
     edit([PANEL_PROVIDER, "    workspace_provider: { type: object-prefix }\n"]),

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `npm run pack-release [-- --out <dir>] [-- --allow-dirty]`: builds the npm package nexus
-// ships as (docs/adr/0020-nexus-ships-as-an-npm-package.md), installs it into a scratch
+// ships as, installs it into a scratch
 // prefix with a scratch HOME and checks that it starts. It never publishes: it prints the
 // commands a person runs to do that (docs/content/contributing/releasing.md).
 //

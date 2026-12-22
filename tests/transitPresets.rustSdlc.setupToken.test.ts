@@ -185,7 +185,7 @@ test("Gate: nexus transit doctor finds every set1-process stage ready with the t
     message: "claude-code is not logged in for this user",
     fix: "log the harness in as this user on this host",
   };
-  // Every stage binds a roster folder (ADR 0022), so mur doctor runs in the roster's folder, and
+  // Every stage binds a roster folder, so mur doctor runs in the roster's folder, and
   // the stub's whenEnv reads only a murmur.yaml there: it answers as mur would with the token
   // that every member's manifest lets through, and as mur would without it.
   for (const role of ROLES) {

@@ -13,7 +13,7 @@ import type {
 } from "../../src/transit/run/index.js";
 
 /**
- * One `mur run --roster` launch (ADR 0022: every model stage is a formation). `reportSessionId` is
+ * One `mur run --roster` launch (every model stage is a formation). `reportSessionId` is
  * the entry member's (`ses_e…`); `sessions` is what the launch returned as `LaunchedRun.sessions`.
  */
 export type FakeLaunch = {

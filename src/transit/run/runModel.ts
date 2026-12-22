@@ -1,11 +1,11 @@
 // The inference settings a run launched with, as its start events record them: `model`,
 // `effort` and `thinking`, each with where it came from: a team's entry member's from its
-// `memberSettings`, or, for a single capsule run started before ADR 0022, the run's own keys.
+// `memberSettings`, or, for a single capsule run started before rosters, the run's own keys.
 // Read back by `show` and `logs`. Pure: it reads values, nothing else.
 
 /**
  * Where a run's setting came from: a roster member's own key in roster.yaml, the manifest's
- * `inference:` block, or (a run started before ADR 0022) the preset's executor.
+ * `inference:` block, or (a run started before rosters) the preset's executor.
  */
 export type SettingFrom = "preset" | "manifest" | "roster";
 
@@ -15,7 +15,7 @@ export type ModelFrom = SettingFrom;
 /** The kind of run a start event starts, as `cardRunRecords` and `cardRuns` name it. */
 type RunKind = "session" | "formation" | "script";
 
-/** The six keys a start event records (a single capsule's own, before ADR 0022). A value and its source are null together. */
+/** The six keys a start event records (a single capsule's own, before rosters). A value and its source are null together. */
 export interface RunInference {
   model: string | null;
   modelFrom: SettingFrom | null;

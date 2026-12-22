@@ -4,7 +4,7 @@ import { BOARD_TOOL_GROUPS, BOARD_TOOL_VERBS, type BoardToolGrantGroup } from ".
 
 // A capsule's grant: the `config:` block of the board tool's entry in the
 // capsule's manifest, which the runtime hands the relay alone as
-// MURMUR_ARTIFACT_CONFIG and the relay sends on unchanged (ADR 0019). Every
+// MURMUR_ARTIFACT_CONFIG and the relay sends on unchanged. Every
 // refusal is one line naming the value and what is accepted.
 
 export interface BoardToolGrant {

@@ -1,4 +1,4 @@
-// The rosters a preset binds (ADR 0022: every model stage binds a roster folder), one entry
+// The rosters a preset binds (every model stage binds a roster folder), one entry
 // per distinct roster folder, each with the stages and tracks that run it and the folder
 // `mur doctor` checks it from. Mur's doctor takes no manifest flag: it checks the murmur.yaml
 // or roster.yaml in its working folder, so a member manifest whose file has another name is

@@ -11,7 +11,7 @@ import { commandWords, verbArgv, type BoardToolInput, type BoardToolVerb } from 
 import { errorMessage, isRecord } from "../../util.js";
 
 // One board tool verb run in-process as a named caller, and its output read
-// into a result (ADR 0019). The board tool runs a verb this way when a capsule
+// into a result. The board tool runs a verb this way when a capsule
 // calls it.
 
 /** What a verb's command did: its result read per the verb's kind, or its refusal. */

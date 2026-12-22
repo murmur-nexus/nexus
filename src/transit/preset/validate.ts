@@ -1,5 +1,4 @@
-// Every structural rule of a version 2 preset (transit-preset-spec.md, "Tracks and exits",
-// ADR 0011, 0013, 0017). Pure: no file system and no mur. It walks the whole file even
+// Every structural rule of a version 2 preset. Pure: no file system and no mur. It walks the whole file even
 // after a problem, so the person sees every problem at once, and builds a draft Preset whose
 // file references (roster paths, templates) references.ts checks and fills in.
 
@@ -194,7 +193,7 @@ const EFFECT_FIELD_LABELS: Readonly<Record<(typeof EFFECT_FIELD_NAMES)[number], 
   effect_measure: "Effect: the measure that checks it",
 };
 const ROSTER_EXECUTOR_KEYS = ["type", "roster", "template", "stage_intent", "config", "timeout_secs"];
-/** The executor keys ADR 0022 removed: a roster member sets them, over its manifest's `inference:`. */
+/** The executor keys the roster change removed: a roster member sets them, over its manifest's `inference:`. */
 const INFERENCE_KEYS = ["model", "effort", "thinking"] as const;
 const SCRIPT_EXECUTOR_KEYS = ["type", "apply", "reverse", "timeout_secs"];
 const PROVIDER_KEYS = ["type", "budget", "config"];
@@ -246,7 +245,7 @@ const V1_MESSAGE =
 // Version 1 keys, refused with what replaced them. pass_mode is refused wherever it appears
 // (except inside an opaque config mapping, which belongs to whoever reads it).
 const LEGACY_KEYS: Readonly<Record<string, string>> = {
-  pass_mode: "pass_mode is not accepted in version 2; use advance_on: executor_success | external_confirmation | manual (ADR 0013)",
+  pass_mode: "pass_mode is not accepted in version 2; use advance_on: executor_success | external_confirmation | manual",
 };
 const LEGACY_TOP_KEYS: Readonly<Record<string, string>> = {
   ...LEGACY_KEYS,
@@ -260,41 +259,41 @@ const LEGACY_EXECUTOR_KEYS: Readonly<Record<string, string>> = {
   ...LEGACY_STAGE_KEYS,
   manifest:
     "use roster: { path: <roster folder> }, whose roster.yaml has one member with source: <the manifest's folder, " +
-    "relative to the roster folder> and entry: true (ADR 0022)",
+    "relative to the roster folder> and entry: true",
 };
 
 const COLLAPSED_TYPES =
-  "executor types capsule and formation were collapsed into roster (ADR 0011); use type: roster with roster: { path: <roster folder> }";
+  "executor types capsule and formation were collapsed into roster; use type: roster with roster: { path: <roster folder> }";
 
 const ROSTER_FORMS_MESSAGE =
-  "roster takes { path: <directory holding roster.yaml, or that roster.yaml> } (ADR 0022): every model stage binds a roster folder";
+  "roster takes { path: <directory holding roster.yaml, or that roster.yaml> }: every model stage binds a roster folder";
 
 /**
- * `roster: { manifest: <file> }`, refused (ADR 0022) with the one member roster to write in
+ * `roster: { manifest: <file> }`, refused with the one member roster to write in
  * its place. `written` is the manifest path as the preset wrote it.
  */
 export function manifestFormMessage(written: string): string {
   const folder = path.posix.dirname(written.replace(/\\/g, "/"));
   return (
-    `roster: { manifest: … } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with ` +
+    `roster: { manifest: … } is removed: every model stage binds a roster folder. Write a roster.yaml with ` +
     `one member, source: <that manifest's folder${folder === "." ? "" : ` ${q(folder)}`}, relative to the roster folder> and entry: true, ` +
     `and bind it by roster: { path: <roster folder> }`
   );
 }
 
 /**
- * `roster: { capsule, version }`, refused (ADR 0022) with the roster member to write in its
+ * `roster: { capsule, version }`, refused with the roster member to write in its
  * place.
  */
 export const INSTALLED_FORM_MESSAGE =
-  "roster: { capsule, version } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml " +
+  "roster: { capsule, version } is removed: every model stage binds a roster folder. Write a roster.yaml " +
   "with one member that names capsule: <scope>/<name> and version: <exact version>, with entry: true, and bind it by " +
   "roster: { path: <roster folder> }; a preset cannot use a published roster yet";
 
-/** `executor.<key>` for a key of `INFERENCE_KEYS`, refused on every executor (ADR 0022). */
+/** `executor.<key>` for a key of `INFERENCE_KEYS`, refused on every executor. */
 export function inferenceKeyMessage(key: string): string {
   return (
-    `executor.${key} is removed (ADR 0022): the capsule's manifest holds the default (inference.${key}), ` +
+    `executor.${key} is removed: the capsule's manifest holds the default (inference.${key}), ` +
     `and a member overrides it in roster.yaml (members[].${key})`
   );
 }
@@ -579,7 +578,7 @@ class Validator {
     }
     this.checkKeys(scope, rel, value, PROVIDER_KEYS);
     let type: WorkspaceProviderType | null = null;
-    if (value.type === "dolt-branch") this.add(scope, [...rel, "type"], "dolt-branch has no supplier in Transit 4a (ADR 0017 e)");
+    if (value.type === "dolt-branch") this.add(scope, [...rel, "type"], "dolt-branch has no supplier in Transit 4a");
     else if (value.type === undefined) this.add(scope, [...rel, "type"], `workspace_provider needs type: ${WORKSPACE_PROVIDER_TYPES.join(", ")}`);
     else type = this.oneOf(scope, [...rel, "type"], value.type, WORKSPACE_PROVIDER_TYPES);
     const budget = this.positiveInt(scope, [...rel, "budget"], value.budget);
@@ -911,7 +910,7 @@ class Validator {
     return null;
   }
 
-  /** `capacity:` { memory_reserve, cpu_factor }, defaults filled in (ADR 0018). */
+  /** `capacity:` { memory_reserve, cpu_factor }, defaults filled in. */
   private capacity(top: Scope, value: unknown): HostLimits {
     let reserve = DEFAULT_MEMORY_RESERVE_BYTES;
     let cpuFactor = DEFAULT_CPU_FACTOR;
@@ -941,7 +940,7 @@ class Validator {
     return { memoryReserveBytes: reserve, memoryReserveText: formatSize(reserve), cpuFactor };
   }
 
-  /** A stage's `expected_memory`: a size above 0, or null when absent (ADR 0018). */
+  /** A stage's `expected_memory`: a size above 0, or null when absent. */
   private expectedMemory(scope: Scope, value: unknown): number | null {
     if (value === undefined || value === null) return null;
     let bytes: number | null = null;
@@ -1398,7 +1397,7 @@ class Validator {
       stage.join = this.oneOf<JoinMode>(scope, ["join"], raw.join, JOIN_MODES);
     }
 
-    // advance_on and its confirmation (ADR 0013).
+    // advance_on and its confirmation.
     if (advanceOn === "external_confirmation") {
       if (typeof raw.confirmed_by !== "string" || !EVENT_NAME.test(raw.confirmed_by)) {
         this.add(scope, ["confirmed_by"], `advance_on: external_confirmation needs confirmed_by: <domain event name>; got ${describe(raw.confirmed_by)}`);
@@ -1408,7 +1407,7 @@ class Validator {
       stage.confirmationTimeoutSecs = this.duration(scope, ["confirmation_timeout"], raw.confirmation_timeout);
       stage.confirmCheck = this.confirmCheck(scope, raw.confirm_check);
     } else {
-      if (has(raw, "confirmed_by")) this.add(scope, ["confirmed_by"], "confirmed_by is only for advance_on: external_confirmation (ADR 0013)");
+      if (has(raw, "confirmed_by")) this.add(scope, ["confirmed_by"], "confirmed_by is only for advance_on: external_confirmation");
       if (has(raw, "confirmation_timeout")) {
         this.add(scope, ["confirmation_timeout"], "confirmation_timeout is only for advance_on: external_confirmation");
       }
@@ -1994,7 +1993,7 @@ class Validator {
   }
 
   /**
-   * `executor.model`, `effort` and `thinking`, refused on every executor (ADR 0022): the
+   * `executor.model`, `effort` and `thinking`, refused on every executor: the
    * capsule's manifest holds the defaults, and a roster member overrides them.
    */
   private inferenceKeys(scope: Scope, rel: YamlPath, value: Obj): void {

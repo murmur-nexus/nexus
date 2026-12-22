@@ -11,7 +11,7 @@ import { line } from "../../util.js";
 // in cli.ts (`show`, which prints a card's run with `formatCardRun`, is in
 // ../intervene/commands.ts). Attach and resume are two mechanisms (spec §9.2): attach opens
 // Track A's watch view on the card's live capsule; resume says why a stopped run is not
-// reopened (ADR 0022). Attach resolves before any screen is drawn, so a refusal never
+// reopened. Attach resolves before any screen is drawn, so a refusal never
 // flashes one, and loads the terminal UI only once it has something to show.
 
 interface CardCommandArgs {
@@ -125,7 +125,7 @@ export async function runAttach(io: TransitCliIo, args: AttachArgs): Promise<num
 
 /**
  * `nexus transit resume`: why the card's stopped run is not reopened. Every model stage runs as a
- * team (ADR 0022), and mur run --roster takes no --resume, so this always refuses, saying what does.
+ * team, and mur run --roster takes no --resume, so this always refuses, saying what does.
  */
 export async function runResume(io: TransitCliIo, args: ResumeArgs): Promise<number> {
   let card: Card;

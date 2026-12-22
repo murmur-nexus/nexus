@@ -23,7 +23,7 @@ import { serializeCardFile } from "./serialize.js";
 // builds the card document a file would hold and runs it through the importer's
 // own checks and write step (applyCardDocuments), so what a file may not set a
 // command may not set either, and the refusal reads the same. It never writes,
-// renames or removes a card file (ADR 0014).
+// renames or removes a card file.
 
 export type AuthoringCommand = "add" | "edit" | "dep add" | "dep rm";
 

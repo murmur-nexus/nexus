@@ -112,7 +112,7 @@ test("S15: executor.model, effort and thinking on a { path } executor are remove
   const { rel } = rosterDir(SOURCE_LEAD);
   const issues = await issuesOf(presetText(team(rel, { model: "haiku", effort: "low", thinking: "enabled" })));
   const message = (key: string) =>
-    `executor.${key} is removed (ADR 0022): the capsule's manifest holds the default (inference.${key}), and a member overrides it in roster.yaml (members[].${key})`;
+    `executor.${key} is removed: the capsule's manifest holds the default (inference.${key}), and a member overrides it in roster.yaml (members[].${key})`;
   assert.deepEqual(
     issues.map((i) => [i.stage, i.field, i.message]),
     ["model", "effort", "thinking"].map((key) => ["Team", `executor.${key}`, message(key)]),

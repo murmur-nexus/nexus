@@ -1,6 +1,6 @@
 // The verbs on a `local` target: a board under `<boards_dir>/<board>/`, built from a package in the target's preset library, driven by a
 // detached daemon, and described by the record `.nexus/transit/board/target.json`. Board
-// writes go through the board service (ADR 0010): the cap's event in the engine, and here
+// writes go through the board service: the cap's event in the engine, and here
 // the existing `resolve`, `stop`, `archive`, `mv` and `retry` verbs and the board log entry.
 // `set` installs the board's own package again with the named values changed, then goes the
 // way of a repeat provision; `mv` and `retry` are the board's own commands. Nothing here

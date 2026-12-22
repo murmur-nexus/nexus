@@ -1,4 +1,4 @@
-// The board tool's verbs (ADR 0019): each is one `nexus transit` command line,
+// The board tool's verbs: each is one `nexus transit` command line,
 // built here from the model's checked input and run in-process by call.ts. The
 // served project and preset are fixed by `serve`; no input field reaches
 // `--project`, `--preset` or any option a row does not list. Options are passed

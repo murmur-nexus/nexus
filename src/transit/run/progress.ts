@@ -1,7 +1,7 @@
 import { readCapsuleReport } from "murmur-sdk-ts";
 import { errorMessage } from "../../util.js";
 
-// How a running card is doing, as its capsule asserted it (ADR 0015): the time
+// How a running card is doing, as its capsule asserted it: the time
 // since the claim, and the last `progress` note the capsule filed through
 // tool-report. Progress is asserted, never inferred: nothing here reads stream
 // output, stderr or token counts, and nothing ends a run for lack of progress.

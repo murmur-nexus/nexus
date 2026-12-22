@@ -226,8 +226,7 @@ test("S6: no file under presets/ holds a GitHub token", () => {
 
 test("S6: no file under presets/ names nexus-tool-github, its token, the old card branch, git init or a local tool build", () => {
   // `transit/card-<n>` is the branch the presets used before Transit made the clone, and
-  // `.transit/card-<n>/` the documents' folder before it moved to `.nexus/transit/docs/`;
-  // `docs/transit/card-file-format.md` remains.
+  // `.transit/card-<n>/` the documents' folder before it moved to `.nexus/transit/docs/`.
   const stale = [/nexus-tool-github/, /NEXUS_GITHUB_TOKEN/, /(?<![./])transit\/card-/, /(?<![\w/])\.transit\/card-/, /git init/, /local\/tool-/];
   for (const file of presetFiles()) {
     const text = fs.readFileSync(file, "utf8");

@@ -1,4 +1,4 @@
-// The claim-time host rules (ADR 0018): two boards, one machine file, an
+// The claim-time host rules: two boards, one machine file, an
 // injected host. Under the machine lock a claim is refused `memory` or `cpu`
 // against every registered driver's running demand; usage notes and releases
 // change what is left; running() lists it all.

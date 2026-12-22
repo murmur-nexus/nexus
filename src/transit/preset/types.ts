@@ -1,4 +1,4 @@
-// The normalised shape of a loaded Transit preset (docs/transit/transit-preset-spec.md).
+// The normalised shape of a loaded Transit preset.
 // Every path in it is absolute, every default is filled in, and every exit address is
 // resolved, so nothing downstream reads the YAML again.
 //
@@ -21,7 +21,7 @@ export const REPORT_OUTCOMES: readonly ReportOutcome[] = ["success", "rejected",
  */
 export const SCRIPT_REFUSAL_EXIT = 99;
 
-/** `dolt-branch` is not here: it has no supplier in Transit 4a (ADR 0017 e). */
+/** `dolt-branch` is not here: it has no supplier in Transit 4a. */
 export type WorkspaceProviderType = "git-worktree" | "git-clone" | "tmpdir" | "object-prefix" | "none";
 export const WORKSPACE_PROVIDER_TYPES: readonly WorkspaceProviderType[] = ["git-worktree", "git-clone", "tmpdir", "object-prefix", "none"];
 
@@ -139,7 +139,7 @@ export interface BriefingTemplate {
 }
 
 /**
- * ADR 0022: every model stage binds a mur roster folder. `kind` is kept so a reader can tell a
+ * every model stage binds a mur roster folder. `kind` is kept so a reader can tell a
  * roster reference from other things it is handed; it has one value.
  */
 export type RosterRef = { kind: "roster"; dir: string; file: string };
@@ -460,7 +460,7 @@ export interface Preset {
   workspaceProvider: WorkspaceProvider | null;
   /** A count ceiling on top of the host rules; null for `auto` or absent. */
   maxConcurrentCapsules: number | null;
-  /** `capacity:`, defaults filled in: what the host rules hold back (ADR 0018). */
+  /** `capacity:`, defaults filled in: what the host rules hold back. */
   capacity: HostLimits;
   /** As declared, then, with an `effect:` block, `EFFECT_FIELD_NAMES` appended. */
   cardFields: CardFieldDecl[];

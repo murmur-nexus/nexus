@@ -1,4 +1,4 @@
-// The preset's host-capacity fields (ADR 0018): max_concurrent_capsules auto,
+// The preset's host-capacity fields: max_concurrent_capsules auto,
 // the top-level capacity mapping, and a stage's start_spacing_secs.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";

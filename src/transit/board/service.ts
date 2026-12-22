@@ -57,8 +57,7 @@ import type {
   Transition,
 } from "./types.js";
 
-// The board service: the only way to read or write a Transit board (ADR 0010,
-// spec §4.1). It owns two files, the lease file and the content store, and
+// The board service: the only way to read or write a Transit board. It owns two files, the lease file and the content store, and
 // derives "running" from both when it reads the second: a live lease on an
 // idle card (D2, `isCardRunning`). Every input
 // and output is a plain JSON value so a transport can wrap it unchanged.
@@ -376,7 +375,7 @@ export class BoardService {
   }
 
   /**
-   * Stores an opaque `domain` event, payload untouched (ADR 0012), and returns
+   * Stores an opaque `domain` event, payload untouched, and returns
    * the card it names as read in the same write (null for a cardless event).
    * It raises needs_human when it names a card and `needsHumanNames` (the
    * preset's `domain_events.needs_human`) lists its name; a non-empty `note`
@@ -566,7 +565,7 @@ export class BoardService {
    * the reservation of `capsules` fits both ceilings: the project's, counted in
    * the claim statement across every daemon on this board, and `machine`'s,
    * counted across every Transit driver on this machine and made under the
-   * machine file's lock, before the project's (ADR 0016). One attempt; a
+   * machine file's lock, before the project's. One attempt; a
    * lost race, a full ceiling or a busy file resolves `claimed: false` and never
    * rejects. Rejects only for invalid input (TypeError), a card not on the board
    * (BoardNotFoundError) or a SQLite failure other than busy.
@@ -659,7 +658,7 @@ export class BoardService {
 
   /**
    * Writes the memory.current the run's sampler read onto `run`'s live lease,
-   * where the machine's memory rule reads it (ADR 0018). `held: false` once the
+   * where the machine's memory rule reads it. `held: false` once the
    * run has lost its lease; never rejects for that.
    */
   async noteRunUsage(run: RunToken, usage: { memoryCurrentBytes: number }): Promise<{ held: boolean }> {
@@ -672,7 +671,7 @@ export class BoardService {
   }
 
   /**
-   * Records what one capsule run used (ADR 0018). A driver's write, unfenced:
+   * Records what one capsule run used. A driver's write, unfenced:
    * it stands whether or not the run's result was applied, and lands in the
    * tick's commit on a deferred board. The row outlives the card.
    */
@@ -784,7 +783,7 @@ export class BoardService {
 
   /**
    * Settles every card waiting in `awaiting` at a stage `rules` names, in one
-   * write (ADR 0013). A card's wait starts at its latest `card-awaiting` event,
+   * write. A card's wait starts at its latest `card-awaiting` event,
    * or at its last update when it has none. It is confirmed by a later `domain`
    * event of the rule's `confirmedBy` name carrying its card id: it moves to
    * `next` as `idle`, or completes in place when `next` is null. A confirmed card

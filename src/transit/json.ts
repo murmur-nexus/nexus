@@ -28,7 +28,7 @@ export type TransitErrorCode =
   | "not-recorded"
   /** `trace`: no mur on $PATH to show the trace with. */
   | "no-mur"
-  /** A board tool call: a move would enter, leave forward or pass a stage the capsule's grant protects (ADR 0019). */
+  /** A board tool call: a move would enter, leave forward or pass a stage the capsule's grant protects. */
   | "protected-stage"
   /** A board tool call: the capsule's grant is malformed, or protects a stage the preset does not have. */
   | "bad-grant"

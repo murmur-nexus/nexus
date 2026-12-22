@@ -14,7 +14,7 @@ import { checkInput } from "./input.js";
 import { BOARD_TOOL_VERBS, commandWords, findVerb, type BoardToolFieldType, type BoardToolGroup } from "./verbs.js";
 import { isRecord } from "../../util.js";
 
-// One board tool call (ADR 0019): the relay's envelope checked step by step,
+// One board tool call: the relay's envelope checked step by step,
 // then the verb's command run in-process under the capsule's name. Nothing
 // opens the board for writing before the command runs, so every refusal up to
 // there writes nothing.

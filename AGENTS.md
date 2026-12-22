@@ -12,7 +12,7 @@ TypeScript CLI for Node 22 or later: ES modules, bundled with tsup, tested with 
 | `src/transit/` | The Transit commands, board, runner and presets |
 | `presets/transit/` | The presets nexus ships |
 | `tests/` | One `*.test.ts` per behaviour; helpers in `tests/support/`, sample data in `tests/fixtures/` |
-| `docs/content/` | The user documentation. `docs/adr/` holds decisions, `docs/transit/` the Transit specs |
+| `docs/content/` | The user documentation |
 
 ## Commands
 

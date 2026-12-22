@@ -465,7 +465,7 @@ async function card(io: { interactive?: boolean }, cwd: string, ...args: string[
 }
 
 /** A project with card 1 in Build: running (its run launched, not ended) or stalled (its run ended with exit 1). */
-/** One card at Build whose run is a team (ADR 0022): `formationId`, and its lead's session `leadSessionId`. */
+/** One card at Build whose run is a team: `formationId`, and its lead's session `leadSessionId`. */
 async function cardProject(state: "running" | "stalled"): Promise<{ project: RunProject; launcher: FakeLauncher; formationId: string; leadSessionId: string }> {
   const project = makeRunProject({ stages: [{ name: "Build" }, { name: "Check" }] });
   const board = await openBoard({ projectDir: project.dir });

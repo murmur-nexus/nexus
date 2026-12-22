@@ -19,11 +19,11 @@ export const EXECUTION_EVENT_KINDS = [
   /**
    * Written under the run's fence just before transit spawns `mur run --roster`:
    * `{ track, fence, visit, roster, members, memberSettings, launchCopy?, memoryLimit? }`. Events written
-   * before ADR 0022 by a single capsule hold `manifest | capsule, version` in place of `roster`.
+   * before rosters by a single capsule hold `manifest | capsule, version` in place of `roster`.
    */
   "capsule-starting",
   /**
-   * A single capsule launched, before ADR 0022 (nothing writes it now; a board's history may hold it):
+   * A single capsule launched, before rosters (nothing writes it now; a board's history may hold it):
    * `{ track, fence, sessionId, manifest | capsule, version, startedAt, readyAt, launchMs, sessions }`.
    * `sessions` holds its one `RunSession` (`member` null, `entry` true), whose `recordsDir` is where its
    * `trace.jsonl` is. Events written before sessions were recorded have no `sessions` key.
@@ -314,7 +314,7 @@ export const TRANSIT_EVENT_KINDS = [
 /** Frames of the event stream. They describe the stream, not the board, and are never stored. */
 export const STREAM_FRAME_KINDS = ["connection-ack", "state-snapshot"] as const;
 
-/** A preset- or capsule-defined event the board stores without interpreting (ADR 0012). */
+/** A preset- or capsule-defined event the board stores without interpreting. */
 export const DOMAIN_EVENT_KIND = "domain";
 export const DOMAIN_EVENT_NAME = /^[a-z][a-z0-9-]*$/;
 

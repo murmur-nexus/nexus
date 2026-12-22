@@ -40,7 +40,7 @@ export async function retryContinuity(
   }
   const sessions: { address: string; executor: Executor; sessionId: string; ranUnder: string | null }[] = [];
   for (const { address, executor } of executors) {
-    // Every model stage runs as a team (ADR 0022); a session run is a single capsule's from before,
+    // Every model stage runs as a team; a session run is a single capsule's from before,
     // whose conversation the lead goes on with under the same context.
     const run = runs.find((r) => !r.live && r.address === address && (r.id?.kind === "formation" || r.id?.kind === "session"));
     if (run === undefined) return { kind: "gone", why: `none of its runs at ${stage.name} started a session` };

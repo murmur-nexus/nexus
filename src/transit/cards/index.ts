@@ -1,5 +1,5 @@
 // The card layer's public surface: card files authored by people and agents,
-// imported into the board and watched (ADR 0014). It reaches the board only
+// imported into the board and watched. It reaches the board only
 // through ../board/index.js.
 
 export { cardsDir } from "./paths.js";

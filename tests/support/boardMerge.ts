@@ -1,5 +1,5 @@
 // Merges a board copy that ran elsewhere (the "box") back into the local board,
-// through doltlite's own merge (docs/transit/board-merge.md). A test helper that
+// through doltlite's own merge. A test helper that
 // a later card can move into the board module: it reaches the content file with
 // the binding directly, which src/ outside src/transit/board/ may not do.
 import path from "node:path";

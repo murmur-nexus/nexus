@@ -54,7 +54,7 @@ test("CARD_TABLES are the content tables but board and run_profiles, each with a
   const board = await openBoard({ projectDir: p.dir });
   try {
     const [content] = await board.describeSchema();
-    // run_profiles names a card but is the board's workload record, not a change to the card (ADR 0018).
+    // run_profiles names a card but is the board's workload record, not a change to the card.
     const tables = content.tables.filter((t) => t.name !== "board" && t.name !== "run_profiles");
     assert.deepEqual(tables.map((t) => t.name).sort(), [...CARD_TABLES].sort());
     for (const table of tables) assert.ok(table.columns.some((c) => c.name === "card_id"), table.name);

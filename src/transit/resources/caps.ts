@@ -18,7 +18,7 @@ export const MUR_DEFAULT_CGROUP_MEMORY_BYTES = 4 * 2 ** 30;
 /** Cores a capsule is expected to use when it declares no `cgroup_cpu_percent` (mur then writes no cpu.max). */
 export const DEFAULT_CORES_PER_CAPSULE = 1;
 
-/** The roster a run launches (src/transit/preset's `RosterRef`): every model stage binds a roster folder (ADR 0022). */
+/** The roster a run launches (src/transit/preset's `RosterRef`): every model stage binds a roster folder. */
 export type RunRoster = { kind: "roster"; dir: string; file: string };
 
 export interface Caps {
@@ -40,7 +40,7 @@ export const ROSTER_CAPS_NOTE = "the roster.yaml could not be read, so its membe
  * a member's manifest (its declared limits, say) starts a new profile as a change to the roster
  * does; `roster:unreadable` when the roster.yaml does not read. An installed member counts by its
  * `capsule`/`version`, which are in the roster.yaml. Profiles kept under `manifest:` or
- * `installed:` keys, by runs of a single capsule before ADR 0022, stay on the board and match no
+ * `installed:` keys, by runs of a single capsule before rosters, stay on the board and match no
  * run now.
  */
 export function capsuleKeyOf(roster: RunRoster): string {

@@ -1,4 +1,4 @@
-// npm run check:docs: follows every link in the live docs, the ADRs and the archive, and checks
+// npm run check:docs: follows every link in the docs, and checks
 // every `nexus transit <command>` the live docs name against the commands nexus has. Offline.
 // Exits 0 when nothing is broken, 1 when something is or when it read no file or followed no link.
 
@@ -10,7 +10,7 @@ import { checkCommandNames, checkLinks, docFileSets, formatReport } from './docs
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sets = docFileSets(root);
-const links = checkLinks(root, [...sets.live, ...sets.records, ...sets.archive]);
+const links = checkLinks(root, sets.live);
 const names = checkCommandNames(sets.live, hasTransitCommand);
 process.stdout.write(formatReport({ root, sets, links, names }));
 const empty = links.files === 0 || links.links === 0;

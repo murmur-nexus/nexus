@@ -1,4 +1,4 @@
-// A one member roster does everything a single capsule stage did (b0563b32, ADR 0022): a stage
+// A one member roster does everything a single capsule stage did (b0563b32): a stage
 // bound to `roster: { path: rosters/x }`, a roster whose one member is `source: ../../capsules/x`,
 // its entry, dispatches, routes, judges retry, records its model, and is read by preflight,
 // readiness, preset load, install and the content digest as that capsule's manifest was. Its

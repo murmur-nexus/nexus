@@ -1,5 +1,5 @@
 // Finds SQL and SQLite bindings in TypeScript source, so a test can hold the
-// line that both live only under src/transit/board/ (ADR 0010, spec §4.1).
+// line that both live only under src/transit/board/ (spec §4.1).
 // Files are parsed with the TypeScript compiler, so comments are never scanned
 // and only real string literals and imports are.
 import fs from "node:fs";

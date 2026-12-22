@@ -572,7 +572,7 @@ Known limits:
 
 ## 0.27.0: every model stage is a team of one
 
-nexus 0.6.0 removed the single capsule stage (ADR 0022): a model stage binds a roster folder, and `mur run --roster` runs it. The board's six model stages and tracks each bind a roster of one member.
+nexus 0.6.0 removed the single capsule stage: a model stage binds a roster folder, and `mur run --roster` runs it. The board's six model stages and tracks each bind a roster of one member.
 
 | Decision | Why |
 |---|---|

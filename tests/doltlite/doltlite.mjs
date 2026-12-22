@@ -1,5 +1,5 @@
 // Loading, the engine-checked open and the busy classifier for the doltlite contract suite
-// (docs/transit/doltlite-contract.md). Plain .mjs so worker_threads workers and forked children
+//. Plain .mjs so worker_threads workers and forked children
 // load it with no TypeScript loader.
 import { createRequire } from "node:module";
 import path from "node:path";

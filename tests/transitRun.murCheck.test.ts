@@ -1,4 +1,4 @@
-// What Transit needs from mur for its model stages, every one of them a team (ADR 0022),
+// What Transit needs from mur for its model stages, every one of them a team,
 // and checkPresetMur over injected command checks and version reports: the order of its
 // two checks (the SDK's commands, then `doctor --json` at schema 1) and each refusal's lines.
 import { test } from "node:test";

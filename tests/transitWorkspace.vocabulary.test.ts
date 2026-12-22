@@ -1,4 +1,4 @@
-// ADR 0012's standing check: outside the git providers, the workspace
+// The standing check: outside the git providers, the workspace
 // module never needs version-control words. Comments are scanned too.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -34,7 +34,7 @@ function scanVocabulary(root: string): Finding[] {
   const findings: Finding[] = [];
   for (const abs of tsFiles(path.join(root, MODULE_DIR)).sort()) {
     if (EXEMPT.has(path.basename(abs))) continue;
-    // `dolt-branch` is a preset provider type (ADR 0012) the factory must name.
+    // `dolt-branch` is a preset provider type the factory must name.
     // `commit:`, `commits:` and `DroppedCommit` are the reset contract's field and
     // type names (card cc1a2453), which every provider fills; prose still may not use the words.
     // `keep-branch` (a teardown refusal) and `repo:` (`KeptBranch`'s field) are the keep-branch

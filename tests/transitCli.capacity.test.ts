@@ -1,5 +1,5 @@
 // `nexus transit capacity` and the `waiting on capacity` section of `status`
-// (ADR 0018), in process, on a board whose first run holds the host's memory;
+//, in process, on a board whose first run holds the host's memory;
 // and `--max-capsules auto|<n>` on the drivers.
 import { test } from "node:test";
 import assert from "node:assert/strict";

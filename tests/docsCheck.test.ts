@@ -107,11 +107,11 @@ test("an explicit {#id} and an <a id> or <a name> are anchors", () => {
 
 test("a link into this repository on GitHub is checked as a file of the checkout", () => {
   const dir = repo({
-    "docs/transit/spec.md": "# Spec\n\n## Kept\n",
+    "docs/content/spec.md": "# Spec\n\n## Kept\n",
     "docs/content/ref.md": [
-      "[ok](https://github.com/murmur-nexus/nexus/blob/main/docs/transit/spec.md)",
-      "[anchor](https://github.com/murmur-nexus/nexus/blob/main/docs/transit/spec.md#kept)",
-      "[gone](https://github.com/murmur-nexus/nexus/blob/main/docs/transit/moved-away.md)",
+      "[ok](https://github.com/murmur-nexus/nexus/blob/main/docs/content/spec.md)",
+      "[anchor](https://github.com/murmur-nexus/nexus/blob/main/docs/content/spec.md#kept)",
+      "[gone](https://github.com/murmur-nexus/nexus/blob/main/docs/content/moved-away.md)",
     ].join("\n"),
   });
   const r = checkLinks(dir, [at(dir, "docs/content/ref.md")]);
@@ -169,36 +169,34 @@ test("an unknown nexus transit word is a finding, alone and inside a|b; a messag
 });
 
 test("formatReport prints the summary, one line per finding relative to the root, and the count", () => {
-  const dir = repo({ "README.md": "[gone](nope.md)\n", "docs/adr/0001-x.md": "# X\n", "docs/archive/README.md": "# Archive\n" });
+  const dir = repo({ "README.md": "[gone](nope.md)\n" });
   const sets = docFileSets(dir);
-  assert.deepEqual(sets, { live: [at(dir, "README.md")], records: [at(dir, "docs/adr/0001-x.md")], archive: [at(dir, "docs/archive/README.md")] });
-  const links = checkLinks(dir, [...sets.live, ...sets.records, ...sets.archive]);
+  assert.deepEqual(sets, { live: [at(dir, "README.md")] });
+  const links = checkLinks(dir, sets.live);
   const names = checkCommandNames(sets.live, () => true);
   assert.equal(
     formatReport({ root: dir, sets, links, names }),
-    "docs check: 3 files (1 live, 1 ADRs, 1 archive), 1 links (0 with an anchor), 0 nexus transit command names\n" +
+    "docs check: 1 files, 1 links (0 with an anchor), 0 nexus transit command names\n" +
       "README.md:1: nope.md: no such file\n" +
       "broken: 1\n",
   );
 });
 
-test("docFileSets reads the live docs, the ADRs and the archive, and never docs/site", () => {
+test("docFileSets reads the live docs, and never docs/site", () => {
   const sets = docFileSets(ROOT);
   const rel = (files: string[]) => files.map((f) => path.relative(ROOT, f));
   const live = rel(sets.live);
-  for (const f of ["README.md", "presets/transit/README.md", "docs/README.md", "docs/content/index.md", "docs/content/includes/abbreviations.md", "docs/transit/nexus-transit-cli-spec.md"]) {
+  for (const f of ["README.md", "presets/transit/README.md", "docs/README.md", "docs/content/index.md", "docs/content/includes/abbreviations.md"]) {
     assert.ok(live.includes(f), f);
   }
-  assert.ok(rel(sets.records).every((f) => /^docs\/adr\/[^/]+\.md$/.test(f)));
-  assert.ok(rel(sets.archive).includes("docs/archive/README.md"));
-  for (const f of [...live, ...rel(sets.records), ...rel(sets.archive)]) {
+  for (const f of live) {
     assert.ok(!/(^|\/)(site|node_modules|dist|\.nexus)\//.test(f), f);
   }
 });
 
 test("this repository's docs: every link and anchor resolves", () => {
   const sets = docFileSets(ROOT);
-  const r = checkLinks(ROOT, [...sets.live, ...sets.records, ...sets.archive]);
+  const r = checkLinks(ROOT, sets.live);
   assert.deepEqual(r.broken.map((f) => `${path.relative(ROOT, f.file)}:${f.line}: ${f.text}: ${f.why}`), []);
   assert.ok(r.links > 100, `followed ${r.links} links`);
 });
@@ -209,40 +207,10 @@ test("this repository's live docs name only nexus transit commands nexus has", (
   assert.ok(r.names > 50, `found ${r.names} names`);
 });
 
-/** Each link in `files` whose resolved target lies under `<root>/docs/archive/`, as `<file>:<line>`. */
-function linksIntoArchive(root: string, files: string[]): string[] {
-  const archive = path.join(root, "docs", "archive") + path.sep;
-  const found: string[] = [];
-  checkLinks(root, files, {
-    onTarget: (target, file, line) => {
-      if (target.startsWith(archive)) found.push(`${path.relative(root, file)}:${line}`);
-    },
-  });
-  return found;
-}
-
-test("a site page linking into docs/archive is found, by relative path and by GitHub URL", () => {
-  const dir = repo({
-    "docs/content/index.md":
-      "# Home\n\n[old](../archive/README.md) and `nexus transit archive`\n\n" +
-      "[gh](https://github.com/murmur-nexus/nexus/blob/main/docs/archive/README.md)\n",
-    "docs/content/how-to/archive-a-card.md": "# Archive a card\n\n[home](../index.md)\n",
-    "docs/archive/README.md": "# Archive\n",
-  });
-  const pages = [at(dir, "docs/content/index.md"), at(dir, "docs/content/how-to/archive-a-card.md")];
-  assert.deepEqual(linksIntoArchive(dir, pages), ["docs/content/index.md:3", "docs/content/index.md:5"]);
-});
-
-test("the archive says it is history, and the docs site does not link into it", () => {
-  const archive = path.join(ROOT, "docs", "archive");
-  assert.ok(fs.readFileSync(path.join(archive, "README.md"), "utf8").includes("**History, not current.**"));
-  for (const file of docFileSets(ROOT).archive) {
-    if (file === path.join(archive, "README.md")) continue;
-    const head = fs.readFileSync(file, "utf8").split("\n").slice(0, 10).join("\n");
-    assert.ok(head.includes("**Archived "), path.relative(ROOT, file));
-  }
-  assert.ok(!fs.readFileSync(path.join(ROOT, "docs", "mkdocs.yml"), "utf8").includes("docs/archive"));
+test("the docs site does not name internal docs folders", () => {
   const site = docFileSets(ROOT).live.filter((f) => f.startsWith(path.join(ROOT, "docs", "content") + path.sep));
   assert.ok(site.length > 10, `read ${site.length} site pages`);
-  assert.deepEqual(linksIntoArchive(ROOT, site), []);
+  for (const f of site) {
+    assert.ok(!/docs\/(adr|archive|transit)\b/.test(fs.readFileSync(f, "utf8")), path.relative(ROOT, f));
+  }
 });

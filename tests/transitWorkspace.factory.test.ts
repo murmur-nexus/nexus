@@ -62,7 +62,7 @@ test("object-prefix, dolt-branch and unknown types are unsupported-kind", async 
   await rejectsWith(
     createWorkspaceProvider({ type: "dolt-branch" }, ctx),
     "unsupported-kind",
-    /^dolt-branch has no supplier in Transit 4a \(ADR 0017 e\)$/,
+    /^dolt-branch has no supplier in Transit 4a$/,
   );
   await rejectsWith(createWorkspaceProvider({ type: "s3" }, ctx), "unsupported-kind", /git-worktree, git-clone, tmpdir, none/);
 });

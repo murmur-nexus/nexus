@@ -28,7 +28,7 @@ interface MigrationTarget extends MigrationConnection {
   readonly inTransaction: boolean;
 }
 
-/** Content file (`content.doltlite`; `content.sqlite` before board history), ADR 0017 e. */
+/** Content file (`content.doltlite`; `content.sqlite` before board history). */
 export const CONTENT_MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -336,7 +336,7 @@ ALTER TABLE deliverables ADD COLUMN commit_note TEXT;
   {
     version: 9,
     name: "run profiles",
-    // What each capsule run used, measured from its cgroup when it ended (ADR 0018): the
+    // What each capsule run used, measured from its cgroup when it ended: the
     // board's workload record, read per (address, capsule) to expect the next run's need.
     // A row names its card but outlives it: deleting a card keeps its profiles.
     sql: `
@@ -401,7 +401,7 @@ ALTER TABLE events ADD COLUMN actor_reason TEXT;
     name: "run profile scope",
     // Whether a measured run was counted as its whole Murmur scope
     // (`murmur-<pid>-<n>.scope`), the supervisor's helper processes included
-    // (ADR 0018): 1 when it was, 0 when it was measured from its own cgroups
+    //: 1 when it was, 0 when it was measured from its own cgroups
     // alone. NULL for an unmeasured run; rows from before this migration keep it NULL.
     sql: "ALTER TABLE run_profiles ADD COLUMN whole_scope INTEGER CHECK (whole_scope IS NULL OR (whole_scope IN (0, 1) AND unmeasured IS NULL));",
   },
@@ -409,7 +409,7 @@ ALTER TABLE events ADD COLUMN actor_reason TEXT;
     version: 15,
     name: "run peak cores",
     // The most CPU a measured run used between two readings of its cgroups, in
-    // thousandths of a core (ADR 0018). `nexus transit capacity` suggests a CPU
+    // thousandths of a core. `nexus transit capacity` suggests a CPU
     // limit from it; admission does not read it. NULL for an unmeasured run and
     // for one that ended before a second reading; rows from before this migration
     // keep it NULL.
@@ -462,7 +462,7 @@ CREATE TABLE leases (
   {
     version: 5,
     name: "lease run demand",
-    // What the run holding the lease is expected to need (ADR 0018), written by the claim, and
+    // What the run holding the lease is expected to need, written by the claim, and
     // the memory.current its sampler last read. The machine's memory and CPU rules sum them over
     // every live lease on the machine. NULL for a script, a seize, or a driver with host rules off.
     sql: `
@@ -540,7 +540,7 @@ ALTER TABLE subscribers ADD COLUMN door_probed_at INTEGER;
  * The machine file (`~/.nexus/transit/machine.sqlite`): one row per (board lease
  * file, daemon id) a Transit driver on this machine has served. It is a registry
  * and a lock for `--max-capsules`, never a copy of a lease: the count is read
- * from the registered lease files themselves (ADR 0016).
+ * from the registered lease files themselves.
  */
 export const MACHINE_MIGRATIONS: readonly Migration[] = [
   {

@@ -1,6 +1,6 @@
 // A manifest's own inference settings (manifestInferenceSettings), which a roster member runs
 // with where roster.yaml sets nothing. nexus writes no copy of a manifest with another model,
-// effort or thinking (ADR 0022): a roster member overrides them in roster.yaml, and the
+// effort or thinking: a roster member overrides them in roster.yaml, and the
 // overlay that wrote such a copy is gone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -35,7 +35,7 @@ test("manifestInferenceSettings: each value trimmed and non-blank, all null for 
   for (const text of ["inference: { model: [\n", "name: a\n", "inference: sonnet\n", "- a\n"]) assert.deepEqual(manifestInferenceSettings(text), none, text);
 });
 
-test("the inference overlay and the model manifest copy are gone (ADR 0022)", () => {
+test("the inference overlay and the model manifest copy are gone", () => {
   const names = Object.keys(overlay);
   // Split so that a plain grep for the removed names over src/ and tests/ finds nothing.
   for (const removed of ["applyInference" + "Override", "modelManifest" + "Path"]) assert.ok(!names.includes(removed), `${removed} is still exported`);

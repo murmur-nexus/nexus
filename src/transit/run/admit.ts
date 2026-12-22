@@ -133,7 +133,7 @@ export async function gatherAdmissionFacts(opts: {
   preset: Preset;
   machine: MachineCapsuleBudget | null;
   holders: WorkspaceHolders;
-  /** Reads the host for the memory and CPU rules; null or absent leaves them off (ADR 0018). */
+  /** Reads the host for the memory and CPU rules; null or absent leaves them off. */
   host?: HostProbe | null;
   /** The running set the host rules read, in place of the machine's or this board's: for commands that read the machine file read-only. */
   running?: readonly RunningDemand[] | null;
@@ -195,7 +195,7 @@ export function boardRunning(live: readonly Lease[]): RunningDemand[] {
 }
 
 /**
- * What a run of `executor` at `address` is expected to need (ADR 0018), or
+ * What a run of `executor` at `address` is expected to need, or
  * null for a script: the stage's `expected_memory` (when set) or its capsule's
  * caps until PROFILE_MIN_RUNS runs of it at this address were measured, then
  * their PROFILE_PERCENTILE; spacing from the
@@ -232,7 +232,7 @@ export async function demandFor(opts: {
 }
 
 /**
- * Capsules a run of `executor` reserves (ADR 0016): the roster's declared
+ * Capsules a run of `executor` reserves: the roster's declared
  * member count, at least 1, or 0 for a script. Throws when the roster
  * file cannot be read.
  */

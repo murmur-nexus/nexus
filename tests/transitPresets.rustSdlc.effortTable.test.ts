@@ -1,6 +1,6 @@
 // ea9d10c8, d565e242 (S5): preset-runtime-rust-sdlc runs its six model stages and tracks at medium
 // effort, and a stage that needs more gets a better model rather than xhigh. TABLE is the one
-// statement of the values. Since 0.27.0 every model stage binds a one member roster (ADR 0022): the
+// statement of the values. Since 0.27.0 every model stage binds a one member roster: the
 // roster.yaml member states the stage's model, effort and thinking, and the capsule's manifest holds
 // the role's defaults under inference. Installed with either transport, each roster read with
 // readRoster + memberSettings gives the table's values, each marked as coming from the roster; the

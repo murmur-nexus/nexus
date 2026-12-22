@@ -8,7 +8,7 @@ import { DEFAULT_NEW_CARD_STAGE } from "./cardModel.js";
 import { checkCardFields, type DeclaredCardField } from "./presetFields.js";
 import type { AuthoringCommand } from "./authoring.js";
 
-// Card files into the board (ADR 0014). A batch is parsed, checked for
+// Card files into the board. A batch is parsed, checked for
 // duplicate ids, then resolved and applied in one board write, so a card may
 // depend on a card that appears later in the same batch, and a failed write
 // keeps nothing. Only authored state is ever written from a file; placement only

@@ -1,4 +1,4 @@
-// a6bbbd46: the merge of docs/transit/board-merge.md, with the box's copy made the
+// a6bbbd46: the board merge, with the box's copy made the
 // way the design sends it: a real `nexus transit board backup` here and `board
 // restore` there. Its own file because it switches HOME between the two projects.
 import { after, test } from "node:test";

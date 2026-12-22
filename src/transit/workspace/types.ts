@@ -1,6 +1,6 @@
 import type { ResolvedCommitIdentity } from "../commitIdentity.js";
 
-// The workspace provider interface (ADR 0012): a card gets an isolated place to
+// The workspace provider interface: a card gets an isolated place to
 // work, addressed deterministically, and released afterwards. Nothing here knows
 // how a provider makes that place; only the providers do.
 
@@ -488,7 +488,7 @@ export interface WorkspaceProvider {
    * it was.
    */
   rebase(handle: WorkspaceHandle, opts: RebaseOptions): Promise<WorkspaceRebaseResult | null>;
-  /** ADR 0012's `release`. Removes only what the provider made. */
+  /** The `release` hook. Removes only what the provider made. */
   teardown(handle: WorkspaceHandle, opts?: TeardownOptions): Promise<TeardownResult>;
   /**
    * Sends the card's line of work to the provider's remote: null for a

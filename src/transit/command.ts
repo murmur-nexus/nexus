@@ -63,7 +63,7 @@ export interface TransitCliIo {
   /** The process id driver commits name in board history; default `process.pid`. */
   pid?: number;
   /**
-   * What the host rules read (ADR 0018) for tick, run, daemon, status and capacity; default
+   * What the host rules read for tick, run, daemon, status and capacity; default
    * `defaultHostProbe()` (the host, or $NEXUS_TRANSIT_HOST_FACTS). Null turns the host rules off.
    */
   host?: HostProbe | null;
@@ -82,7 +82,7 @@ export interface TransitCliIo {
   actor?: string;
   /**
    * Stages a move may not enter, leave forward or pass (`mv`, `add`, and an `event`
-   * that would confirm a wait): a board tool grant's `protect:` (ADR 0019). No flag sets it;
+   * that would confirm a wait): a board tool grant's `protect:`. No flag sets it;
    * absent or empty, nothing is protected.
    */
   protectedStages?: readonly string[];

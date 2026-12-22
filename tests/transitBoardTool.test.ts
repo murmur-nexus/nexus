@@ -1,4 +1,4 @@
-// The board tool (e1d8aa46, ADR 0019): a capsule acts on a board through
+// The board tool (e1d8aa46): a capsule acts on a board through
 // verbs its manifest grants, every write recorded under its name with its
 // reason, and every refusal writing nothing.
 import { test, after } from "node:test";

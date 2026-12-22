@@ -1,4 +1,4 @@
-// A board tool grant's `protect:` stages (ADR 0019): a move made under the
+// A board tool grant's `protect:` stages: a move made under the
 // grant may not take a card into a protected stage, nor forward out of or past
 // one. Backward moves and moves within the stages before one are untouched. A
 // new card may enter the first stage even when it is protected — it has passed

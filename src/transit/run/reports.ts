@@ -13,7 +13,7 @@ import { rosterEntryMember } from "./launcher.js";
 import type { RunnableRoster } from "./select.js";
 import { errorMessage } from "../../util.js";
 
-// Where a run's task report is, and what it says (ADR 0015). The report is the
+// Where a run's task report is, and what it says. The report is the
 // capsule's own: tool-report files it under the store mur names for the capsule,
 // keyed by the session id transit launched. That capsule is the manifest, the
 // installed capsule, or for a mur roster the member marked `entry: true`: a

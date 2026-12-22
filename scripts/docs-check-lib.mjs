@@ -33,34 +33,20 @@ function markdownUnder(dir) {
   return out;
 }
 
-/** The `.md` files directly in `dir`. */
-function markdownIn(dir) {
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isFile() && e.name.endsWith('.md'))
-    .map((e) => path.join(dir, e.name));
-}
-
 /**
  * The docs of the repository at `root`, as absolute sorted paths.
  * - `live`: README.md, presets/transit/README.md, docs/README.md,
- *   every `.md` under docs/content/ and the `.md` files in
- *   docs/transit/ (the specs that describe nexus as it is).
- * - `records`: docs/adr/*.md, the decisions still in force.
- * - `archive`: every `.md` under docs/archive/, history.
+ *   and every `.md` under docs/content/.
  * @param {string} root
- * @returns {{ live: string[], records: string[], archive: string[] }}
+ * @returns {{ live: string[] }}
  */
 export function docFileSets(root) {
   const single = ['README.md', 'presets/transit/README.md', 'docs/README.md']
     .map((p) => path.join(root, p))
     .filter((p) => fs.existsSync(p));
-  const live = [...single, ...markdownUnder(path.join(root, 'docs', 'content')), ...markdownIn(path.join(root, 'docs', 'transit'))];
+  const live = [...single, ...markdownUnder(path.join(root, 'docs', 'content'))];
   return {
     live: [...new Set(live)].sort(),
-    records: markdownIn(path.join(root, 'docs', 'adr')).sort(),
-    archive: markdownUnder(path.join(root, 'docs', 'archive')).sort(),
   };
 }
 
@@ -288,16 +274,15 @@ export function checkCommandNames(files, isCommand) {
 /**
  * The report scripts/docs-check.mjs prints: a summary line, one line per finding with its path
  * relative to `root`, and `broken: <count>`.
- * @param {{ root: string, sets: { live: string[], records: string[], archive: string[] },
+ * @param {{ root: string, sets: { live: string[] },
  *   links: { files: number, links: number, anchored: number, broken: Finding[] },
  *   names: { names: number, unknown: Finding[] } }} report
  * @returns {string}
  */
 export function formatReport({ root, sets, links, names }) {
-  const total = sets.live.length + sets.records.length + sets.archive.length;
   const findings = [...links.broken, ...names.unknown];
   return [
-    `docs check: ${total} files (${sets.live.length} live, ${sets.records.length} ADRs, ${sets.archive.length} archive), ` +
+    `docs check: ${sets.live.length} files, ` +
       `${links.links} links (${links.anchored} with an anchor), ${names.names} nexus transit command names`,
     ...findings.map((f) => `${path.relative(root, f.file)}:${f.line}: ${f.text}: ${f.why}`),
     `broken: ${findings.length}`,

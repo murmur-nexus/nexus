@@ -6,7 +6,7 @@ import type { WorkspaceHandle } from "./types.js";
 
 /**
  * The launch option that puts a stage in its workspace: the handle's path becomes
- * `mur run --workdir`, a single capsule's or a roster's entry member's (ADR 0022).
+ * `mur run --workdir`, a single capsule's or a roster's entry member's.
  */
 export function workdirLaunchOption(handle: WorkspaceHandle): Pick<LaunchOptions, "workdir"> {
   if (typeof handle.path !== "string" || !path.isAbsolute(handle.path)) {

@@ -1,4 +1,4 @@
-// The two generated entries of a packed preset (ADR 0022 section 6): its root `murmur.yaml`, the
+// The two generated entries of a packed preset: its root `murmur.yaml`, the
 // only entry mur reads (`presetArtifactManifest`), and `murmur-summary.json` (`presetSummary`),
 // what the preset sets up, read from the archive's files and nothing else. `preset pack` writes
 // both; opening an archive (archive.ts) makes both again from the other entries and refuses an

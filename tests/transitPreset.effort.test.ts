@@ -1,4 +1,4 @@
-// A stage's effort and thinking (ADR 0022): the capsule's manifest holds the defaults
+// A stage's effort and thinking: the capsule's manifest holds the defaults
 // (`inference.effort`, `inference.thinking`) and a roster member overrides each in roster.yaml.
 // `executor.effort` and `executor.thinking` are refused on every executor, at their fields
 // with the stage and track they are on, all collected before the load fails, and loading
@@ -78,7 +78,7 @@ function tracks(stage: string, list: { name: string; executor: Record<string, un
 const shape = (i: PresetIssue) => ({ stage: i.stage, track: i.track, field: i.field, message: i.message });
 
 const REMOVED = (key: string) =>
-  `executor.${key} is removed (ADR 0022): the capsule's manifest holds the default (inference.${key}), ` +
+  `executor.${key} is removed: the capsule's manifest holds the default (inference.${key}), ` +
   `and a member overrides it in roster.yaml (members[].${key})`;
 
 const NOT_WORD = (word: string) =>

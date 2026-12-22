@@ -1,7 +1,7 @@
 // a6bbbd46: a board copy that ran elsewhere (the "box") merges back into the local
 // board on @dolthub/doltlite 0.51.4, through tests/support/boardMerge.ts. Both
 // copies share history because the box's copy starts as a copy of the local
-// content file. docs/transit/board-merge.md is the design these tests prove.
+// content file. The board merge design is what these tests prove.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -577,7 +577,7 @@ function capacity(req: AdmissionRequest, facts: AdmissionFacts): AdmissionWait |
 }
 
 /**
- * The host rules (ADR 0018), after every count ceiling: memory (hard, but an
+ * The host rules, after every count ceiling: memory (hard, but an
  * unmeasured need passes on an idle host and memory is off where the host
  * reports none available), then CPU (soft: a run with nothing else running is
  * always admitted), then the

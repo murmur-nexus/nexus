@@ -30,6 +30,3 @@ cd docs
 mkdocs serve
 ```
 
-`docs/transit/` and `docs/adr/` are design documents, not part of the site. `docs/archive/` is
-history: designs that were cut from nexus or never built as written, kept with their git history and
-linked from no page of the site.

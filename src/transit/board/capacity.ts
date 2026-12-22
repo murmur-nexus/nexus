@@ -15,7 +15,7 @@ import { checkSqliteHeader, openSqliteFile } from "./sqliteFile.js";
 import type { BoardService } from "./service.js";
 import type { ClaimRequest, ClaimResult } from "./types.js";
 
-// The machine capsule ceiling (`--max-capsules`, ADR 0016), counted across every
+// The machine capsule ceiling (`--max-capsules`), counted across every
 // Transit driver this user runs on this machine. The machine file is a registry
 // of (board lease file, daemon id) pairs and a lock; it holds no lease. The count
 // is the capsules of each registered daemon's live leases in each registered
@@ -27,7 +27,7 @@ import type { ClaimRequest, ClaimResult } from "./types.js";
 // on the lease file) before letting go. Nothing takes a lease lock and then the
 // machine lock.
 //
-// The same lock holds the host rules (ADR 0018): with a host probe, `admit`
+// The same lock holds the host rules: with a host probe, `admit`
 // reads the host and every registered lease file's running demand, and refuses
 // `memory` or `cpu` before the claim, so two drivers cannot both take the last
 // room on the machine.

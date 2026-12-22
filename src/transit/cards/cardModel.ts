@@ -1,6 +1,6 @@
 import type { BoardService, CardField, CardStatus, Deliverable, Report, StageNote } from "../board/index.js";
 
-// What a card is, split by who may set each part (ADR 0014, spec §7A.3). A card
+// What a card is, split by who may set each part (spec §7A.3). A card
 // file sets the authored part, places a card once when the import creates it,
 // and never touches the produced part. This module and REFUSED_CARD_FILE_KEYS
 // are the one statement of that split; the importer, the exporter, the format

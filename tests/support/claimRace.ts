@@ -1,4 +1,4 @@
-// The claim race (docs/archive/transit/phase-4a-transit-cli-core.md 4a.3): N child
+// The claim race: N child
 // processes, each a daemon with its own board connection, claim one (card, track) key at
 // the same moment, round after round. `checkRace` is the pure judge; `controlClaimSql` is
 // the same claim with its guard removed, which the judge must catch.

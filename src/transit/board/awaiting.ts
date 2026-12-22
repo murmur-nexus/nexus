@@ -1,6 +1,6 @@
 import type { BoardEvent, StoredCard } from "./types.js";
 
-// The awaiting rules (ADR 0013), stated once: `BoardService.settleAwaiting`
+// The awaiting rules, stated once: `BoardService.settleAwaiting`
 // settles with them and `nexus transit status` reports with them. Pure.
 
 /**

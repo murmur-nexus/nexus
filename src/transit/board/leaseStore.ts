@@ -72,7 +72,7 @@ export const CLAIM_GUARD = "(daemon_id IS NULL OR expires_at < @now)";
  * `concurrency` is counted in the same statement over the distinct other cards
  * holding a live lease on the stage or one of its tracks, and the project
  * ceiling over every live lease on the board except the key's own row, so both
- * hold across every daemon (ADR 0016). `@stage` is the track's stage: the text
+ * hold across every daemon. `@stage` is the track's stage: the text
  * before its first `.`. `substr`, not LIKE, so `%` and `_` in a stage name
  * match only themselves.
  */
@@ -107,7 +107,7 @@ SELECT COALESCE(SUM(capsules), 0) AS total FROM leases
 
 /**
  * @internal Every live lease in a lease file whose run carries an expected
- * demand (ADR 0018), with the same liveness rule as CAPSULES_IN_USE_SQL. The
+ * demand, with the same liveness rule as CAPSULES_IN_USE_SQL. The
  * machine's memory and CPU rules read it on every registered lease file.
  */
 export const RUNNING_DEMAND_SQL = `

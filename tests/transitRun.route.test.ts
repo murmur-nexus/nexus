@@ -1,4 +1,4 @@
-// routeRun (ADR 0013, preset spec "Tracks and exits"), row by row, and the max_visits cap.
+// routeRun (preset spec "Tracks and exits"), row by row, and the max_visits cap.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 

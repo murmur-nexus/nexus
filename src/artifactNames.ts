@@ -26,7 +26,7 @@ export const DEFAULT_ARTIFACTS = {
   toolGithub: "murmur/tool-github",
   hookCommandGuard: "murmur/hook-command-guard",
   toolBrowser: "murmur/tool-browser",
-  /** The board tool's relay (ADR 0019), published from murmur-artifacts; `nexus transit operator init` declares it. */
+  /** The board tool's relay, published from murmur-artifacts; `nexus transit operator init` declares it. */
   toolTransitBoardRelay: "murmur/tool-transit-board-relay",
 } as const;
 

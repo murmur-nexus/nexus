@@ -4,7 +4,7 @@ import type { ChoosingDeliverable, TrackChoice } from "./chosenTrack.js";
 import type { CappedExit } from "./rounds.js";
 import { trackBelongsTo } from "./select.js";
 
-// Where a run's end sends its card (ADR 0013, preset spec "Tracks and exits").
+// Where a run's end sends its card (preset spec "Tracks and exits").
 // Pure: the engine writes the decision under the claim's fence. The exit that
 // applies is the track's `on_outcome` for a branch track, else the stage's; an
 // outcome with no exit follows `advance_on` on success and stalls otherwise.

@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { launchFormation, listRunningCapsules, type CapsuleRecord, type LaunchedFormation } from "murmur-sdk-ts";
 import { readRoster, type RosterMember } from "../preset/rosterMembers.js";
 
-// Launching one run (ADR 0022): every model stage is `mur run --roster` with the briefing file as
+// Launching one run: every model stage is `mur run --roster` with the briefing file as
 // its task, the card's workspace as its entry member's `--workdir` and the card's context id as
 // its `--context`. The run's end is read from the launched process's exit, which only this process
 // can see: mur reports no ended session's status in machine-readable form.
@@ -53,7 +53,7 @@ export interface LaunchStamps {
  * `formation-start` event. Every path is as mur printed it; nexus computes none.
  */
 export interface RunSession {
-  /** The roster name; null in a run recorded before ADR 0022 by a single capsule. */
+  /** The roster name; null in a run recorded before rosters by a single capsule. */
   member: string | null;
   /** True for the session whose report decides the run: the team's entry member. */
   entry: boolean;
@@ -78,7 +78,7 @@ export interface LaunchedRun {
    * script, which files no report.
    */
   reportSessionId: string | null;
-  /** Null: a formation's task is `--task`. Kept so run records written before ADR 0022 still read. */
+  /** Null: a formation's task is `--task`. Kept so run records written before rosters still read. */
   taskId: string | null;
   /** `mur` for a formation, which takes `--deadline`; `transit` for a script, which transit ends at its deadline. */
   deadlineEnforcedBy: "mur" | "transit";
@@ -88,7 +88,7 @@ export interface LaunchedRun {
   ended: Promise<RunEnd>;
   /** Ends the run with SIGTERM and waits for it to exit. */
   stop(): Promise<void>;
-  /** The launched mur runtime's pid: the root of the process tree its cgroups are measured from (ADR 0018). */
+  /** The launched mur runtime's pid: the root of the process tree its cgroups are measured from. */
   pid?: number | null;
 }
 
@@ -107,7 +107,7 @@ export function firstErrorLine(lines: readonly string[]): string | null {
   return null;
 }
 
-/** The members a roster.yaml declares, at least 1: the capsules its run reserves (ADR 0016). Throws RosterReadError when it cannot be read. */
+/** The members a roster.yaml declares, at least 1: the capsules its run reserves. Throws RosterReadError when it cannot be read. */
 export function declaredMemberCount(rosterFile: string): number {
   return Math.max(1, readRoster(rosterFile).members.length);
 }

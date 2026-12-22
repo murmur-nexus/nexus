@@ -41,7 +41,7 @@ export interface AdmissionRequest {
   manual?: boolean;
   /** The provider the run or move would provision from (a track's); default `destination.effectiveWorkspaceProvider`. */
   provider?: WorkspaceProvider;
-  /** What the run is expected to need (ADR 0018); null or absent for a script, or with host rules off. */
+  /** What the run is expected to need; null or absent for a script, or with host rules off. */
   demand?: RunDemand | null;
 }
 
@@ -88,7 +88,7 @@ export interface AdmissionFacts {
   /** By card id, for the cards whose holding was read; empty when no stage has `requires`, `requires_fields` or `skip_if`. */
   holdings: ReadonlyMap<string, CardHolding>;
   /**
-   * What the host rules read (ADR 0018), or null when they are off: the host's
+   * What the host rules read, or null when they are off: the host's
    * facts, the preset's `capacity:`, every running capsule run with a demand
    * (machine-wide when the machine file is open), and the engine's now.
    */

@@ -11,7 +11,7 @@ import type { HostFacts } from "./host.js";
 import { LIMIT_HEADROOM, MEMORY_LIMIT_STEP_BYTES } from "./suggest.js";
 import { errorMessage } from "../../util.js";
 
-// The memory limits a board learned (ADR 0018): a run on an `auto` limit that the kernel
+// The memory limits a board learned: a run on an `auto` limit that the kernel
 // killed at that limit raises it, and the raised limit is kept in one file beside the
 // preset, `.nexus/transit/learned-limits.json`, keyed by stage address and capsule name.
 // The file holds bytes only, never a host fact, a path or a time, so it travels with the

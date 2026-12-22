@@ -14,7 +14,7 @@ import type { Executor, Preset, Stage, StageWork, Track } from "../src/transit/p
 
 // ── a preset by hand ────────────────────────────────────────────────────────
 
-// Every model stage binds a roster (ADR 0022): a one-member roster and a team read alike.
+// Every model stage binds a roster: a one-member roster and a team read alike.
 const CAPSULE = { type: "roster", roster: { kind: "roster", dir: "rosters/capsule", file: "roster.yaml" } } as unknown as Executor;
 const INSTALLED = { type: "roster", roster: { kind: "roster", dir: "rosters/installed", file: "roster.yaml" } } as unknown as Executor;
 const SCRIPT = { type: "script", apply: "true", reverse: "true", timeoutSecs: null } as Executor;

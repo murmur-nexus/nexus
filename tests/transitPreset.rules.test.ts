@@ -1,5 +1,5 @@
 // Every other structural rule of a version 2 preset, the messages that turn a version 1
-// preset into a version 2 one, YAML problems, the roster reference and the forms ADR 0022 removed, and how problems are
+// preset into a version 2 one, YAML problems, the roster reference and the forms the roster change removed, and how problems are
 // reported: collected, placed, sorted, and with the user's text escaped.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -157,7 +157,7 @@ test("columns, pass_mode, blueprint and executor type capsule in a version 2 fil
   await only(onStage("Done", "    pass_mode: true\n"), {
     stage: "Done",
     field: "pass_mode",
-    message: "pass_mode is not accepted in version 2; use advance_on: executor_success | external_confirmation | manual (ADR 0013)",
+    message: "pass_mode is not accepted in version 2; use advance_on: executor_success | external_confirmation | manual",
   });
   await some(edit(["      roster: { path: rosters/design }\n", "      blueprint: formations/x\n"]), {
     stage: "Design",
@@ -167,9 +167,9 @@ test("columns, pass_mode, blueprint and executor type capsule in a version 2 fil
   await only(edit(["      type: roster\n", "      type: capsule\n"]), {
     stage: "Design",
     field: "executor.type",
-    message: "executor types capsule and formation were collapsed into roster (ADR 0011); use type: roster with roster: { path: <roster folder> }",
+    message: "executor types capsule and formation were collapsed into roster; use type: roster with roster: { path: <roster folder> }",
   });
-  await only(edit(["      type: roster\n", "      type: formation\n"]), { stage: "Design", field: "executor.type", includes: "(ADR 0011)" });
+  await only(edit(["      type: roster\n", "      type: formation\n"]), { stage: "Design", field: "executor.type", includes: "were collapsed into roster" });
 });
 
 // ── Top level ───────────────────────────────────────────────────────────────
@@ -193,7 +193,7 @@ test("top level: unknown keys, name, description, mode, stages", async () => {
 test("workspace_provider: types, dolt-branch, budget, config, and null on a stage inherits", async () => {
   await only(onTop("workspace_provider: { type: dolt-branch }\n"), {
     field: "workspace_provider.type",
-    message: "dolt-branch has no supplier in Transit 4a (ADR 0017 e)",
+    message: "dolt-branch has no supplier in Transit 4a",
   });
   await only(onTop("workspace_provider: { type: s3 }\n"), {
     field: "workspace_provider.type",
@@ -322,7 +322,7 @@ test("unknown stage keys list the allowed keys", async () => {
   assert.ok(issue.message.startsWith('unknown key "colour" (allowed: name, executor, tracks, mode, default_track, join, '), issue.message);
 });
 
-test("advance_on, confirmed_by and confirmation_timeout (ADR 0013)", async () => {
+test("advance_on, confirmed_by and confirmation_timeout", async () => {
   await only(edit(["    advance_on: manual\n  - name: Design", "    advance_on: soon\n  - name: Design"]), {
     stage: "Backlog",
     field: "advance_on",
@@ -348,7 +348,7 @@ test("advance_on, confirmed_by and confirmation_timeout (ADR 0013)", async () =>
   await only(onStage("Ship", "    confirmed_by: pr-merged\n"), {
     stage: "Ship",
     field: "confirmed_by",
-    message: "confirmed_by is only for advance_on: external_confirmation (ADR 0013)",
+    message: "confirmed_by is only for advance_on: external_confirmation",
   });
   await only(onStage("Ship", "    confirmation_timeout: 1d\n"), {
     stage: "Ship",
@@ -786,11 +786,11 @@ test("max_rounds is refused on a stall exit, on success, and on a route forward"
   });
 });
 
-// ── Roster references (ADR 0017 c) ──────────────────────────────────────────
+// ── Roster references ──────────────────────────────────────────
 
 const ROSTER = "      roster: { path: rosters/design }\n";
 const FORMS =
-  "roster takes { path: <directory holding roster.yaml, or that roster.yaml> } (ADR 0022): every model stage binds a roster folder";
+  "roster takes { path: <directory holding roster.yaml, or that roster.yaml> }: every model stage binds a roster folder";
 
 test("a roster written as a string, or with no path, gets the one form", async () => {
   const issue = await only(edit([ROSTER, '      roster: "murmur-lang/coding-agent@1.2.0"\n']), { stage: "Design", field: "executor.roster" });
@@ -854,15 +854,15 @@ test("{ path } to roster.yaml itself, or to its directory, normalises to both", 
   }
 });
 
-test("{ manifest } and { capsule, version } are refused with the roster to write instead (ADR 0022)", async () => {
+test("{ manifest } and { capsule, version } are refused with the roster to write instead", async () => {
   const manifest = await only(edit([ROSTER, "      roster: { manifest: capsule/murmur.yaml }\n"]), { stage: "Design", field: "executor.roster.manifest" });
   assert.equal(
     manifest.message,
-    "roster: { manifest: … } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with one member, " +
+    "roster: { manifest: … } is removed: every model stage binds a roster folder. Write a roster.yaml with one member, " +
       'source: <that manifest\'s folder "capsule", relative to the roster folder> and entry: true, and bind it by roster: { path: <roster folder> }',
   );
   const installed =
-    "roster: { capsule, version } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with one member " +
+    "roster: { capsule, version } is removed: every model stage binds a roster folder. Write a roster.yaml with one member " +
     "that names capsule: <scope>/<name> and version: <exact version>, with entry: true, and bind it by roster: { path: <roster folder> }; " +
     "a preset cannot use a published roster yet";
   await only(edit([ROSTER, "      roster: { capsule: local/judge, version: 0.1.0 }\n"]), { stage: "Design", field: "executor.roster.capsule", message: installed });

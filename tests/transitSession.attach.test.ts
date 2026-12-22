@@ -70,7 +70,7 @@ const refusedLine = (o: CardAttachOutcome) => {
 };
 const neverRead = async (): Promise<MachineCapsules> => assert.fail("the machine was read");
 
-test("not running: the session, no-run or team hint (resume reopens no stage, ADR 0022)", async () => {
+test("not running: the session, no-run or team hint (resume reopens no stage)", async () => {
   const stopped = card({ running: false, status: "stalled" });
   assert.equal(
     refusedLine(await resolveCardAttach({ card: stopped, runs: [run({ live: false })] }, { readMachine: neverRead })),

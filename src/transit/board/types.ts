@@ -15,7 +15,7 @@ export interface BoardPaths {
   gitignoreFile: string;
   /** `<projectDir>/.nexus/transit/board` */
   dir: string;
-  /** `<dir>/content.doltlite`, the content store: a doltlite database with a commit per tick and per command write (ADR 0017 e). */
+  /** `<dir>/content.doltlite`, the content store: a doltlite database with a commit per tick and per command write. */
   contentFile: string;
   /** `<dir>/leases.sqlite`, the lease file (D1). */
   leaseFile: string;
@@ -266,7 +266,7 @@ export interface NewEvent {
   reason?: string | null;
 }
 
-/** One permanent row per `(cardId, track)` (D5, ADR 0017 b). `daemonId` null means unclaimed. */
+/** One permanent row per `(cardId, track)` (D5). `daemonId` null means unclaimed. */
 export interface Lease {
   cardId: string;
   /** The stage name, or `stage.track` for a track. */
@@ -278,14 +278,14 @@ export interface Lease {
   sessionId: string | null;
   formationId: string | null;
   scriptId: string | null;
-  /** Capsules reserved by the claim that set this row: the roster's declared member count (ADR 0016). */
+  /** Capsules reserved by the claim that set this row: the roster's declared member count. */
   capsules: number;
   /**
    * True when a person's command took the key (`seize`), false when a driver
    * claimed it. Kept after release until the next claim.
    */
   seized: boolean;
-  /** The run's expected peak memory, written by the claim (ADR 0018); null for a script, a seize, or host rules off. */
+  /** The run's expected peak memory, written by the claim; null for a script, a seize, or host rules off. */
   memoryExpectedBytes: number | null;
   /** The run's expected cores, in thousandths; null as `memoryExpectedBytes` is. */
   coresExpectedMilli: number | null;
@@ -303,12 +303,12 @@ export interface RunToken {
 
 export interface ClaimRequest {
   cardId: string;
-  /** The stage name, or `stage.track` for a track (ADR 0017 b). */
+  /** The stage name, or `stage.track` for a track. */
   track: string;
   /** `dmn_` followed by 32 lowercase hex digits. */
   daemonId: string;
   ttlMs: number;
-  /** The roster's declared member count (ADR 0016 §2), 0 for a script; reserved against both ceilings. */
+  /** The roster's declared member count, 0 for a script; reserved against both ceilings. */
   capsules: number;
   /** Project max_concurrent_capsules; null or absent = no ceiling. */
   projectMaxCapsules?: number | null;
@@ -317,7 +317,7 @@ export interface ClaimRequest {
   /** The machine count (`--max-capsules`): the claim is counted and made under its lock. */
   machine?: MachineCapsuleBudget;
   /**
-   * What the run is expected to need (ADR 0018), written onto the lease. With a machine
+   * What the run is expected to need, written onto the lease. With a machine
    * budget that reads the host, the memory and CPU rules are checked against it under the
    * machine lock. Null or absent for a script, or with host rules off. `measured` is
    * whether the expectation comes from measured runs: an unmeasured one may pass the
@@ -339,14 +339,14 @@ export type ClaimResult =
  */
 export type ClaimRefusal = "held" | "busy" | "stage-concurrency" | "project-capacity" | "machine-capacity" | "memory" | "cpu";
 
-/** What one capsule run used (`run_profiles`, ADR 0018). Measured values and `unmeasured` exclude each other. */
+/** What one capsule run used (`run_profiles`). Measured values and `unmeasured` exclude each other. */
 export interface RunProfile {
   profileId: string;
   cardId: string;
   stage: string;
   /** `Stage` or `Stage.track`. */
   address: string;
-  /** `capsuleKeyOf(roster)`: `roster:<sha256>` (`manifest:<sha256>` and `installed:<capsule>@<version>` on profiles kept before ADR 0022). */
+  /** `capsuleKeyOf(roster)`: `roster:<sha256>` (`manifest:<sha256>` and `installed:<capsule>@<version>` on profiles kept before rosters). */
   capsuleKey: string;
   /** The session or formation id. */
   runId: string;
@@ -433,7 +433,7 @@ export type ResolveResult =
   /** An `eventId` was given and the open item has since been raised again by a later event. */
   | { resolved: false; reason: "superseded"; entry: NeedsHumanEntry };
 
-/** How `settleAwaiting` treats the `awaiting` cards of one `advance_on: external_confirmation` stage (ADR 0013). */
+/** How `settleAwaiting` treats the `awaiting` cards of one `advance_on: external_confirmation` stage. */
 export interface AwaitingRule {
   stage: string;
   /** The domain event name that confirms a card, matched on `kind = "domain"` events carrying the card's id. */
@@ -480,7 +480,7 @@ export type SettledAwaiting =
       reason: string;
     };
 
-// ── Board history (ADR 0017 e): read from the doltlite commits ─────────────
+// ── Board history: read from the doltlite commits ─────────────
 
 /** One doltlite commit, as `dolt_log` holds it. */
 export interface BoardLogEntry {

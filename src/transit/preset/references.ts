@@ -78,7 +78,7 @@ export function checkReferences(draft: Preset, pending: readonly PendingRoster[]
       }
     }
 
-    // The roster reference's files (ADR 0017 c).
+    // The roster reference's files.
     const ref = p.ref;
     if (ref?.form === "path") {
       const found = stat(ref.abs);

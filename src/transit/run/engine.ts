@@ -227,7 +227,7 @@ import { errorMessage } from "../../util.js";
 // content write after a claim goes through `writeFenced`, so a run that has lost
 // its lease changes nothing.
 
-/** `executor.timeout_secs` when a stage sets none (docs/archive/transit/phase-4a-transit-cli-core.md §4a.5). */
+/** `executor.timeout_secs` when a stage sets none. */
 export const DEFAULT_TIMEOUT_SECS = 300;
 /** A lease lives this long past its run's deadline; mur's wind-down after a deadline is bounded at 20 s. */
 export const LEASE_GRACE_MS = 60_000;
@@ -279,7 +279,7 @@ export interface TickEngineOptions {
   /** Removes an ended run's build output, for a `remove_build_output` stage. Default `sweepBuildOutput`. */
   sweep?: typeof sweepBuildOutput;
   /**
-   * Reads the host for the memory and CPU admission rules (ADR 0018). Null (the
+   * Reads the host for the memory and CPU admission rules. Null (the
    * default) leaves them off: admission is by count alone, as before them.
    */
   host?: HostProbe | null;
@@ -1170,7 +1170,7 @@ class Engine implements TickEngine {
 
   /**
    * Records what a capsule run used, once, whether or not its result is then
-   * applied (ADR 0018). Not for a script, nor a run Transit stopped by hand
+   * applied. Not for a script, nor a run Transit stopped by hand
    * (`stop`): its usage says nothing about the stage. A failed write is a warning.
    */
   private async recordProfile(flight: Flight, end: RunEnd, id: string): Promise<TickEntry[]> {
@@ -3460,7 +3460,7 @@ class Engine implements TickEngine {
       published: null,
     };
     this.keep(flight);
-    // Measured from the runtime's own process tree; mur reports no cgroup path (ADR 0018).
+    // Measured from the runtime's own process tree; mur reports no cgroup path.
     const pid = launched.pid ?? null;
     if (this.sampler !== null && pid !== null && pid > 0) this.sampler.start(flight.key, [pid], flight.startedAt);
 

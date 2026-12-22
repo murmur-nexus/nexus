@@ -6,7 +6,7 @@ import { type CardFileInput, type FileOutcome, importCardFiles, isCardFileName, 
 import { sha256Hex } from "../../util.js";
 import type { DeclaredCardField } from "./presetFields.js";
 
-// Watches a card folder and imports what changes in it (ADR 0014). One way: it
+// Watches a card folder and imports what changes in it. One way: it
 // reads the folder and never writes, renames or deletes anything in it. A file
 // is read only once it has been left alone for `settleMs`, and dot-files and
 // names not ending in ".toml" are never read, so a file being written in place,

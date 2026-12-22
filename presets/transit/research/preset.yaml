@@ -1,4 +1,4 @@
-# The research pipeline from docs/transit/transit-preset-spec.md ("Non-coding boards"),
+# The research pipeline,
 # made runnable: the same stages, kinds and routing, with Gather, Synthesize and Edit each
 # bound to a roster under rosters/ whose one member is a capsule beside this file, briefed by
 # templates/briefing.md, and Publish the spec's script. Where it goes beyond the spec's example, a comment says so.

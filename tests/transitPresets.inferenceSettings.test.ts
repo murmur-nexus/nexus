@@ -1,4 +1,4 @@
-// 9c396da2: the shipped presets' effort and thinking, since ADR 0022 in roster folders. Each
+// 9c396da2: the shipped presets' effort and thinking, since the move to roster folders. Each
 // preset-runtime-rust-sdlc stage binds a roster whose one member sets model, effort and thinking
 // (members[].model|effort|thinking), over the defaults its capsule's manifest holds in `inference:`.
 // Every value a member runs with, on both manifest sets, is one its driver declares for that model;

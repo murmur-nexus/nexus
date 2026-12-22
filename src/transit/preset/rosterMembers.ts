@@ -1,4 +1,4 @@
-// The one reader of a mur roster.yaml (ADR 0022). A member is a published capsule
+// The one reader of a mur roster.yaml. A member is a published capsule
 // (`capsule` + `version`) or a private one (`source:`, a folder holding murmur.yaml and
 // murmur.lock, relative to the folder holding roster.yaml). Exactly one member is
 // `entry: true`: the lead, which takes the card's work folder and conversation, and whose

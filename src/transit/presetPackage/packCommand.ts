@@ -1,5 +1,5 @@
 // `nexus transit preset pack <source> [--out <dir>]`: packs a preset package into one artifact,
-// `<out>/<name>-<version>.mur.zip` (ADR 0022 section 6). nexus owns the preset format, so nexus
+// `<out>/<name>-<version>.mur.zip`. nexus owns the preset format, so nexus
 // packs it; mur stores and installs the archive without reading anything but its root
 // `murmur.yaml`. `package.yaml` is the source of truth: the root `murmur.yaml` and
 // `murmur-summary.json` are made from the package's files (summary.ts), and every package file

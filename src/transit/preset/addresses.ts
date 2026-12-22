@@ -1,7 +1,7 @@
 // Addresses name a place on the board: `Stage`, or `Stage.track`
-// (docs/archive/transit/transit-patterns-analysis.md, "Addresses"). A preset writes them by name
+//. A preset writes them by name
 // only, because stage numbers change when stages are reordered. The same form is the board's
-// lease key (ADR 0017 b).
+// lease key.
 
 import { q } from "./errors.js";
 import type { Preset, ResolvedAddress, Stage, TrackMode, WorkspaceProvider } from "./types.js";

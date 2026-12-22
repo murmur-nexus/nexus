@@ -1,4 +1,4 @@
-// A stage's model (ADR 0022): the capsule's manifest holds the default (`inference.model`) and
+// A stage's model: the capsule's manifest holds the default (`inference.model`) and
 // a roster member overrides it in roster.yaml (`members[].model`). `executor.model` is refused
 // on every executor, at its field with the stage and track it is on, all collected before the
 // load fails. `effort` and `thinking` are tests/transitPreset.effort.test.ts's.
@@ -76,7 +76,7 @@ function tracks(stage: string, list: { name: string; executor: Record<string, un
 const shape = (i: PresetIssue) => ({ stage: i.stage, track: i.track, field: i.field, message: i.message });
 
 const REMOVED =
-  "executor.model is removed (ADR 0022): the capsule's manifest holds the default (inference.model), " +
+  "executor.model is removed: the capsule's manifest holds the default (inference.model), " +
   "and a member overrides it in roster.yaml (members[].model)";
 
 const NOT_ID = (id: string) =>

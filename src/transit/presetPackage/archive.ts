@@ -1,4 +1,4 @@
-// Opening a packed preset (`<name>-<version>.mur.zip`, ADR 0022 section 6) for `preset install`,
+// Opening a packed preset (`<name>-<version>.mur.zip`) for `preset install`,
 // `preset needs` and `preset verify --package`. Before anything reads a value, the archive is
 // checked whole: the `.sha256` beside it when there is one, every entry under mur's rules
 // (zip.ts), its root `murmur.yaml` (`runtime: preset`), and both generated entries made again

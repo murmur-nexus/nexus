@@ -33,7 +33,7 @@ export async function createWorkspaceProvider(
     case "object-prefix":
       throw new WorkspaceError("unsupported-kind", "object-prefix has no supplier in this build");
     case "dolt-branch":
-      throw new WorkspaceError("unsupported-kind", "dolt-branch has no supplier in Transit 4a (ADR 0017 e)");
+      throw new WorkspaceError("unsupported-kind", "dolt-branch has no supplier in Transit 4a");
     default:
       throw new WorkspaceError(
         "unsupported-kind",

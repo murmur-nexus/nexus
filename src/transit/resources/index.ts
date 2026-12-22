@@ -1,5 +1,5 @@
 // What the host can carry and what each capsule run is expected to need
-// (ADR 0018). Pure but for host.ts, cgroup.ts, caps.ts and learned.ts, which read files.
+//. Pure but for host.ts, cgroup.ts, caps.ts and learned.ts, which read files.
 // Nothing here imports the board; the board imports from here.
 
 export { parseByteSize, formatGB, formatSize } from "./units.js";

@@ -91,7 +91,7 @@ import type { DaemonTriggers } from "../triggers/daemon.js";
 // `nexus transit event`: tell the board an outside event happened to a card (./domainEvent.ts,
 // loaded on demand).
 // `nexus transit serve`: the board tool for one board, on 127.0.0.1, its verbs granted in a
-// capsule's manifest (./boardTool/serve.ts, loaded on demand; ADR 0019).
+// capsule's manifest (./boardTool/serve.ts, loaded on demand).
 // `nexus transit operator init`: write a ready operator capsule for the board into
 // .nexus/transit/operators/<name>/, starting nothing (./operator/command.ts, loaded on demand).
 // `nexus transit add|edit|dep`: create a card and change its authored state without a card
@@ -473,7 +473,7 @@ async function runDriver(command: DriverCommand, args: string[], io: TransitCliI
     // Every driver registers its board and claims under the machine lock, so a
     // capped driver elsewhere counts this one's capsules; only a capped one refuses.
     const machineFile = io.machineFile ?? machineFilePath();
-    // Memory and CPU admit by what the host can carry (ADR 0018); the count ceiling is on top.
+    // Memory and CPU admit by what the host can carry; the count ceiling is on top.
     const host = io.host === undefined ? defaultHostProbe() : io.host;
     const cgroups = io.cgroups === undefined ? cgroupReader() : io.cgroups;
     try {

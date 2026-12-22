@@ -4,13 +4,13 @@ import type { ClaimRequest, RunToken } from "./types.js";
 // TypeError before any file is touched.
 
 const DAEMON_ID_PATTERN = /^dmn_[0-9a-f]{32}$/;
-/** ADR 0017's formation id format. */
+/** The formation id format. */
 const FORMATION_ID_PATTERN = /^frm_[0-9a-f]{32}$/;
 
 /** A script run's id: `scr_<pgid>_<8 hex of the process's start token>` (src/transit/run/script.ts). */
 export const SCRIPT_ID_PATTERN = /^scr_[1-9][0-9]*_[0-9a-f]{8}$/;
 
-/** `{ sessionId }` for a single capsule, `{ formationId }` for a formation (ADR 0017 d), `{ scriptId }` for a script. */
+/** `{ sessionId }` for a single capsule, `{ formationId }` for a formation, `{ scriptId }` for a script. */
 export type RunId =
   | { sessionId: string; formationId?: undefined; scriptId?: undefined }
   | { formationId: string; sessionId?: undefined; scriptId?: undefined }

@@ -7,7 +7,7 @@ import type { ReportRead } from "./reports.js";
 import { joinDeliverableProblems } from "./scriptDeliverables.js";
 import { isScriptRefusal } from "./refusal.js";
 
-// What a run's end means for its card (ADR 0015, preset spec "Run Integrity").
+// What a run's end means for its card (preset spec "Run Integrity").
 // Pure. A concluded task report decides; a missing one is never a success
 // report, so without it only an exit code of 0 under a stage that does not set
 // `require_report` reads as success, and the verdict says the exit code

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 /**
  * The conversation context id a single-capsule run goes under: one per board,
- * card and address (ADR 0017 a, T3). `"ctx_"` and the first 32 hex digits of
+ * card and address (T3). `"ctx_"` and the first 32 hex digits of
  * `sha256("nexus-transit-context/2\n" + boardId + "\n" + cardId + "\n" + address)`.
  * `cardId` is the board's `crd_…` id, not the card number, which is a per-board
  * display handle.

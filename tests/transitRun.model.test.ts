@@ -1,4 +1,4 @@
-// What each member of a stage's roster runs with, through the tick engine (ADR 0022): a
+// What each member of a stage's roster runs with, through the tick engine: a
 // member's model, effort and thinking are its manifest's `inference:` values unless roster.yaml
 // sets them for that member, key by key. `capsule-starting` and `formation-start` record every
 // member's six settings in roster order; the roster launches as written, with nothing copied

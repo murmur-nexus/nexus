@@ -4,8 +4,7 @@ A card file is one card in a TOML file, for a person, a script or an agent to ad
 on a board. `nexus transit import` reads the files in `<project>/.nexus/transit/cards/`, or the
 paths it is given. The board never writes a card file back. To create or change a card without a
 file, use [`nexus transit add`, `edit` and `dep`](cli.md#creating-and-changing-cards-by-command),
-which check their values exactly as an import checks a file. The
-[card file format](https://github.com/murmur-nexus/nexus/blob/main/docs/transit/card-file-format.md) describes every rule in full.
+which check their values exactly as an import checks a file.
 
 ```toml
 id = "crd_019a5c3e8f0a7b2c9d4e5f6a7b8c9d0e"

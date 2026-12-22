@@ -9,8 +9,7 @@ import type { BoardPaths } from "./types.js";
 // its write lock, held on a connection of the backup's own while the copy is taken and
 // until the copy is marked moved out, the copy itself, and a copy's head read without
 // opening the board. doltlite holds no file lock between transactions, so this lock is
-// what keeps one-off commands from writing mid-copy (docs/transit/doltlite-contract.md,
-// "Board copy"). The lock's connection only takes the lock; it never reads or writes a row.
+// what keeps one-off commands from writing mid-copy. The lock's connection only takes the lock; it never reads or writes a row.
 
 export interface ContentWriteLock {
   /** Lets the write lock go and closes the connection. Idempotent. */

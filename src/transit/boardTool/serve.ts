@@ -11,7 +11,7 @@ import { TRANSIT_USAGE } from "../usage.js";
 import { runBoardToolCall, type BoardToolCallRecord, type BoardToolContext } from "./call.js";
 
 // `nexus transit serve`: the board tool for one board, on 127.0.0.1 only
-// (ADR 0019). Each call is `POST /v1/call` with `Authorization: Bearer <key>`,
+//. Each call is `POST /v1/call` with `Authorization: Bearer <key>`,
 // which the capsule's credential gateway attaches; the relay holds no key.
 // Calls run one at a time, in the order they arrive. cli.ts loads this module
 // only for `serve`.

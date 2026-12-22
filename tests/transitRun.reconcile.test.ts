@@ -1,7 +1,7 @@
 // Restart is reconciliation, not resumption (spec §7): a driver that comes back
 // with the same daemon id stops the runs its predecessor left in flight, then
 // stalls their cards, saying whether the stop ended the run. Every model stage runs
-// as a team (ADR 0022), stopped through `mur stop <frm_id>`; a lease holding a
+// as a team, stopped through `mur stop <frm_id>`; a lease holding a
 // single capsule's session, left by a nexus before it, is stopped through mur ps.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -53,7 +53,7 @@ async function dispatchedThenDropped(clock: ReturnType<typeof fakeClock>, titles
 
 /**
  * Cards at Build whose leases dmn(7) holds with a single capsule's session as the run id: what
- * a nexus before ADR 0022 left in flight. Seeded on the board, as no stage launches one now.
+ * a nexus before rosters left in flight. Seeded on the board, as no stage launches one now.
  */
 async function sessionsThenDropped(clock: ReturnType<typeof fakeClock>, titles = ["In flight"]) {
   const project = makeRunProject({ stages: [{ name: "Build" }, { name: "Check" }] });

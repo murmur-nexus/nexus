@@ -1,5 +1,4 @@
-// d565e242 (S11): `nexus transit resume` on a model stage. Every model stage runs as a team (ADR
-// 0022), and mur run --roster takes no --resume, so resume reopens nothing: it refuses with the
+// d565e242 (S11): `nexus transit resume` on a model stage. Every model stage runs as a team, and mur run --roster takes no --resume, so resume reopens nothing: it refuses with the
 // team line, which points at retry, and exits 1 without a chat hold or a board write. A run an
 // older nexus recorded as a single capsule's session gets the same refusal, naming its session.
 // Running, idle, no run and script refusals keep their lines. The board and preset are real; the

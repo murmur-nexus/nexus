@@ -1,4 +1,4 @@
-// The host rules of capacity (ADR 0018), pure, against facts held in memory:
+// The host rules of capacity, pure, against facts held in memory:
 // memory is hard (but an unmeasured expectation passes on an idle host, and
 // unknown memory is not checked), CPU soft (a lone run is always admitted),
 // spacing spreads a stage's starts, and every count ceiling refuses before any

@@ -1,7 +1,7 @@
 // Does @dolthub/doltlite 0.51.4 keep every acknowledged autocommit write while another connection on
 // the same file runs dolt_add, dolt_commit or dolt_gc? The same harness runs first on 0.50.12, which
 // lost writes in the 2026-09-24 spike and must lose here too, or the pinned result proves nothing.
-// Run with `npm run test:doltlite`; results go to docs/transit/doltlite-contract.md.
+// Run with `npm run test:doltlite`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

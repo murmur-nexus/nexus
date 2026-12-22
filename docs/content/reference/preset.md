@@ -4,8 +4,7 @@ A board's preset is a YAML file at `<project>/.nexus/transit/preset.yaml`. Every
 command reads it from there unless given `--preset <file>`. Paths inside it resolve against the
 preset file's own folder, or are absolute.
 
-This page lists the keys. The [preset specification](https://github.com/murmur-nexus/nexus/blob/main/docs/transit/transit-preset-spec.md) describes each in
-full.
+This page lists the keys and describes each in full.
 
 ## Top-level keys
 
@@ -1818,9 +1817,9 @@ that named a capsule on the executor are refused, each with the roster to write 
 
 | In `preset.yaml` | Refused with |
 |---|---|
-| `roster: { manifest: <murmur.yaml> }` | `roster: { manifest: … } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with one member, source: <that manifest's folder "<folder>", relative to the roster folder> and entry: true, and bind it by roster: { path: <roster folder> }` |
-| `roster: { capsule: <name>, version: <version> }` | `roster: { capsule, version } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with one member that names capsule: <scope>/<name> and version: <exact version>, with entry: true, and bind it by roster: { path: <roster folder> }; a preset cannot use a published roster yet` |
-| `executor.model`, `executor.effort` or `executor.thinking`, on any executor | `executor.<key> is removed (ADR 0022): the capsule's manifest holds the default (inference.<key>), and a member overrides it in roster.yaml (members[].<key>)` |
+| `roster: { manifest: <murmur.yaml> }` | `roster: { manifest: … } is removed: every model stage binds a roster folder. Write a roster.yaml with one member, source: <that manifest's folder "<folder>", relative to the roster folder> and entry: true, and bind it by roster: { path: <roster folder> }` |
+| `roster: { capsule: <name>, version: <version> }` | `roster: { capsule, version } is removed: every model stage binds a roster folder. Write a roster.yaml with one member that names capsule: <scope>/<name> and version: <exact version>, with entry: true, and bind it by roster: { path: <roster folder> }; a preset cannot use a published roster yet` |
+| `executor.model`, `executor.effort` or `executor.thinking`, on any executor | `executor.<key> is removed: the capsule's manifest holds the default (inference.<key>), and a member overrides it in roster.yaml (members[].<key>)` |
 
 A team of several members:
 

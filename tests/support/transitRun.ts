@@ -1,5 +1,5 @@
 // Test helpers for the Transit driver: a temp project holding a capsule folder and the
-// one member roster that binds it (ADR 0022: every model stage binds a roster folder), a
+// one member roster that binds it (every model stage binds a roster folder), a
 // briefing template and a preset built from a short spec, and cards seeded straight into
 // its board.
 import fs from "node:fs";

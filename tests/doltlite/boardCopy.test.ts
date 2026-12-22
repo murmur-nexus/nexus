@@ -2,8 +2,8 @@
 // S1 a stopped board's content file, copied alone, reopens with every card, commit, log entry and
 // diff, and none of the host state; S2 a copy taken while a daemon writes is refused or consistent,
 // never silently wrong; S3 a copy taken under the content write lock is always complete; S4 an idle
-// open board holds no lock on its content file. Recorded in docs/transit/doltlite-contract.md
-// ("Board copy"). Run with `npm run test:doltlite`.
+// open board holds no lock on its content file.
+// Run with `npm run test:doltlite`.
 //
 // tests/support/transitBoard.ts is imported (directly and through transitRun.ts) before any board
 // opens: it points NEXUS_TRANSIT_MACHINE_FILE at a temporary file, since this suite does not run
@@ -313,7 +313,7 @@ async function observe(copyProject: string, n0: number): Promise<CopyObservation
     nCopy = await readTicked(board);
     hashes = (await board.history()).commits.map((c) => c.hash);
     // Without the per-card history scans: at the ticker's commit rate they would make each copy
-    // take many seconds (docs/transit/doltlite-contract.md, "Board copy").
+    // take many seconds.
     await dumpBoard(board, { cardHistory: false });
   } catch (err) {
     readError = messageOf(err);

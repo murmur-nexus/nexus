@@ -4,7 +4,7 @@ import path from "node:path";
 import { BoardConstraintError, type ConstraintKind } from "./errors.js";
 
 // The one module that loads `@dolthub/doltlite`, the binding the content file
-// lives on (docs/transit/doltlite-contract.md). The binding is node:sqlite
+// lives on. The binding is node:sqlite
 // compatible: no pragma(), pluck() or transaction(), and its errors are plain
 // Errors whose message is `<method>: <sqlite errmsg>` with no result code, so
 // busy and constraint failures are classified by message here.

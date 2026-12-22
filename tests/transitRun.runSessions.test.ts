@@ -1,5 +1,5 @@
 // The sessions a run started go on its start event exactly as the launcher returned
-// them (9ec3df39): every model stage is a team (ADR 0022), so `formation-start` carries a
+// them (9ec3df39): every model stage is a team, so `formation-start` carries a
 // one member roster's one session, and a team's entry member and every other member. The
 // fake launcher stands in for mur.
 import { test } from "node:test";

@@ -1245,7 +1245,7 @@ const COMMIT_SQL = "SELECT dolt_commit('-A', '-m', ?, '--author', ?) AS hash";
 const GC_RESULT = /^(\d+) chunks removed, (\d+) chunks kept$/;
 
 /**
- * ContentStore on doltlite (ADR 0017 e, docs/transit/doltlite-contract.md).
+ * ContentStore on doltlite.
  * Owns `db` and closes it.
  *
  * Every write is one SQLite transaction under `BEGIN IMMEDIATE`. In

@@ -16,7 +16,7 @@ import { BoardFileError } from "./errors.js";
 import { commitAuthor } from "./history.js";
 import { applyAllMigrations, runPendingMigrations, userVersion, type Migration } from "./migrations.js";
 
-// Creating and opening the content file, a doltlite database (D8, ADR 0017 e).
+// Creating and opening the content file, a doltlite database (D8).
 //
 // As with the lease file, a missing file is built under a temporary name and
 // linked into place only once complete, and an existing file's first bytes are
