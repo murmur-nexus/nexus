@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { MurCapabilityError } from "murmur-sdk-ts";
+
 import {
   admit,
   checkRule,
@@ -126,6 +128,8 @@ import { transitContextId } from "./contextId.js";
 import { cardEffect, EFFECT_EVENT_KINDS, effectExtra, effectRaiseReason, measureEffect, type EffectOutcome } from "./effect.js";
 import { manifestInferenceAt, prepareLaunchManifest } from "./modelManifest.js";
 import { launchInference, NO_RUN_INFERENCE, type RunInference } from "./runModel.js";
+import { MUR_RELEASES, ROSTER_LEAD_FOLDER_MUR } from "./murCheck.js";
+import { memberSettings, readRoster, RosterReadError, type MemberSettings } from "../preset/rosterMembers.js";
 import { daemonIdFor } from "./driverLock.js";
 import {
   firstErrorLine,
@@ -613,8 +617,16 @@ function truncate(text: string): string {
   return chars.length <= RESULT_SUMMARY_MAX ? text : `${chars.slice(0, RESULT_SUMMARY_MAX - 1).join("")}…`;
 }
 
-/** Why a launch failed, in one line: mur's first `error[E-…]` line when the error carries captured stderr. */
+/**
+ * Why a launch failed, in one line: for a mur whose `mur run --roster` takes no `--workdir` or
+ * `--context`, the release that has them; else mur's first `error[E-…]` line when the error
+ * carries captured stderr.
+ */
 function launchFailure(err: unknown): string {
+  if (err instanceof MurCapabilityError && (err.capability === "roster-workdir" || err.capability === "roster-context")) {
+    const flag = err.capability === "roster-workdir" ? "workdir" : "context";
+    return `this mur's \`mur run --roster\` takes no --${flag}; a roster stage needs mur ${ROSTER_LEAD_FOLDER_MUR} or later (${MUR_RELEASES})`;
+  }
   const stderr = (err as { stderr?: unknown } | null)?.stderr;
   if (Array.isArray(stderr)) {
     const line = firstErrorLine(stderr.filter((l): l is string => typeof l === "string"));
@@ -691,10 +703,14 @@ function removeFile(file: string | null): void {
   }
 }
 
-/** The report-store cache key of a mur roster: its entry member's capsule, scoped to the roster's directory. Null when the roster cannot be read. */
+/**
+ * The report-store cache key of a mur roster: its entry member's manifest for a `source:` lead,
+ * else its capsule scoped to the roster's directory. Null when the roster cannot be read.
+ */
 function rosterLocationKey(dir: string, file: string): string | null {
   try {
     const entry = rosterEntryMember(file);
+    if (entry.form === "source") return entry.manifest;
     return `installed\n${entry.capsule}@${entry.version}\n${dir}`;
   } catch {
     return null;
@@ -3349,7 +3365,17 @@ class Engine implements TickEngine {
     const roster = executor.roster;
     const workdir = handle?.path ?? null;
     const location = await this.locate(roster, workdir);
-    const contextId = roster.kind !== "roster" ? transitContextId(this.boardId, card.cardId, address) : null;
+    const contextId = transitContextId(this.boardId, card.cardId, address);
+    // A team's members and what each runs with, in roster order; read once, for both start events.
+    let members: MemberSettings[] | null = null;
+    if (roster.kind === "roster") {
+      try {
+        members = readRoster(roster.file).members.map((m) => memberSettings(m));
+      } catch (err) {
+        if (err instanceof RosterReadError) return this.stallClaimed(run, ref, stallTrack, err.message);
+        throw err;
+      }
+    }
     let briefingFile: string | null = null;
     if (roster.kind === "roster") {
       briefingFile = briefingFilePath(card.cardId, address, run.fence);
@@ -3396,7 +3422,7 @@ class Engine implements TickEngine {
         ? { manifest: roster.manifest, ...inference }
         : roster.kind === "installed"
           ? { capsule: roster.capsule, version: roster.version, ...inference }
-          : { roster: roster.dir, members: request.capsules };
+          : { roster: roster.dir, members: request.capsules, memberSettings: members };
     try {
       await this.board.writeFenced(run, (tx) => {
         tx.appendEvent({
@@ -3422,11 +3448,11 @@ class Engine implements TickEngine {
                 ? { manifestPath: launchManifest! }
                 : { installed: { name: roster.capsule, version: roster.version } }),
               workdir,
-              contextId: contextId!,
+              contextId,
               deadlineSecs,
               briefing,
             })
-          : await this.launcher.launchFormation({ rosterDir: roster.dir, deadlineSecs, briefingFile: briefingFile! });
+          : await this.launcher.launchFormation({ rosterDir: roster.dir, workdir, contextId, deadlineSecs, briefingFile: briefingFile! });
     } catch (err) {
       removeFile(briefingFile);
       return this.stallClaimed(run, ref, stallTrack, `the run did not start: ${launchFailure(err)}`);
@@ -3505,6 +3531,9 @@ class Engine implements TickEngine {
                   formationId: runId.formationId,
                   roster: roster.dir,
                   members: request.capsules,
+                  memberSettings: members,
+                  workspace: handle?.path ?? null,
+                  contextId,
                   ...marks,
                   sessions: launched.sessions.map((s) => ({ ...s })),
                 },
@@ -3520,7 +3549,7 @@ class Engine implements TickEngine {
             daemonId: this.daemonId,
             ...runColumns(runId),
             taskId: launched.taskId,
-            ...(contextId === null ? {} : { contextId }),
+            contextId,
             deadlineSecs,
             deadlineEnforcedBy: launched.deadlineEnforcedBy,
             workspace: handle?.path ?? null,

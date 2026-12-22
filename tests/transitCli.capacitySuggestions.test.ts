@@ -503,7 +503,7 @@ test("an installed capsule and a team: the capsule's limits go into its own mani
     `    memory  3 GiB, based on 1 run, set by Work: ${memory}`,
     `    cpu  3.0 cores, based on 1 run: ${cpu}`,
     "  Panel  measured in 2 runs: peak 6.0 GB, 4.0 cores (cores from 1 of 2 runs), for the whole team",
-    "    no limit to suggest: each member's capsule has its own",
+    "    Panel: the measured peak is the whole formation's (2 members) and is not split among members; set each member's limits in its own murmur.yaml",
   ]);
 });
 

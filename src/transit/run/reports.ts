@@ -16,9 +16,9 @@ import { errorMessage } from "../../util.js";
 // Where a run's task report is, and what it says (ADR 0015). The report is the
 // capsule's own: tool-report files it under the store mur names for the capsule,
 // keyed by the session id transit launched. That capsule is the manifest, the
-// installed capsule, or for a mur roster the installed capsule of the member
-// marked `entry: true`, scoped to the roster's directory, which mur takes as the
-// formation's project directory. Transit reads a report by the launched session id
+// installed capsule, or for a mur roster the member marked `entry: true`: a
+// `source:` lead by its own manifest, an installed lead scoped to the roster's
+// directory, which mur takes as the formation's project directory. Transit reads a report by the launched session id
 // only and never takes a session id from a report file.
 
 /**
@@ -58,7 +58,10 @@ export function sdkReportReader(opts: { murBinary?: string } = {}): RunReportRea
       try {
         if (roster.kind === "roster") {
           const entry = rosterEntryMember(roster.file);
-          const store = await resolveReportStore({ name: entry.capsule, version: entry.version }, { projectDir: roster.dir, ...murBinary });
+          const store =
+            entry.form === "source"
+              ? await resolveReportStore(entry.manifest, murBinary)
+              : await resolveReportStore({ name: entry.capsule, version: entry.version }, { projectDir: roster.dir, ...murBinary });
           return { stateDir: store.stateDir };
         }
         const store =

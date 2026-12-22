@@ -86,6 +86,23 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
       }),
       `${TS}  formation-start  Build · fence 1 · frm_1 · 2 members · roster /p/roster · launch 0.42s`,
     ],
+    [
+      // Each member's settings (b0563b32), the entry member first, whatever order they were recorded in.
+      ev("formation-start", {
+        track: "Build",
+        fence: 1,
+        formationId: "frm_1",
+        roster: "/p/roster",
+        members: 2,
+        workspace: "/w/crd_1",
+        contextId: "ctx_1",
+        memberSettings: [
+          { name: "reviewer", entry: false, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null },
+          { name: "lead", entry: true, model: "m-roster", modelFrom: "roster", effort: "high", effortFrom: "roster", thinking: null, thinkingFrom: null },
+        ],
+      }),
+      `${TS}  formation-start  Build · fence 1 · frm_1 · 2 members · roster /p/roster · lead: model m-roster (roster), effort high (roster) · reviewer: model set by its capsule`,
+    ],
   ],
   "formation-stop": [
     [
@@ -94,6 +111,19 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
     ],
   ],
   "capsule-starting": [
+    [
+      ev("capsule-starting", {
+        track: "Build",
+        fence: 2,
+        visit: 1,
+        roster: "/p/roster",
+        members: 1,
+        memberSettings: [
+          { name: "lead", entry: true, model: "m-manifest", modelFrom: "manifest", effort: null, effortFrom: null, thinking: "enabled", thinkingFrom: "manifest" },
+        ],
+      }),
+      `${TS}  capsule-starting  Build · visit 1 · fence 2 · roster /p/roster · 1 member · lead: model m-manifest (manifest), thinking enabled (manifest)`,
+    ],
     [
       ev("capsule-starting", { track: "Run", fence: 2, visit: 1, manifest: `${HOME}/capsules/tm-agent/murmur.yaml` }),
       `${TS}  capsule-starting  Run · visit 1 · fence 2 · manifest ${HOME}/capsules/tm-agent/murmur.yaml`,

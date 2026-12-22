@@ -2,8 +2,11 @@
 // `capsule-spawned` events record them: `model`, `effort` and `thinking`, each with where it
 // came from. Read back by `show`, `logs` and resume. Pure: it reads values, nothing else.
 
-/** Where a run's setting came from: the preset's executor, or the manifest's `inference:` block. */
-export type SettingFrom = "preset" | "manifest";
+/**
+ * Where a run's setting came from: the preset's executor, the manifest's `inference:` block, or
+ * a roster member's own key in roster.yaml.
+ */
+export type SettingFrom = "preset" | "manifest" | "roster";
 
 /** Where a run's model came from: the preset's `executor.model`, or the manifest's `inference.model`. */
 export type ModelFrom = SettingFrom;
@@ -50,16 +53,27 @@ export function launchInference(override: InferenceSettings, manifest: Inference
   return { model: model[0], modelFrom: model[1], effort, effortFrom, thinking, thinkingFrom };
 }
 
+const FROM: readonly unknown[] = ["preset", "manifest", "roster"];
+
 /**
- * A start event's six inference keys. Each pair is null unless a single capsule's start
- * recorded the value as a string with a known source. Teams and scripts record none, nor do
- * runs started before the keys were recorded.
+ * A start event's six inference keys. Each pair is null unless the start recorded the value
+ * as a string with a known source: a single capsule's own keys, or a team's entry member's
+ * from its `memberSettings`. Scripts record none, nor do runs started before the keys were
+ * recorded.
  */
 export function runInferenceOf(kind: RunKind, payload: Record<string, unknown>): RunInference {
+  let source: Record<string, unknown> | null = null;
+  if (kind === "session") source = payload;
+  else if (kind === "formation" && Array.isArray(payload.memberSettings)) {
+    const entry = (payload.memberSettings as unknown[]).find(
+      (m): m is Record<string, unknown> => typeof m === "object" && m !== null && (m as { entry?: unknown }).entry === true,
+    );
+    source = entry ?? null;
+  }
   const pair = (value: unknown, from: unknown): [string | null, SettingFrom | null] =>
-    kind === "session" && typeof value === "string" && (from === "preset" || from === "manifest") ? [value, from] : [null, null];
-  const [model, modelFrom] = pair(payload.model, payload.modelFrom);
-  const [effort, effortFrom] = pair(payload.effort, payload.effortFrom);
-  const [thinking, thinkingFrom] = pair(payload.thinking, payload.thinkingFrom);
+    source !== null && typeof value === "string" && FROM.includes(from) ? [value, from as SettingFrom] : [null, null];
+  const [model, modelFrom] = pair(source?.model, source?.modelFrom);
+  const [effort, effortFrom] = pair(source?.effort, source?.effortFrom);
+  const [thinking, thinkingFrom] = pair(source?.thinking, source?.thinkingFrom);
   return { model, modelFrom, effort, effortFrom, thinking, thinkingFrom };
 }

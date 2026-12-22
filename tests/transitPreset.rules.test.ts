@@ -830,7 +830,10 @@ test("{ path } must be a directory holding roster.yaml, or a file named roster.y
 
 test("{ path } to roster.yaml itself, or to its directory, normalises to both", async () => {
   mkdirSync(path.join(DIR, "real-roster"), { recursive: true });
-  writeFileSync(path.join(DIR, "real-roster", "roster.yaml"), "roster_version: 1\nmembers: []\n");
+  writeFileSync(
+    path.join(DIR, "real-roster", "roster.yaml"),
+    "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/lead\n    version: 0.1.0\n    entry: true\n",
+  );
   const text = edit([ROSTER, "      roster: { path: real-roster/roster.yaml }\n"]).replace(
     "  - name: Done\n    executor: null\n    advance_on: manual\n",
     "  - name: Done\n    executor:\n      type: roster\n      roster: { path: ./real-roster/ }\n      template: brief.md\n" +

@@ -1,4 +1,4 @@
-// Tracks, exits and addresses (T1, and ADR 0017 d inside a track): each rule is shown by the
+// Tracks, exits and addresses (T1, and a roster's workspace inside a track): each rule is shown by the
 // tracks fixture with one edit, and where the rule has a way to satisfy it, that loads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -206,39 +206,18 @@ test("a stage with neither executor nor tracks", async () => {
   assert.equal(issue.message, "a stage needs executor or tracks; write executor: null for a stage where nothing runs");
 });
 
-test("a mur roster on a fan_out track that would get a workspace; with workspace_provider none on the track it loads", async () => {
-  const issue = await issueOn(edit([PANEL_PROVIDER, ""]), { stage: "Panel", track: "security", field: "executor.roster" });
-  assert.ok(issue.message.startsWith("a mur roster launches with mur run --roster, which refuses --workdir"), issue.message);
-  assert.ok(issue.message.includes("This track would get a tmpdir workspace (workspace_provider set at board level)."), issue.message);
-  assert.ok(issue.message.endsWith("(ADR 0017 d)"));
-
-  const fixed = edit([PANEL_PROVIDER, ""], ["      - name: security\n", "      - name: security\n        workspace_provider: { type: none }\n"]);
-  const { preset } = await load(fixed);
-  const panel = preset.stages[4];
-  assert.ok(panel.work.kind === "tracks");
-  assert.equal(panel.effectiveWorkspaceProvider.type, "tmpdir");
-  assert.deepEqual(
-    panel.work.tracks.map((t) => [t.name, t.effectiveWorkspaceProvider.type]),
-    [
-      ["security", "none"],
-      ["style", "tmpdir"],
-    ],
-  );
-});
-
-test("a mur roster's workspace set on the stage and on the track is named as such", async () => {
-  const onStage = await issueOn(edit([PANEL_PROVIDER, "    workspace_provider: { type: object-prefix }\n"]), {
-    stage: "Panel",
-    track: "security",
-    field: "executor.roster",
-  });
-  assert.ok(onStage.message.includes("would get an object-prefix workspace (workspace_provider set on the stage)"), onStage.message);
-  const onTrack = await issueOn(edit(["      - name: security\n", "      - name: security\n        workspace_provider: { type: tmpdir }\n"]), {
-    stage: "Panel",
-    track: "security",
-    field: "executor.roster",
-  });
-  assert.ok(onTrack.message.includes("(workspace_provider set on the track)"), onTrack.message);
+test("a mur roster on a fan_out track takes the workspace it would get, from the board, the stage or the track (ADR 0022)", async () => {
+  for (const text of [
+    edit([PANEL_PROVIDER, ""]),
+    edit([PANEL_PROVIDER, "    workspace_provider: { type: object-prefix }\n"]),
+    edit(["      - name: security\n", "      - name: security\n        workspace_provider: { type: tmpdir }\n"]),
+  ]) {
+    const { preset } = await load(text);
+    const panel = preset.stages[4];
+    assert.ok(panel.work.kind === "tracks");
+    const security = panel.work.tracks.find((t) => t.name === "security")!;
+    assert.notEqual(security.effectiveWorkspaceProvider.type, "none");
+  }
 });
 
 // ── max_rounds on a branch track's own entry and a fan_out stage's exits ────

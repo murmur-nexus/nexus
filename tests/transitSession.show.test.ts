@@ -66,6 +66,7 @@ const sesRun = (over: Partial<CardRun> = {}): CardRun => ({
   effortFrom: null,
   thinking: null,
   thinkingFrom: null,
+  entrySessionId: null,
   ...over,
 });
 const frmRun = (over: Partial<CardRun> = {}) => sesRun({ id: { kind: "formation", formationId: FRM }, ...over });

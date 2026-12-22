@@ -145,6 +145,7 @@ describe("nexus transit attach refuses a doorless run before any screen", () => 
     effortFrom: null,
     thinking: null,
     thinkingFrom: null,
+    entrySessionId: null,
   };
 
   test("a single doorless capsule", async () => {

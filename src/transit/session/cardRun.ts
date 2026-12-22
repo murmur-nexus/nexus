@@ -44,15 +44,17 @@ export interface CardRun {
   output: string | null;
   /**
    * The conversation context the run went under, `payload.contextId` of that
-   * `card-claimed` event; null when it has none (a team, a script) or none names the run.
+   * `card-claimed` event; null when it has none (a script, a team launched before nexus named
+   * its lead's conversation) or none names the run.
    */
   contextId: string | null;
   /** All null for a run not launched yet. */
   timing: CardRunTiming;
   /**
    * The model the run launched with, `payload.model` of its `capsule-spawned`: the preset's
-   * `executor.model` or the manifest's `inference.model`. Null for a team, a script, a run not
-   * launched yet, and a run recorded before the model was.
+   * `executor.model` or the manifest's `inference.model`; for a team, its lead's, from the
+   * `memberSettings` of its `formation-start`. Null for a script, a run not launched yet, and a
+   * run recorded before the model was.
    */
   model: string | null;
   /** Where `model` came from; null exactly when `model` is. */
@@ -69,6 +71,12 @@ export interface CardRun {
   thinking: string | null;
   /** Where `thinking` came from; null exactly when `thinking` is. */
   thinkingFrom: SettingFrom | null;
+  /**
+   * The session whose conversation a retry continues: a single capsule's own session, or the
+   * session marked `entry: true` in a team's `formation-start` `sessions`. Null for a script,
+   * a run not launched yet, and a team whose start recorded no sessions.
+   */
+  entrySessionId: string | null;
 }
 
 function runIdOf(lease: Lease): CardRunId | null {
@@ -140,6 +148,15 @@ export async function cardRuns(board: BoardService, card: Card): Promise<CardRun
     return runInferenceOf(id.kind, payload ?? {});
   };
 
+  const entrySessionOf = (id: CardRunId): string | null => {
+    if (id.kind === "session") return id.sessionId;
+    if (id.kind !== "formation") return null;
+    const sessions = (newest(START_KIND.formation, id)?.payload as Record<string, unknown> | null)?.sessions;
+    if (!Array.isArray(sessions)) return null;
+    const entry = sessions.find((s): s is Record<string, unknown> => typeof s === "object" && s !== null && (s as { entry?: unknown }).entry === true);
+    return typeof entry?.sessionId === "string" ? entry.sessionId : null;
+  };
+
   type Claim = Pick<CardRun, "workspace" | "output" | "contextId">;
   const none: Claim = { workspace: null, output: null, contextId: null };
   const claimOf = (id: CardRunId): Claim => {
@@ -165,7 +182,8 @@ export async function cardRuns(board: BoardService, card: Card): Promise<CardRun
     const claim = id === null ? none : claimOf(id);
     const timing = id === null ? NO_TIMING : timingOf(id);
     const model = id === null ? NO_RUN_INFERENCE : inferenceOf(id);
-    runs.push({ address: lease.track, live: isLive, id, acquiredAt: lease.acquiredAt, ...claim, timing, ...model });
+    const entrySessionId = id === null ? null : entrySessionOf(id);
+    runs.push({ address: lease.track, live: isLive, id, acquiredAt: lease.acquiredAt, ...claim, timing, ...model, entrySessionId });
   }
   return runs.sort((a, b) => Number(b.live) - Number(a.live) || (b.acquiredAt ?? -Infinity) - (a.acquiredAt ?? -Infinity));
 }

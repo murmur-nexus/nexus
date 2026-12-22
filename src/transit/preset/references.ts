@@ -7,6 +7,7 @@ import path from "node:path";
 
 import { q, type IssueSink, type PresetIssue, type Scope } from "./errors.js";
 import { isReportTool, manifestArtifactNames, manifestInference } from "./manifest.js";
+import { readRoster, RosterReadError } from "./rosterMembers.js";
 import { findPlaceholders, readTemplate, type TemplateRead } from "./templates.js";
 import { TEMPLATE_PLACEHOLDERS, type Preset } from "./types.js";
 import type { PendingRoster } from "./validate.js";
@@ -86,8 +87,10 @@ export function checkReferences(draft: Preset, pending: readonly PendingRoster[]
         sink.add(scope, ["executor", "roster", "path"], `no file or directory at ${q(ref.abs)}`);
       } else if (found.isDirectory()) {
         const file = path.join(ref.abs, "roster.yaml");
-        if (stat(file)?.isFile() === true) executor.roster = { kind: "roster", dir: ref.abs, file };
-        else sink.add(scope, ["executor", "roster", "path"], `${q(ref.abs)} holds no roster.yaml; a mur roster is the directory holding roster.yaml`);
+        if (stat(file)?.isFile() === true) {
+          executor.roster = { kind: "roster", dir: ref.abs, file };
+          checkRosterMembers(scope, file, sink);
+        } else sink.add(scope, ["executor", "roster", "path"], `${q(ref.abs)} holds no roster.yaml; a mur roster is the directory holding roster.yaml`);
       } else if (path.basename(ref.abs) !== "roster.yaml") {
         sink.add(
           scope,
@@ -96,6 +99,7 @@ export function checkReferences(draft: Preset, pending: readonly PendingRoster[]
         );
       } else {
         executor.roster = { kind: "roster", dir: path.dirname(ref.abs), file: ref.abs };
+        checkRosterMembers(scope, ref.abs, sink);
       }
     } else if (ref?.form === "manifest") {
       if (stat(ref.abs)?.isFile() !== true) sink.add(scope, ["executor", "roster", "manifest"], `no manifest file at ${q(ref.abs)}`);
@@ -109,6 +113,27 @@ export function checkReferences(draft: Preset, pending: readonly PendingRoster[]
   const hasIssue = (scope: Scope) =>
     sink.issues.some((i) => i.stage === scope.stage && i.track === scope.track && i.field.startsWith("executor"));
   return reportWarnings(draft, pending, sink, hasIssue);
+}
+
+/**
+ * The roster's members: one issue when roster.yaml cannot be run as written, else one for each
+ * `source:` member whose folder holds no murmur.yaml. A missing murmur.lock is mur's to refuse
+ * at launch (E-ROS-007), and provisioning writes it.
+ */
+function checkRosterMembers(scope: Scope, file: string, sink: IssueSink): void {
+  let read;
+  try {
+    read = readRoster(file);
+  } catch (err) {
+    if (!(err instanceof RosterReadError)) throw err;
+    sink.add(scope, ["executor", "roster", "path"], err.message);
+    return;
+  }
+  for (const member of read.members) {
+    if (member.form === "source" && stat(member.manifest)?.isFile() !== true) {
+      sink.add(scope, ["executor", "roster", "path"], `${file}: member ${member.name}: source ${q(member.source)} holds no murmur.yaml (looked for ${member.manifest})`);
+    }
+  }
 }
 
 /** The roster executor keys that replace a setting in the manifest's `inference:` block. */

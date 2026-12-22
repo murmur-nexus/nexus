@@ -48,14 +48,14 @@ test("launchFormation: one ps --json read gives the peers' records directories; 
   fs.writeFileSync(briefingFile, "go");
   const dirs = teamRun(stub, rosterDir);
   let from = stub.calls().length;
-  const team = await sdkRunLauncher().launchFormation({ rosterDir, deadlineSecs: 30, briefingFile });
+  const team = await sdkRunLauncher().launchFormation({ rosterDir, workdir: null, contextId: "ctx-team", deadlineSecs: 30, briefingFile });
   assert.equal(psCalls(stub, from), 1);
   assert.deepEqual(team.sessions.map((s) => [s.member, s.recordsDir]), [["lead", `/nowhere/${LEAD_SESSION}`], ["worker-a", dirs.a], ["worker-b", dirs.b]]);
   await team.ended;
 
   stub.setRun(rosterDir, { sessionId: LEAD_SESSION });
   from = stub.calls().length;
-  const alone = await sdkRunLauncher().launchFormation({ rosterDir, deadlineSecs: 30, briefingFile });
+  const alone = await sdkRunLauncher().launchFormation({ rosterDir, workdir: null, contextId: "ctx-team", deadlineSecs: 30, briefingFile });
   assert.equal(psCalls(stub, from), 0, "a team with no peers reads no listing");
   assert.equal(alone.sessions.length, 1);
   await alone.ended;
@@ -63,7 +63,7 @@ test("launchFormation: one ps --json read gives the peers' records directories; 
 
   stub = installMurStub({ commands: { ps: { exit: 1, stderr: "error[E-RUN-099]: cannot list\n" } } });
   teamRun(stub, rosterDir);
-  const refused = await sdkRunLauncher().launchFormation({ rosterDir, deadlineSecs: 30, briefingFile });
+  const refused = await sdkRunLauncher().launchFormation({ rosterDir, workdir: null, contextId: "ctx-team", deadlineSecs: 30, briefingFile });
   assert.deepEqual(
     refused.sessions.map((s) => [s.member, s.recordsDir, s.capsule, s.version, s.workdirRoot]),
     [

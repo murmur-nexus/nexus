@@ -1790,11 +1790,58 @@ restart; got "merge"`.
 
 | `type` | Keys |
 |---|---|
-| `roster` | `roster`: one of `{ manifest: <murmur.yaml> }`, `{ capsule: <name>, version: <version> }` or `{ path: <roster folder> }`. `template`: the briefing template, required. `stage_intent`: text for `{{ '{{stage_intent}}' }}`. `timeout_secs`. `model`, `effort` and `thinking`: the model, reasoning effort and thinking its runs use, with `{ manifest }` only; see [Choosing the model, effort and thinking for a stage or track](#choosing-the-model-for-a-stage-or-track) |
+| `roster` | `roster`: one of `{ manifest: <murmur.yaml> }`, `{ capsule: <name>, version: <version> }` or `{ path: <roster folder> }` (a [team](#a-team-stage)). `template`: the briefing template, required. `stage_intent`: text for `{{ '{{stage_intent}}' }}`. `timeout_secs`. `model`, `effort` and `thinking`: the model, reasoning effort and thinking its runs use, with `{ manifest }` only; see [Choosing the model, effort and thinking for a stage or track](#choosing-the-model-for-a-stage-or-track) |
 | `script` | `apply` and `reverse`: shell scripts run on the host in the card's workspace. `timeout_secs`. `apply` exiting 0 is a success; exiting 99 sends the card back on a stage that [routes its refusal](#sending-a-card-back-from-a-script-stage); any other end stalls the card |
 
 A script runs outside any capsule, with your environment and credentials, so a preset is trusted
 like any code in the repository.
+
+### A team stage { #a-team-stage }
+
+`roster: { path: <folder> }` runs the team that folder's `roster.yaml` declares, with
+`mur run --roster`. It runs as a single capsule does: in any workspace provider, with the card's
+conversation, and with its verdict from the report of its lead, the member marked `entry: true`.
+
+```yaml
+# rosters/build/roster.yaml
+roster_version: 1
+members:
+  - name: lead
+    source: ../../capsules/build      # a folder holding murmur.yaml and murmur.lock
+    entry: true
+    model: opus
+    effort: high
+  - name: reviewer
+    capsule: local/reviewer           # an installed capsule
+    version: "0.2.0"
+```
+
+| Member key | What it sets |
+|---|---|
+| `name` | The member's name: a lowercase letter, then up to 31 lowercase letters, digits and `-` |
+| `source` | A folder holding `murmur.yaml` and `murmur.lock`, relative to the folder holding `roster.yaml`. Not with `capsule` |
+| `capsule`, `version` | An installed capsule and its exact version. Not with `source` |
+| `entry: true` | The lead, on exactly one member |
+| `model`, `effort`, `thinking` | What the member runs with, in place of its manifest's `inference:` values. A `model` drops the manifest's `effort` and `thinking` unless the member sets them too |
+| `reads_lead` | Whether the member reads the lead's conversation |
+
+| | A team stage |
+|---|---|
+| The lead | Works in the card's workspace (`--workdir`) under the card's conversation (`--context`). Without a workspace, it works in the roster's folder |
+| The other members | Each works in its own folder under `~/.murmur/formations/` and starts fresh each run |
+| `executor.model`, `effort`, `thinking` | Refused: set them on the member in `roster.yaml` |
+| [`nexus transit retry`](cli.md) | Continues the lead's conversation when its manifest is `lifecycle.conversation: threaded` |
+| `nexus transit resume` | Refused: `mur run --roster` takes no `--resume` |
+| `nexus transit logs` | `formation-start` and `capsule-starting` show each member's model, effort and thinking, and where each came from: `roster`, `manifest`, or `model set by its capsule` |
+| Login, preflight `credentials`, `commit_identity` warnings, provisioning | Read each `source:` member's `murmur.yaml` |
+| Report kinds | Read from the lead's `murmur.yaml` when the lead is a `source:` member |
+| The board's content hash | Covers `roster.yaml` and every file in each `source:` folder, less `.murmur/`, `workdir/` and `.git/` |
+| The `mur` it runs | 0.18.0 or later: the start of `run`, `tick` and `daemon` refuses a `mur` whose `mur run --roster` takes no `--workdir` or `--context`. A package that binds a team states it in [`requires`](#the-versions-a-package-needs) |
+
+A `roster.yaml` that nexus cannot read stops the preset from loading, with one problem that names
+the file, the member and what is wrong, such as `rosters/build/roster.yaml: member lead: source
+"../../capsules/build" holds no murmur.yaml`. A missing `murmur.lock` is left to `mur`, which
+refuses the run.
 
 ### Choosing the model, effort and thinking for a stage or track { #choosing-the-model-for-a-stage-or-track }
 
@@ -1871,7 +1918,7 @@ unless the executor sets them too.
 | `roster: { manifest: … }`, the manifest has an `inference:` block | Used |
 | `roster: { manifest: … }`, the manifest has no `inference:` block | Refused: the capsule runs no model |
 | `roster: { capsule: …, version: … }` | Refused: the manifest is inside the installed artifact |
-| `roster: { path: … }` | Refused: each team member runs its own manifest's settings |
+| `roster: { path: … }` | Refused: set each member's `model`, `effort` and `thinking` in `roster.yaml` |
 | `type: script` | Refused: a script runs no model |
 
 The values:
@@ -2310,6 +2357,15 @@ nexus transit preset install: my-board 1.0.0 needs mur 0.16.0 or later and this 
 nothing was written
 ```
 
+A package whose preset binds a [team stage](#a-team-stage) must set `mur: ">=0.18.0"` or later:
+0.18.0 is the first `mur` whose `mur run --roster` gives the lead the card's workspace and
+conversation. `preset install` refuses one that does not:
+
+```
+nexus transit preset install: preset.yaml: stage "Build" binds a roster, whose lead takes its work folder and conversation from mur run --roster --workdir/--context; set requires: { mur: ">=0.18.0" } in package.yaml (mur 0.18.0 is the first release that has them)
+nothing was written
+```
+
 `requires` belongs to an install, and stands in `package.yaml`.
 [`min_nexus_version`](#min_nexus_version) and [`mur_version`](#mur_version) belong to a running
 board, and stand in the preset file. `min_nexus_version` is compared each time a driver starts, and
@@ -2496,7 +2552,7 @@ When the commit cannot be made:
 
 | Case | What happens |
 |---|---|
-| The address works in a `tmpdir`, `git-worktree` or other non-`git-clone` workspace, or runs a mur roster | Refused when the canary files are checked: `[[canary.steer]] <n> commit: "<address>" works in a <type> workspace; a steer commits only in a git-clone workspace` |
+| The address works in a `tmpdir`, `git-worktree` or other non-`git-clone` workspace | Refused when the canary files are checked: `[[canary.steer]] <n> commit: "<address>" works in a <type> workspace; a steer commits only in a git-clone workspace` |
 | The steer has `commit` but no `files` or `patch` (only `write`, or nothing) | Refused when the canary files are checked: `[[canary.steer]] <n> commit needs something to commit: files or patch (a write copy is never committed)` |
 | A `files` path is git-ignored in `proving/project/` | Refused when the canary files are checked, one line per path: `[[canary.steer]] <n> files "<path>" is git-ignored in the test project; a steer's commit never adds a git-ignored file: drop it from files, or drop commit` |
 | The `patch` adds a git-ignored path, and its name has no `{number}` or `{card_id}` | Refused when the canary files are checked: `[[canary.steer]] <n> patch "<file>" adds "<path>", which is git-ignored in the test project; a steer's commit never adds a git-ignored file: drop it from the patch, or drop commit`. A patch named with a placeholder is read only at run time; its ignored paths are left out of the commit and listed as `left out:` |

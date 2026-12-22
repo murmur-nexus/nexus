@@ -21,6 +21,22 @@ the **lead**, receives the team's task and hands parts of it to the others.
 Each member's row says what it is doing, read from its own door: `working`, `waiting for input`,
 `idle`, `not answering` or `ended`.
 
+## Teams on a Transit board
+
+A Transit stage bound by `roster: { path }` runs a team on each card, as a stage bound by one
+manifest runs a capsule. The lead works in the card's workspace and under the card's conversation,
+and its report decides where the card goes.
+
+| | On a team stage |
+|---|---|
+| Members | Each a published capsule (`capsule` and `version`) or a private one (`source:`, a folder beside `roster.yaml`) |
+| Model and effort | Each member's, set in `roster.yaml` or taken from its own `murmur.yaml`; `nexus transit logs` shows both and where each came from |
+| `nexus transit retry` | Continues the lead's conversation |
+| `nexus transit resume` | Refused; it points at `retry` |
+| The `mur` it needs | 0.18.0 or later |
+
+See [A team stage](../reference/preset.md#a-team-stage) for the `roster.yaml` keys.
+
 ## Watching is not steering
 
 Watching a member shows its work and sends nothing. Steering sends it a message, and nexus asks

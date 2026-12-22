@@ -40,7 +40,7 @@ function card(over: Partial<Card> = {}): Card {
 }
 
 function run(over: Partial<CardRun> = {}): CardRun {
-  return { address: "Build", live: true, id: { kind: "session", sessionId: SES }, acquiredAt: 1, workspace: null, output: null, contextId: null, timing: { startedAt: null, readyAt: null, endedAt: null }, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null, ...over };
+  return { address: "Build", live: true, id: { kind: "session", sessionId: SES }, acquiredAt: 1, workspace: null, output: null, contextId: null, timing: { startedAt: null, readyAt: null, endedAt: null }, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null, entrySessionId: null, ...over };
 }
 const teamRun = (over: Partial<CardRun> = {}) => run({ id: { kind: "formation", formationId: FRM }, ...over });
 

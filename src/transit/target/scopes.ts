@@ -68,7 +68,17 @@ export function neededScopes(preset: Preset, projectDir: string): string[] {
       add(capsule.installed.capsule);
     } else if (capsule.kind === "roster" && capsule.dir !== null) {
       const members = rosterMembers(capsule.dir);
-      if (typeof members !== "string") for (const m of members) add(m.capsule);
+      if (typeof members === "string") continue;
+      for (const m of members) {
+        if (m.form === "installed") add(m.capsule);
+        else {
+          try {
+            for (const name of manifestArtifactNames(fs.readFileSync(m.manifest, "utf8"))) add(name);
+          } catch {
+            // mur's doctor reports a member manifest it cannot read.
+          }
+        }
+      }
     }
   }
   return [...out].sort();

@@ -136,6 +136,21 @@ function runSetting(p: Payload, key: "effort" | "thinking"): string | null {
   return value === null ? null : `${key} ${value}${from === null ? "" : ` (${from})`}`;
 }
 
+/**
+ * One field per roster member a team start recorded in `memberSettings`, the entry member first:
+ * `<name>: model <id> (<from>), effort <word> (<from>), thinking <v> (<from>)`, leaving out what
+ * is null, or `<name>: model set by its capsule` when nothing is. None for an event without it.
+ */
+function memberFields(p: Payload): string[] {
+  if (!Array.isArray(p.memberSettings)) return [];
+  const members = p.memberSettings.filter((m): m is Payload => typeof m === "object" && m !== null && typeof (m as Payload).name === "string");
+  const ordered = [...members.filter((m) => m.entry === true), ...members.filter((m) => m.entry !== true)];
+  return ordered.map((m) => {
+    const parts = [runModel(m), runSetting(m, "effort"), runSetting(m, "thinking")].filter((x): x is string => x !== null);
+    return `${m.name as string}: ${parts.length === 0 ? "model set by its capsule" : parts.join(", ")}`;
+  });
+}
+
 /** `<label> <value>`, or null when the value is. */
 function label(text: string, value: string | null): string | null {
   return value === null ? null : `${text} ${value}`;
@@ -440,7 +455,15 @@ const moved: EventFormatter = (p) => ({
 export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> = {
   // ── execution ──
   "formation-start": (p) => ({
-    fields: fields(address(p), fence(p), str(p.formationId), count(p.members, "member"), label("roster", str(p.roster)), launch(p.launchMs)),
+    fields: fields(
+      address(p),
+      fence(p),
+      str(p.formationId),
+      count(p.members, "member"),
+      label("roster", str(p.roster)),
+      launch(p.launchMs),
+      ...memberFields(p),
+    ),
   }),
   "formation-stop": runEnded,
   "capsule-starting": (p) => ({
@@ -455,6 +478,7 @@ export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> =
       runSetting(p, "thinking"),
       label("roster", str(p.roster)),
       count(p.members, "member"),
+      ...memberFields(p),
     ),
   }),
   "capsule-spawned": (p) => ({

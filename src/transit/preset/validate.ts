@@ -371,8 +371,6 @@ class Validator {
   /** The authored `card_fields` by name, for `skip_if`'s select options. */
   private fieldDecls = new Map<string, CardFieldDecl>();
   private boardProvider: WorkspaceProvider | null = null;
-  /** The provider written on the stage being read, for its executors' workspace rule. */
-  private stageProvider: WorkspaceProvider | null = null;
 
   constructor(private readonly ctx: ValidateContext) {
     this.sink = ctx.sink;
@@ -1351,7 +1349,6 @@ class Validator {
 
     stage.workspaceProvider = this.provider(scope, ["workspace_provider"], raw.workspace_provider);
     stage.effectiveWorkspaceProvider = stage.workspaceProvider ?? this.boardProvider ?? noWorkspace();
-    this.stageProvider = stage.workspaceProvider;
 
     // What runs here: nothing, one executor, or tracks.
     const hasExecutor = has(raw, "executor");
@@ -1914,7 +1911,7 @@ class Validator {
     if (!has(item, "executor") || item.executor === null) {
       this.add(scope, ["executor"], "a track needs an executor (type: roster or type: script); it cannot be null");
     } else {
-      const executor = this.executor(scope, ["executor"], item.executor, "track", track);
+      const executor = this.executor(scope, ["executor"], item.executor, "track");
       if (executor !== null) {
         track.executor = executor;
         type = executor.type;
@@ -1926,8 +1923,7 @@ class Validator {
 
   // ── Executors ────────────────────────────────────────────────────────────
 
-  /** `track` is set for a track's executor, so the workspace rule reads the track's provider. */
-  private executor(scope: Scope, rel: YamlPath, value: unknown, where: "stage" | "track", track?: Track): Executor | null {
+  private executor(scope: Scope, rel: YamlPath, value: unknown, where: "stage" | "track"): Executor | null {
     if (!isObj(value)) {
       const nullable = where === "stage" ? ", or null for a stage where nothing runs" : "";
       this.add(scope, rel, `executor must be a mapping with type: roster or type: script${nullable}; got ${describe(value)}`);
@@ -1982,7 +1978,6 @@ class Validator {
       effort,
       thinking,
     };
-    if (ref?.form === "path") this.rosterWorkspace(scope, [...rel, "roster"], where, track);
     this.pending.push({ scope, executor, ref, template });
     return executor;
   }
@@ -1993,7 +1988,11 @@ class Validator {
    */
   private inferenceForm(scope: Scope, rel: YamlPath, key: string, ref: DraftRosterRef | null): boolean {
     if (ref?.form === "path") {
-      this.add(scope, rel, `a mur roster's members each run their own manifest's ${key}; ${key} is set only on a single capsule bound by roster: { manifest: … }`);
+      this.add(
+        scope,
+        rel,
+        `a roster sets each member's ${key} in roster.yaml (members[].${key}); executor.${key} is set only on a single capsule bound by roster: { manifest: … }`,
+      );
       return false;
     }
     if (ref?.form === "installed") {
@@ -2064,34 +2063,6 @@ class Validator {
       return null;
     }
     return setting as ThinkingSetting;
-  }
-
-  /** ADR 0017 d: `mur run --roster` cannot give its entry member a workdir, so a mur roster gets no workspace. */
-  private rosterWorkspace(scope: Scope, rel: YamlPath, where: "stage" | "track", track?: Track): void {
-    const stageRaw = this.stageProvider;
-    let provider: WorkspaceProvider;
-    let source: string;
-    if (track?.workspaceProvider) {
-      provider = track.workspaceProvider;
-      source = "on the track";
-    } else if (stageRaw) {
-      provider = stageRaw;
-      source = "on the stage";
-    } else if (this.boardProvider) {
-      provider = this.boardProvider;
-      source = "at board level";
-    } else {
-      return;
-    }
-    if (provider.type === "none") return;
-    this.add(
-      scope,
-      rel,
-      "a mur roster launches with mur run --roster, which refuses --workdir: its entry member works in the roster " +
-        "directory and each peer in its own directory under ~/.murmur/formations/. " +
-        `This ${where} would get ${/^[aeiou]/.test(provider.type) ? "an" : "a"} ${provider.type} workspace (workspace_provider set ${source}). ` +
-        "Set workspace_provider: { type: none } on it, or bind a single capsule ({ manifest } or { capsule, version }) (ADR 0017 d)",
-    );
   }
 
   private rosterRef(scope: Scope, rel: YamlPath, value: unknown): DraftRosterRef | null {

@@ -148,10 +148,10 @@ export function checkCardResume(
   }
   if (id.kind === "formation") {
     return refused(
-      `card ${n} ran as team ${id.formationId} at ${run.address}, and mur cannot relaunch a team under a session ` +
-        "(mur run --roster refuses --resume), so there is no session to resume",
-      "it ran as a team, which mur cannot relaunch under a session",
-      false,
+      `card ${n} ran as team ${id.formationId} at ${run.address}; mur run --roster takes no --resume, so there is no session to reopen. ` +
+        `nexus transit retry ${n} continues the lead's conversation`,
+      "it ran as a team, and mur run --roster takes no --resume",
+      true,
     );
   }
   const { sessionId } = id;
