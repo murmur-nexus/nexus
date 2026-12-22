@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.27.0
+# preset-runtime-rust-sdlc 0.28.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and

@@ -1,0 +1,32 @@
+version: 2
+name: "Packable"
+mode: transit
+workspace_provider: { type: tmpdir }
+stages:
+  - name: Backlog
+    executor: null
+    advance_on: manual
+  - name: Plan
+    executor:
+      type: roster
+      roster: { path: rosters/plan }
+      template: templates/briefing.md
+      stage_intent: "Plan it."
+    advance_on: executor_success
+  - name: Build
+    executor:
+      type: roster
+      roster: { path: rosters/build }
+      template: templates/briefing.md
+      stage_intent: "Build it."
+    advance_on: executor_success
+  - name: Route
+    executor:
+      type: script
+      apply: "bash scripts/route.sh {{ param.repo }}"
+      reverse: "true"
+      timeout_secs: 60
+    advance_on: executor_success
+  - name: Done
+    executor: null
+    advance_on: manual

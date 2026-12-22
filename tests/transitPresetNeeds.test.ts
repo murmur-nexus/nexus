@@ -219,7 +219,7 @@ test("S2: preset-runtime-rust-sdlc with the set2-http transport", async () => {
   assert.deepEqual(manifests(doc), [...set2, "capsules/github/murmur.yaml"]);
   for (const c of doc.capsules.slice(0, 5)) assert.equal(c.driver?.artifact, "murmur/driver-anthropic");
   assert.deepEqual(doc.credentials, [
-    { name: "ANTHROPIC_API_KEY", declaredAs: [], manifests: set2 },
+    { name: "ANTHROPIC_API_KEY", declaredAs: ["anthropic"], manifests: set2 },
     { name: "GITHUB_TOKEN", declaredAs: ["github"], manifests: ["capsules/set2-http/shipper/murmur.yaml", "capsules/github/murmur.yaml"] },
   ]);
   assert.deepEqual(doc.harnessLogins, []);

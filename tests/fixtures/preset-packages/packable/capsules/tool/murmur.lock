@@ -1,0 +1,7 @@
+lock_version: 3
+artifacts:
+- name: murmur/tool-github
+  resolved_version: 0.18.0
+  sha256:
+    any: 5555555555555555555555555555555555555555555555555555555555555555
+  origin: operator

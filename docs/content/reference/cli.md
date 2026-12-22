@@ -576,7 +576,7 @@ picks up any edit to it. The package format is in
 
 | Argument or flag | Effect |
 |---|---|
-| `<source>` | A folder (the package), a file inside one (its folder is the package), or `<name>` / `<name>@<version>`: a package in the `presets/transit/` of a nexus run from its repository. The npm package holds no presets: clone `https://github.com/murmur-nexus/nexus` and give the folder. `<presets>` in the examples is that clone's `presets/transit` folder |
+| `<source>` | A folder (the package), a file inside one (its folder is the package), `<name>` / `<name>@<version>`: a package in the `presets/transit/` of a nexus run from its repository, or a [packed preset](#installing-a-packed-preset): a `<file>.mur.zip`, or `<scope>/<name>@<version>` as `mur install -g` stored it. The npm package holds no presets: clone `https://github.com/murmur-nexus/nexus` and give the folder, or install a packed one. `<presets>` in the examples is that clone's `presets/transit` folder |
 | `--set <name>=<value>` | Gives a parameter's value. Repeatable. A [list](preset.md#parameters) takes its items separated by commas or spaces, and `--set <name>=` empties it |
 | `--credential <name>=<VARIABLE>` | Names the variable this board reads a [credential](preset.md#credentials) from, such as `--credential github=GITHUB_TOKEN_FORGE`. Repeatable, once per credential |
 | `--yes` | Asks nothing: every parameter with no other value takes its default |
@@ -687,6 +687,11 @@ environment variable holds a non-blank value, the places mur reads it from. A cr
 not set never stops the install and never changes its exit code: the `credentials` section says
 `not set` and `left to do` gives the command to set it.
 
+A credential with a [`when`](preset.md#credentials) is reported, checked and listed under `left to
+do` only when the values select it, such as `anthropic` of `preset-runtime-rust-sdlc` with
+`--set transport=set2-http`. Every credential is still written into the files that name it, and
+recorded.
+
 #### What it prints
 
 ```text
@@ -719,7 +724,7 @@ left to do
 |---|---|
 | first line | The package, its version and the target, then `first install`, `upgrade from <version>` or `reinstall` |
 | `parameters` | Each value, `none` for an empty [list](preset.md#parameters), and where it came from: `--set`, `recorded`, `answer`, `$<NAME>`, `from origin`, `from origin HEAD`, `from git user.email` or `default`, followed by `· this machine` for a [machine value](#values-that-belong-to-one-machine). An `auto` value shows what this host gave it: `auto, no limit` for `auto: cpu`, `auto, <bytes> from the host` for `auto: memory`, or `auto, <bytes>, the default: this host gives no memory figure`. `forgotten <name>` for a recorded value the new version no longer declares |
-| `credentials` | Only when the package declares a credential. Each credential, its variable, where the variable came from (`--credential`, `recorded` or `default`) and `set` or `not set`. `forgotten <name>` for a recorded credential the new version no longer declares |
+| `credentials` | Only when the package declares a credential. Each credential the values select (one with a [`when`](preset.md#credentials) only when it holds), its variable, where the variable came from (`--credential`, `recorded` or `default`) and `set` or `not set`. `forgotten <name>` for a recorded credential the new version no longer declares |
 | `files` | One line per file (below), `created <dir>` for each folder a `create: true` path parameter made, then `not placed <path> (<n> files): placed only when <condition>` for each [`conditional_files`](preset.md#files-placed-only-for-some-values) entry these values leave out |
 | `git` | The lines added to the repository's `.git/info/exclude` (`excluded  <line>`), or `nothing to exclude: <file> already holds every line`. `tracked   <path>` for each machine file git already tracks. `not a git repository: <dir>; nothing excluded` outside git, or one `warning:` line when git or the exclude file fails; neither changes the exit code |
 | `artifacts` | Per roster: `done`, `failed` with the [error line](#install-error-line) of the command that failed, or `to do` with the reason. For each `source:` member, `mur install --frozen in <source>` when its folder has a `murmur.lock`, `mur install in <source>` without one; for an installed member, `mur install -g <capsule>@<version>` |
@@ -886,6 +891,42 @@ A recorded credential variable is kept the same way; `--credential` changes it.
 | 1 | Refused before writing; or, after placing, a file `blocked`, an artifact install failed, the preset did not load, or a capsule is not ready |
 | 2 | A usage error, including `--set` or `--credential` without `=`, or the same `--set` or `--credential` name twice |
 
+#### Installing a packed preset
+
+`preset install`, `preset needs` and `preset verify --package` take a packed preset as well as a
+folder:
+
+| Source | Where it is read |
+|---|---|
+| `<file>.mur.zip` | That file |
+| `<scope>/<name>@<version>` | `~/.murmur/artifacts/<scope>/<name>/<version>/<name>-<version>.mur.zip`, where `mur install -g` stores it; else the same under `<project>/.murmur/artifacts/`. `mur install <file>` stores a local file under the scope `local` |
+
+A bare `<name>[@<version>]` stays a package of `presets/transit/`. Before any value is filled, the
+archive is checked whole, and refused when any check fails:
+
+1. the `<name>-<version>.sha256` beside it, when there is one, holds its sha256;
+2. every entry passes mur's rules: no absolute name, no `..`, no link, no two entries naming one
+   path, no more than 500 MiB unpacked (or `MURMUR_MAX_ARTIFACT_DECOMPRESSED_BYTES`), stored or
+   deflated only;
+3. its `murmur.yaml` declares `runtime: preset`, and it holds `package.yaml`;
+4. its `murmur.yaml` and `murmur-summary.json` are exactly what [`preset pack`](#packing-a-preset)
+   makes of its other files;
+5. a store reference names the package and version the archive holds.
+
+```text
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.28.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nothing was written
+```
+
+A reference with no version is refused with the versions the stores hold; one that is in neither
+store is refused naming both paths and the `mur install -g <reference>` that stores it. An accepted
+archive installs exactly as its folder would, and nexus records the archive's path, so a later [`preset verify`](#verifying-an-installed-preset), `nexus transit
+capacity` and a memory raise read the same archive again.
+
+Every member folder ships its `murmur.lock`, so the artifact step runs `mur install --frozen` in
+each. mur refuses a pin outside `registry.scopes.allow` in `~/.murmur/config.yaml`: that member is
+reported `failed` with the scope, and the other members are pinned.
+
 #### Verifying an installed preset
 
 ```
@@ -903,7 +944,7 @@ or starts `mur`.
 | Flag | Effect |
 |---|---|
 | `--project <dir>` | The project whose `.nexus/transit/` is checked. Default: the current folder |
-| `--package <source>` | Also compare with this package: a folder, a file inside one, or `<name>[@<version>]`, as `preset install` takes it |
+| `--package <source>` | Also compare with this package: a folder, a file inside one, `<name>[@<version>]`, a `<file>.mur.zip` or `<scope>/<name>@<version>`, as `preset install` takes it. A packed preset is [checked whole](#installing-a-packed-preset) first |
 | `--set <name>=<value>` | With `--package` only: the value to render a parameter with in place of the recorded one. Repeatable |
 | `--json` | Print the result as one JSON document |
 
@@ -1033,7 +1074,7 @@ takes its `default`.
 
 | Argument or flag | Effect |
 |---|---|
-| `<source>` | The package, as [`preset install`](#installing-a-preset) takes it: a folder, a file inside one, or `<name>[@<version>]` |
+| `<source>` | The package, as [`preset install`](#installing-a-preset) takes it: a folder, a file inside one, `<name>[@<version>]`, a `<file>.mur.zip` or `<scope>/<name>@<version>`. A packed preset is [checked whole](#installing-a-packed-preset) first, and refused as install refuses it |
 | `--set <name>=<value>` | Gives a parameter's value. Repeatable, once per parameter |
 | `--project <dir>` | Uses the values the project in this folder [recorded](#what-the-project-recorded) |
 | `--repo <git url \| absolute path>` | Uses the values the git repository has [committed](#what-the-project-recorded). Takes what [`target provision --repo`](#cloning-the-project-repo) takes. Not together with `--project` |
@@ -1087,7 +1128,7 @@ Each entry of `credentials`:
 | Key | Value |
 |---|---|
 | `name` | The variable, such as `GITHUB_TOKEN` |
-| `declaredAs` | The names under [`credentials`](preset.md#credentials) in `package.yaml` read from this variable: the one the project recorded, with `--project` or `--repo`, else the credential's `default`. `--credential` can name another variable for these at install |
+| `declaredAs` | The names under [`credentials`](preset.md#credentials) in `package.yaml` read from this variable: the one the project recorded, with `--project` or `--repo`, else the credential's `default`. `--credential` can name another variable for these at install. A credential whose `when` does not hold is left out; one whose `when` names a parameter with no value is listed, and that parameter is in `unresolved` |
 | `manifests` | The listed manifests with an `artifacts` entry whose `gateway.api_key` is `${NAME}`. Mur reads a variable in no other field, so a `${NAME}` elsewhere is not listed |
 
 Each entry of `harnessLogins`:
@@ -1200,6 +1241,56 @@ committed link: name a clone of it with `--project` instead.
 | A card's workspace | `<dir> is card <id>'s workspace, not a board's project; …`, which names where to run it instead |
 | A repository git cannot read, or not in 45 seconds | `the repository <url> could not be read: <why>` |
 | A committed record that is a link or a folder | `the repository <url>'s .nexus/transit/.preset-install.json is not a regular file` |
+
+### Packing a preset
+
+```
+nexus transit preset pack <source> [--out <dir>]
+```
+
+`preset pack` makes one artifact of a preset package: `<out>/<name>-<version>.mur.zip`. `mur install`
+stores the archive as it is and reads only its root `murmur.yaml`; nexus reads the rest when it
+[installs it](#installing-a-packed-preset). The same package gives the same bytes.
+
+| Argument or flag | Effect |
+|---|---|
+| `<source>` | A package folder, or `<name>[@<version>]` from `presets/transit/`. A packed preset or a store reference is a usage error |
+| `--out <dir>` | The folder the archive is written to. It must exist. Default: the current folder |
+
+```bash
+nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
+mur install -g dist/preset-runtime-rust-sdlc-0.28.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.28.0 --project ~/src/app
+```
+
+```text
+packed preset-runtime-rust-sdlc 0.28.0
+  /home/u/dist/preset-runtime-rust-sdlc-0.28.0.mur.zip
+  sha256:85f8fcc2e1c413c6f6ef3a782396dbcb26cb0c9d81c057e5580269d125226f44  223 files
+```
+
+What the archive holds is in [Packed presets](preset.md#packed-presets). A package that cannot be
+one artifact is refused, each problem on its own line after `nexus transit preset pack: `, and
+nothing is written:
+
+| Refused | Because |
+|---|---|
+| `package.yaml: name: <name> does not start with preset-; …` | A packed preset is named `preset-<name>` |
+| `package.yaml: name: <name> <why>, by mur's artifact name rule` | The name holds a character other than `a-z`, `0-9` and `-`, starts or ends with `-`, or is longer than 100 characters |
+| `package.yaml: version is required to pack` | The archive is named by its version |
+| `murmur.yaml: the package holds a root murmur.yaml; …`, and the same for `murmur-summary.json` | Pack makes both |
+| Any problem [`preset install`](#installing-a-preset) finds in the files | |
+| `<roster.yaml>: member <name>: the package holds no <folder>/murmur.lock; …` | Every capsule folder a roster or `script_capsules` names ships its `murmur.lock` |
+| `<folder>/murmur.lock: artifacts: pins no '<artifact>', which <folder>/murmur.yaml artifacts[<i>] names; …` | The lock must pin every artifact without `source:` |
+| `<folder>/murmur.lock: <artifact>: resolved_version <v> is not the version <w> that <folder>/murmur.yaml artifacts[<i>].version names; …` | The lock must pin it at the manifest's version |
+| `<file>: <field>: holds a template (…); an artifact's <name or version> is written out, never filled at install` | A manifest's `name` or `version`, an artifact's `name` or `version` |
+| `<roster.yaml>: members[<i>].<capsule or version>: holds a template (…); …` | A published member's `capsule` and `version` |
+| `<preset file>: stages[<i>].executor.roster.path: holds a template (…); …` | A preset binds the same roster folders whatever its values |
+| `<roster.yaml>: member <name>: source <path> lies outside the package; …` | |
+| `<roster.yaml>: members[<i>].source: <setting> is used in a roster source path, so it must declare its values: make it a select` | Only a `select` or a `boolean` setting may choose a member's folder: the summary lists one variant per value |
+| `<folder>/murmur.yaml: <pointer>: ${<NAME>} is read from the environment of whoever runs the capsule, and no credentials: entry of package.yaml declares it; …` | A capsule reads a key only through a [credential](preset.md#credentials), `{{ '${{{ credential.<name> }}}' }}` |
+
+Exits 0 when it packed, 1 when it refused, 2 on a usage error.
 
 ### Proving a preset
 

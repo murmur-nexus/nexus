@@ -71,9 +71,20 @@ export function capsuleKeyOf(roster: RunRoster): string {
 
 /** A manifest's `capabilities.resources` as written, `{}` when it has none; null when the file does not read or parse. */
 export function resourcesOf(manifestFile: string): Record<string, unknown> | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(manifestFile, "utf8");
+  } catch {
+    return null;
+  }
+  return resourcesOfText(text);
+}
+
+/** `resourcesOf` for a manifest's text. */
+export function resourcesOfText(text: string): Record<string, unknown> | null {
   let parsed: unknown;
   try {
-    parsed = parseYaml(fs.readFileSync(manifestFile, "utf8"));
+    parsed = parseYaml(text);
   } catch {
     return null;
   }

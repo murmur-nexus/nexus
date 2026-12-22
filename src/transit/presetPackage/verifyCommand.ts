@@ -204,12 +204,17 @@ export async function runPresetVerifyCommand(args: readonly string[], io: Transi
 
   let pkgCheck: PackageCheck | null = null;
   if (source !== null) {
-    const read = readPackageSource(source, { cwd: io.cwd, library: io.presetLibrary ?? defaultPresetLibrary() });
+    const read = readPackageSource(source, { cwd: io.cwd, library: io.presetLibrary ?? defaultPresetLibrary(), project: projectDir });
     if (!read.ok) return refuse({ code: "bad-package", lines: read.problems, exit: VERIFY_EXIT.nothingToCompare });
-    const pkg = read.pkg;
-    const rendered = await renderForBoard(pkg, record, { sets, projectDir, machine, host: hostProbeFor(io) });
-    if (!rendered.ok) return refuse({ code: "bad-package", lines: rendered.problems, exit: VERIFY_EXIT.nothingToCompare });
-    pkgCheck = checkAgainstPackage(transitDir, record, rendered.files, pkg, machine);
+    try {
+      const pkg = read.pkg;
+      const rendered = await renderForBoard(pkg, record, { sets, projectDir, machine, host: hostProbeFor(io) });
+      if (!rendered.ok) return refuse({ code: "bad-package", lines: rendered.problems, exit: VERIFY_EXIT.nothingToCompare });
+      // A packed preset is named by its archive: its files were read from a folder that is gone once this returns.
+      pkgCheck = { ...checkAgainstPackage(transitDir, record, rendered.files, pkg, machine), dir: read.archive ?? pkg.dir };
+    } finally {
+      read.release();
+    }
   }
   const files = checkInstalledFiles(transitDir, record, machine);
 

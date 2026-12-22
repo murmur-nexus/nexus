@@ -65,16 +65,21 @@ function parseFlags(args: readonly string[], home: string | undefined): NeedsFla
 
 /** What the package `flags` names needs, for the project they name when they name one. */
 async function needsOf(flags: NeedsFlags, io: TransitCliIo): Promise<PresetNeeds | { ok: false; problems: readonly string[] }> {
-  const source = readPackageSource(flags.source, { cwd: io.cwd, library: io.presetLibrary ?? defaultPresetLibrary() });
+  const projectDir = flags.project === null ? null : path.resolve(io.cwd, flags.project);
+  const source = readPackageSource(flags.source, { cwd: io.cwd, library: io.presetLibrary ?? defaultPresetLibrary(), project: projectDir, home: io.presetNeeds?.env?.HOME });
   if (!source.ok) return source;
-  if (flags.project === null && flags.repo === null) return presetNeeds(source.pkg, flags.sets);
-  const project = flags.repo !== null ? await recordOfRepo(flags.repo, io.presetNeeds) : recordOfFolder(path.resolve(io.cwd, flags.project!));
-  if (!project.ok) return project;
-  const refusal = project.record === null ? null : recordRefusal(source.pkg, project.record, project);
-  if (refusal !== null) return { ok: false, problems: [refusal.message] };
-  const needs = presetNeeds(source.pkg, flags.sets, project.record);
-  // A recorded value that is refused is printed, and may be a URL that holds a password.
-  return needs.ok ? needs : { ok: false, problems: needs.problems.map(redactUrl) };
+  try {
+    if (flags.project === null && flags.repo === null) return presetNeeds(source.pkg, flags.sets);
+    const project = flags.repo !== null ? await recordOfRepo(flags.repo, io.presetNeeds) : recordOfFolder(projectDir!);
+    if (!project.ok) return project;
+    const refusal = project.record === null ? null : recordRefusal(source.pkg, project.record, project);
+    if (refusal !== null) return { ok: false, problems: [refusal.message] };
+    const needs = presetNeeds(source.pkg, flags.sets, project.record);
+    // A recorded value that is refused is printed, and may be a URL that holds a password.
+    return needs.ok ? needs : { ok: false, problems: needs.problems.map(redactUrl) };
+  } finally {
+    source.release();
+  }
 }
 
 /** Runs `nexus transit preset needs`. Resolves with the exit code: 0 the document, 1 refused, 2 usage. */

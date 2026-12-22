@@ -1,0 +1,3 @@
+# Briefing
+
+{{ card }}

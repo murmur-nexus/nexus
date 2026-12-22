@@ -38,11 +38,11 @@ import { failureLine } from "../failureLine.js";
 import { installPlan } from "../host/install.js";
 import { checkReportKinds, formatIssue, loadPreset, presetFileReferences, PresetLoadError, type Executor, type KindAddress, type Preset, type ReportKindCheck } from "../preset/index.js";
 import { boundCapsules, checkReadiness, formatDoctorText, shownPath, type BoundCapsule } from "../readiness/index.js";
-import { formatNotPlaced, leftOutReferenceProblems, withRosterMembers, type NamedReference, type NotPlaced } from "./conditional.js";
+import { formatNotPlaced, leftOutReferenceProblems, selectedCredentials, withRosterMembers, type NamedReference, type NotPlaced } from "./conditional.js";
 import { credentialSetCommand, credentialSourceLabel, resolveCredentials, type ResolvedCredential } from "./credentials.js";
 import { formatPlaceOutcome, INSTALL_RECORD, installSource, placePackageFiles, readInstallRecord, readMatchingMachineRecord, type InstallRecord, type PackageFile, type PlaceOutcome } from "./files.js";
 import { excludeMachineFiles, ignoredByGit, untrackLines, type MachineExclude } from "./machine.js";
-import { DEFAULT_PRESET_FILE, readPackage, type PresetPackage } from "./manifest.js";
+import { DEFAULT_PRESET_FILE, type PresetPackage } from "./manifest.js";
 import { projectFolderRefusal, recordRefusal } from "./projectRecord.js";
 import { parseAssignments, readPackageSource } from "./readSource.js";
 import { requirementProblems, rosterMurRequirement } from "./requires.js";
@@ -170,13 +170,14 @@ function parseFlags(args: readonly string[], io: TransitCliIo): Flags | "help" {
 export async function runPresetCommand(args: readonly string[], io: TransitCliIo): Promise<number> {
   const [sub, ...rest] = args;
   if (sub === undefined || sub === "--help" || sub === "-h") {
-    if (sub === undefined) return writeUsageError(io, "nexus transit preset: name a subcommand: install, verify or needs");
+    if (sub === undefined) return writeUsageError(io, "nexus transit preset: name a subcommand: install, verify, needs or pack");
     io.stdout.write(TRANSIT_USAGE);
     return 0;
   }
   if (sub === "verify") return (await import("./verifyCommand.js")).runPresetVerifyCommand(rest, io);
   if (sub === "needs") return (await import("./needsCommand.js")).runPresetNeedsCommand(rest, io);
-  if (sub !== "install") return writeUsageError(io, `nexus transit preset: unknown subcommand "${sub}"; subcommands: install, verify, needs`);
+  if (sub === "pack") return (await import("./packCommand.js")).runPresetPackCommand(rest, io);
+  if (sub !== "install") return writeUsageError(io, `nexus transit preset: unknown subcommand "${sub}"; subcommands: install, verify, needs, pack`);
   let flags: Flags | "help";
   try {
     flags = parseFlags(rest, io);
@@ -292,7 +293,7 @@ export type PresetInstallMode = { kind: "first" } | { kind: "upgrade"; from: str
 
 /** What `installPresetPackage` installs, and the seams it runs through. */
 export interface PresetInstallInput {
-  /** A folder, a file in it, or `<name>[@<version>]`; with `libraryOnly`, only the last. */
+  /** A folder, a file in it, `<name>[@<version>]`, a packed `<file>.mur.zip` or a stored `<scope>/<name>@<version>`; with `libraryOnly`, only `<name>[@<version>]`. */
   source: string;
   /** Resolve `source` in the library alone, never as a path (`target provision`). Default false. */
   libraryOnly?: boolean;
@@ -463,6 +464,16 @@ export async function pinCapsuleArtifacts(capsule: BoundCapsule, run: PresetInst
  * lines it prints on stderr are the outcome's `stderr`.
  */
 export async function installPresetPackage(input: PresetInstallInput, sink: (line: string) => void): Promise<PresetInstallOutcome> {
+  // A packed preset's files are read from a temporary folder, removed however the install ends.
+  const opened: { release(): void }[] = [];
+  try {
+    return await installOpened(input, sink, opened);
+  } finally {
+    for (const o of opened) o.release();
+  }
+}
+
+async function installOpened(input: PresetInstallInput, sink: (line: string) => void, opened: { release(): void }[]): Promise<PresetInstallOutcome> {
   const outcome: PresetInstallOutcome = {
     ok: false,
     refused: null,
@@ -490,8 +501,9 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
   const transitDir = path.join(projectDir, ".nexus", "transit");
 
   // 1. The package, its source, and the record.
-  const source = readPackageSource(input.source, { cwd: input.cwd, library: input.library, libraryOnly: input.libraryOnly === true });
+  const source = readPackageSource(input.source, { cwd: input.cwd, library: input.library, libraryOnly: input.libraryOnly === true, project: projectDir, home: input.home });
   if (!source.ok) return refused(source.problems);
+  opened.push(source);
   const pkg = source.pkg;
   outcome.package = { name: pkg.name, version: pkg.version };
   const previous = readInstallRecord(transitDir);
@@ -582,8 +594,11 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
   for (const l of parameterLines(resolution.values, forgotten, machineSet, worked)) sink(l);
   const credentialEnv = input.credentialEnv ?? process.env;
   const credentialHome = input.credentialHome ?? os.homedir();
-  const credentialSet = new Map(credentials.map((c) => [c.name, checkCredential(c.variable, { env: credentialEnv, home: credentialHome }).ok]));
-  if (credentials.length > 0 || forgottenCredentials.length > 0) for (const l of credentialLines(credentials, credentialSet, forgottenCredentials)) sink(l);
+  // Every credential renders; only those the values select are reported, checked and left to do.
+  const selected = new Set(selectedCredentials(pkg.credentials, new Map(resolution.values.map((v) => [v.name, v.value]))).map((c) => c.name));
+  const reported = credentials.filter((c) => selected.has(c.name));
+  const credentialSet = new Map(reported.map((c) => [c.name, checkCredential(c.variable, { env: credentialEnv, home: credentialHome }).ok]));
+  if (reported.length > 0 || forgottenCredentials.length > 0) for (const l of credentialLines(reported, credentialSet, forgottenCredentials)) sink(l);
 
   // 5. Folders, files, record.
   sink("files");
@@ -602,7 +617,7 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
     transitDir,
     layout,
     { package: { name: pkg.name, version: pkg.version }, preset: pkg.preset, values, credentials: recordCredentials, machineParameters: machineNames },
-    { source: pkg.dir, home, values: machineValues, auto: Object.fromEntries([...worked].map(([name, w]) => [name, w.value])) },
+    { source: source.archive ?? pkg.dir, home, values: machineValues, auto: Object.fromEntries([...worked].map(([name, w]) => [name, w.value])) },
     { tracked: previous, machine: previousMachine },
     selection.leftOut,
     ignoredByGit(projectDir, layout.tracked.map((f) => f.rel)),
@@ -687,7 +702,7 @@ export async function installPresetPackage(input: PresetInstallInput, sink: (lin
 
   // 8. What is left.
   sink("left to do");
-  outcome.credentials = credentials.map((c) => {
+  outcome.credentials = reported.map((c) => {
     const set = credentialSet.get(c.name) === true;
     const command = set ? null : credentialSetCommand(c.name, c.variable, c.description === null ? null : fillLine(c.description, typed, credentialMap));
     return { name: c.name, variable: c.variable, set, command };
@@ -717,14 +732,23 @@ export function installedCredentials(transitDir: string, opts: { env?: NodeJS.Pr
   const source = installSource(transitDir);
   const local = readMatchingMachineRecord(transitDir, record);
   let pkg: PresetPackage | null = null;
-  try {
-    pkg = source === "" ? null : readPackage(source);
-  } catch {
-    pkg = null;
+  if (source !== "") {
+    try {
+      const read = readPackageSource(source, { cwd: transitDir, library: null, home: opts.home });
+      if (read.ok) {
+        pkg = read.pkg;
+        read.release();
+      }
+    } catch {
+      pkg = null;
+    }
   }
   if (pkg !== null && pkg.name !== record.package.name) pkg = null;
+  const recordedValues = new Map(Object.entries({ ...record.values, ...(local?.values ?? {}) }));
   const declared: { name: string; description: string | null }[] =
-    pkg === null ? Object.keys(record.credentials).sort().map((name) => ({ name, description: null })) : pkg.credentials.map((c) => ({ name: c.name, description: c.description }));
+    pkg === null
+      ? Object.keys(record.credentials).sort().map((name) => ({ name, description: null }))
+      : selectedCredentials(pkg.credentials, recordedValues).map((c) => ({ name: c.name, description: c.description }));
   const typed = new Map<string, SubstitutionValue>();
   for (const [name, value] of Object.entries({ ...record.values, ...(local?.values ?? {}) })) typed.set(name, { value, type: pkg?.parameters.find((p) => p.name === name)?.type ?? "text" });
   const variables = new Map<string, string>();

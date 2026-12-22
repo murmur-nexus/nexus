@@ -9,7 +9,7 @@ artifacts:
     version: "0.26.0"
     gateway:
       endpoint: https://api.anthropic.com
-      api_key: ${ANTHROPIC_API_KEY}
+      api_key: ${{{ credential.anthropic }}}
   - { name: murmur/tool-read, runtime: tool, version: "0.6.0" }
   - { name: murmur/tool-find, runtime: tool, version: "0.6.0" }
   - { name: murmur/tool-write, runtime: tool, version: "0.6.0" }

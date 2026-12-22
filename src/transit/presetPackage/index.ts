@@ -1,6 +1,6 @@
 // The preset package's public surface: `nexus transit preset install` (command.ts),
 // `nexus transit preset verify` (verifyCommand.ts), `nexus transit preset needs`
-// (needsCommand.ts) and the pieces they are made of. Code outside src/transit/presetPackage/
+// (needsCommand.ts), `nexus transit preset pack` (packCommand.ts) and the pieces they are made of. Code outside src/transit/presetPackage/
 // imports from here.
 // Nothing here opens a board; only the install runs mur (the version a package needs, the artifact pins and readiness),
 // and `preset needs --repo` runs git.
@@ -50,6 +50,7 @@ export {
   describeWhen,
   entryState,
   formatNotPlaced,
+  selectedCredentials,
   leftOutReferenceProblems,
   selectPackageFiles,
   type FileSelection,
@@ -65,7 +66,21 @@ export {
   type PresetNeedsIo,
   type ProjectRecord,
 } from "./projectRecord.js";
-export { parseAssignments, readPackageSource, type PackageSource } from "./readSource.js";
+export { parseAssignments, readPackageSource, STORE_REFERENCE, storeRoots, type PackageSource } from "./readSource.js";
+export { ARCHIVE_SUFFIX, ARCHIVE_TEMP_PREFIX, archiveName, openPresetArchive, type OpenedArchive } from "./archive.js";
+export { crc32, DEFAULT_MAX_DECOMPRESSED_BYTES, MAX_DECOMPRESSED_ENV, maxDecompressedBytes, readZip, writeZip, type ZipEntry, type ZipRead } from "./zip.js";
+export {
+  ARTIFACT_MANIFEST,
+  MEMBER_LOCK_FILE,
+  normalizeArchivePath,
+  presetArtifactManifest,
+  presetSummary,
+  SUMMARY_FILE,
+  SUMMARY_SCHEMA,
+  summaryJson,
+  type PresetSummary,
+} from "./summary.js";
+export { artifactNameProblem, PRESET_NAME_PREFIX, runPresetPackCommand } from "./packCommand.js";
 export { defaultPresetLibrary, resolveLibrarySource, resolveSource, type ResolvedSource } from "./source.js";
 export {
   ANSWER_TRIES,

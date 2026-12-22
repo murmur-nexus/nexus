@@ -4,7 +4,7 @@
 >     version: "0.26.0"
 >     gateway:
 >       endpoint: https://api.anthropic.com
->       api_key: ${ANTHROPIC_API_KEY}
+>       api_key: ${{{ credential.anthropic }}}
 <   harness:
 <     paths:
 <       - { path: ~/.claude, access: read-write }

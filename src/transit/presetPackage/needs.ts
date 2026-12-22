@@ -350,7 +350,13 @@ export function presetNeeds(
     needed.set(name, entry);
     return entry;
   };
-  for (const c of declared.credentials) credential(c.variable).declaredAs.push(c.name);
+  // A credential is listed when its `when` holds, or when a parameter with no value decides it.
+  for (const c of declared.credentials) {
+    const when = pkg.credentials.find((d) => d.name === c.name)?.when ?? null;
+    const state = when === null ? "placed" : entryState({ when }, byParameter, unset);
+    if (state === "undecided") undecided(Object.keys(when!));
+    if (state !== "leftOut") credential(c.variable).declaredAs.push(c.name);
+  }
   const logins: NeededLogin[] = [];
   for (const capsule of capsules) {
     if (capsule.manifest === null) continue;

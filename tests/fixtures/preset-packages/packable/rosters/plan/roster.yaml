@@ -1,0 +1,7 @@
+roster_version: 1
+members:
+  - name: planner
+    source: ../../capsules/{{ param.transport }}/planner
+    entry: true
+    model: claude-sonnet-5-5
+    effort: medium

@@ -1,0 +1,34 @@
+# A preset that packs (b5adc4e3): two rosters whose member is chosen by transport, each member folder
+# with its murmur.lock, a script stage and a script capsule. tests/transitPresetInstall.packed.test.ts packs it.
+format: 1
+name: preset-packable
+version: "0.3.0"
+description: "A preset that packs as one artifact."
+requires: { mur: ">=0.18.0" }
+parameters:
+  - name: transport
+    type: select
+    question: "Which manifest set runs the capsules?"
+    options: [set-a, set-b]
+    default: set-a
+  - name: build_memory_bytes
+    type: integer
+    question: "Memory limit of the build capsule in bytes?"
+    min: 536870912
+    default: 2147483648
+  - name: repo
+    type: text
+    question: "Which repository (owner/name)?"
+    pattern: '^[a-z]+/[a-z]+$'
+    default: "acme/app"
+credentials:
+  - name: gh
+    default: GH_TOKEN
+    description: "a token for {{ param.repo }}"
+  - name: key
+    default: KEY_VAR
+    when: { transport: set-b }
+    description: "an API key, read by the set-b capsules"
+script_capsules: [capsules/tool/murmur.yaml]
+after_install:
+  - "commit .nexus/transit/ and push"

@@ -442,3 +442,101 @@ test("S7: a package that declares no credentials installs as before: no section,
   const refused = freshDir("coding-refused");
   assertRefusedBeforeWriting(await install(coding, refused, ["--no-install", "--credential", "github=X"]), refused, /credential github: the package declares no credential github; it declares none/);
 });
+
+// b5adc4e3 S9: `credentials[].when` selects a credential by the parameter values, as
+// `conditional_files[].when` selects files. Every credential renders; install reports, checks and
+// lists under "left to do" only the selected ones, and `preset needs` lists those, naming in
+// `unresolved` a parameter with no value that decides one.
+const SELECTED_MANIFEST = `name: agent
+version: "0.1.0"
+runtime: capsule
+artifacts:
+  - name: murmur/tool-github
+    runtime: tool
+    version: "0.6.0"
+    gateway:
+      endpoint: https://api.github.com
+      api_key: \${{{ credential.gh }}}
+    config:
+      repo: "{{ param.repo }}"
+      key: "\${{{ credential.key }}}"
+`;
+
+function selectedPackage(credentials: string): Record<string, FileSpec> {
+  return {
+    ...credPackage({ manifest: SELECTED_MANIFEST, env: "#!/bin/sh\nexport T={{ credential.gh }}\n" }),
+    "package.yaml": `format: 1
+name: cred
+version: "0.1.0"
+parameters:
+  - { name: repo, type: text, question: "Repo?" }
+  - { name: transport, type: select, question: "Which set?", options: [a, b] }
+${credentials}requires: { mur: ">=0.18.0" }
+`,
+  };
+}
+
+const SELECTED = `credentials:
+  - name: gh
+    default: GH_TOKEN
+  - name: key
+    default: KEY
+    when: { transport: b }
+    description: "an API key for set b"
+`;
+
+test("S9: a credential whose when does not hold is rendered, and neither reported nor left to do", async () => {
+  const pkg = makePackage(selectedPackage(SELECTED), "selected");
+  for (const transport of ["a", "b"]) {
+    const project = freshDir(`selected-${transport}`);
+    const r = await install(pkg, project, ["--set", "repo=o/n", "--set", `transport=${transport}`], { env: {}, home: scratchHome() });
+    assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+    const section = r.out.slice(r.out.indexOf("\ncredentials\n"), r.out.indexOf("\nfiles\n"));
+    assert.match(section, /^ {2}gh +GH_TOKEN +default +not set$/m);
+    const todo = leftToDo(r.out).filter((l) => l.includes("mur config set"));
+    if (transport === "a") {
+      assert.doesNotMatch(section, /key/);
+      assert.deepEqual(todo, ["  - mur config set -g credentials.GH_TOKEN <value>   # credential gh is not set"]);
+    } else {
+      assert.match(section, /^ {2}key +KEY +default +not set$/m);
+      assert.deepEqual(todo, [
+        "  - mur config set -g credentials.GH_TOKEN <value>   # credential gh is not set",
+        "  - mur config set -g credentials.KEY <an API key for set b>   # credential key is not set",
+      ]);
+    }
+    // Every credential renders, selected or not.
+    const manifest = parseYaml(fs.readFileSync(transit(project, "capsules", "agent", "murmur.yaml"), "utf8")) as { artifacts: { config: { key: string } }[] };
+    assert.equal(manifest.artifacts[0].config.key, "${KEY}");
+    assert.equal(apiKey(project), "${GH_TOKEN}");
+  }
+});
+
+test("S9: a credential's when is checked as a conditional_files when, naming its field", async () => {
+  const cases: [string, RegExp][] = [
+    [SELECTED.replace("when: { transport: b }", "when: { nope: x }"), /credentials\[1\]\.when\.nope: names no parameter the package declares; it declares repo, transport/],
+    [SELECTED.replace("when: { transport: b }", "when: { transport: c }"), /credentials\[1\]\.when\.transport: transport is a select parameter: must be one of the options a, b, got "c"/],
+    [SELECTED.replace("when: { transport: b }", "when: {}"), /credentials\[1\]\.when: must name at least one parameter/],
+  ];
+  for (const [credentials, pattern] of cases) {
+    const pkg = makePackage(selectedPackage(credentials), "bad-when");
+    const project = freshDir("refused-when");
+    assertRefusedBeforeWriting(await install(pkg, project, ["--set", "repo=o/n", "--set", "transport=a"]), project, pattern);
+  }
+});
+
+test("S9: preset needs lists a selected credential, and names in unresolved a parameter with no value that decides one", async () => {
+  const pkg = makePackage(selectedPackage(SELECTED), "needs");
+  const needs = async (...sets: string[]) => {
+    const r = await cli(["preset", "needs", pkg, ...sets.flatMap((s) => ["--set", s]), "--json"]);
+    assert.equal(r.code, 0, r.err);
+    return JSON.parse(r.out) as { credentials: { name: string; declaredAs: string[] }[]; unresolved: string[] };
+  };
+  const a = await needs("repo=o/n", "transport=a");
+  assert.deepEqual(a.credentials.map((c) => c.name), ["GH_TOKEN"]);
+  assert.deepEqual(a.unresolved, []);
+  const b = await needs("repo=o/n", "transport=b");
+  assert.deepEqual(b.credentials.map((c) => [c.name, c.declaredAs]), [["GH_TOKEN", ["gh"]], ["KEY", ["key"]]]);
+  const open = await needs("repo=o/n");
+  assert.deepEqual(open.credentials.map((c) => c.name), ["GH_TOKEN", "KEY"]);
+  assert.ok(open.unresolved.includes("transport"), JSON.stringify(open));
+});
