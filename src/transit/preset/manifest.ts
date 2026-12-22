@@ -10,7 +10,7 @@ import { errorMessage } from "../../util.js";
 // credentials probe, and their pinned versions, which `prove --live` names when an
 // artifact install fails, its `lifecycle.conversation`, which decides whether a
 // run of it can be resumed and whether `retry` continues it, its `inference` block and settings, which a
-// preset's `executor.model`, `effort` and `thinking` replace, and how its tool-github entry merges,
+// roster member's `model`, `effort` and `thinking` replace, and how its tool-github entry merges,
 // which the `commit_identity` warning compares, and which deliverable kinds its
 // tool-report accepts, which the install's kinds check compares. None of it runs mur.
 

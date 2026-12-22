@@ -11,6 +11,7 @@ import { formatCardFileProblem, importCardFiles } from "../cards/index.js";
 import type { TransitCliIo } from "../command.js";
 import type { MachineCapsules } from "../../capsuleRegistry.js";
 import type { Preset, RosterRef } from "../preset/index.js";
+import { memberSettings, readRoster } from "../preset/rosterMembers.js";
 import { createTickEngine, daemonIdFor, runUntilQuiet, type LaunchedRun, type RunLauncher, type RunReportReader, type TickEngine, type TickReport } from "../run/index.js";
 import { resolveDeliverableUri } from "../run/postConditions.js";
 import type { Canary, ProvingSet } from "./canary.js";
@@ -109,25 +110,25 @@ function readDeliverable(d: Pick<Deliverable, "kind" | "uri" | "content">, works
   }
 }
 
-/** The manifest, installed capsule or roster a roster reference names, as the report shows it. */
+/** The roster folder a roster reference names, as the report shows it. */
 function rosterText(roster: RosterRef, baseDir: string): string {
-  if (roster.kind === "manifest") return path.relative(baseDir, roster.manifest);
-  if (roster.kind === "installed") return `${roster.capsule}@${roster.version}`;
   return path.relative(baseDir, roster.dir) || ".";
 }
 
 /**
- * `; inference <transport>, model <model>` from the manifest, or "" when it cannot be read.
- * `presetModel` is the executor's `model`, which the run launches with in place of the manifest's.
+ * `; inference <transport>, model <model> (<from>)` for the roster's lead, from its manifest and
+ * roster.yaml, or "" when neither can be read.
  */
-function inferenceText(roster: RosterRef, presetModel: string | null): string {
-  if (roster.kind !== "manifest") return "";
+function inferenceText(roster: RosterRef): string {
   try {
-    const m = parseYaml(fs.readFileSync(roster.manifest, "utf8")) as { inference?: { transport?: unknown; model?: unknown } } | null;
+    const lead = readRoster(roster.file).entry;
     const parts: string[] = [];
-    if (typeof m?.inference?.transport === "string") parts.push(`inference ${m.inference.transport}`);
-    if (presetModel !== null) parts.push(`model ${presetModel} (preset)`);
-    else if (typeof m?.inference?.model === "string") parts.push(`model ${m.inference.model}`);
+    if (lead.form === "source") {
+      const m = parseYaml(fs.readFileSync(lead.manifest, "utf8")) as { inference?: { transport?: unknown } } | null;
+      if (typeof m?.inference?.transport === "string") parts.push(`inference ${m.inference.transport}`);
+    }
+    const settings = memberSettings(lead);
+    if (settings.model !== null) parts.push(`model ${settings.model} (${settings.modelFrom})`);
     return parts.length === 0 ? "" : `; ${parts.join(", ")}`;
   } catch {
     return "";
@@ -608,7 +609,7 @@ function liveHandovers(preset: Preset, canaries: readonly Canary[], live: boolea
     out.push({
       kind: "live",
       at: at.address,
-      detail: `${live ? "runs" : "not run (pass --live to run)"} ${what} for ${n} canaries${inferenceText(executor.roster, executor.model)}`,
+      detail: `${live ? "runs" : "not run (pass --live to run)"} ${what} for ${n} canaries${inferenceText(executor.roster)}`,
       cards: [],
     });
   }

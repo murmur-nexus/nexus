@@ -126,8 +126,6 @@ async function tick(w: Walk): Promise<TickEntry[]> {
 async function finish(w: Walk, i: number, stage: string, files: Record<string, string>, report: ReportFileFields): Promise<TickEntry[]> {
   const launch = w.launcher.launches[i];
   assert.ok(launch, `launch ${i} never happened; entries: ${w.entries.map(formatEntry).join("\n")}`);
-  assert.equal(launch.kind, "single");
-  if (launch.kind !== "single") return [];
   const card = await w.board.getCard(w.cardId);
   assert.deepEqual([card.stage, card.running], [stage, true], `launch ${i} is the run at ${stage}`);
   const workdir = launch.request.workdir;
@@ -144,7 +142,7 @@ async function finish(w: Walk, i: number, stage: string, files: Record<string, s
 
 function briefing(w: Walk, i: number): string {
   const launch = w.launcher.launches[i];
-  return launch.kind === "single" ? launch.request.briefing : "";
+  return launch.briefing;
 }
 
 const SLICE = "# Slice\n\n## Scope\n\nA slugify helper.\n\n## Deliverables\n\n- src/slugify.mjs\n";
@@ -247,10 +245,10 @@ test("S7: a slice card walks the coding pipeline from Design to an open pull req
   assert.equal((awaiting[0].payload as { confirmedBy: string }).confirmedBy, "pr-merged");
   assert.equal(w.launcher.launches.length, 6);
   assert.deepEqual(
-    w.launcher.launches.map((l) => (l.kind === "single" ? path.relative(path.dirname(w.presetFile), l.request.manifestPath!) : l.kind)),
-    Array(6).fill("capsules/coding-agent/murmur.yaml"),
+    w.launcher.launches.map((l) => path.relative(path.dirname(w.presetFile), l.request.rosterDir)),
+    Array(6).fill("rosters/coding-agent"),
   );
-  const workdirs = new Set(w.launcher.launches.map((l) => (l.kind === "single" ? l.request.workdir : "")));
+  const workdirs = new Set(w.launcher.launches.map((l) => l.request.workdir ?? ""));
   assert.equal(workdirs.size, 1, "one workspace for the card's whole life");
   // That workspace is a shallow clone of the project, on the card's own branch, with its base at origin/HEAD.
   const [wd] = [...workdirs];
@@ -419,7 +417,7 @@ test("S10: a research card walks Gather to Done, with one Edit rejection, a hold
 
   card = await w.board.getCard(w.cardId);
   assert.deepEqual([card.stage, card.status], ["Done", "idle"], w.entries.map(formatEntry).join("\n"));
-  const workdir = (w.launcher.launches[0].kind === "single" && w.launcher.launches[0].request.workdir) || "";
+  const workdir = w.launcher.launches[0].request.workdir ?? "";
   const published = fs.readFileSync(path.join(workdir, "published", "card-1.md"), "utf8");
   assert.ok(
     published.startsWith("# Carbon-14 dating limits\n\n**Question:** What limits the accuracy of radiocarbon dating?\n\n"),
@@ -438,8 +436,8 @@ test("S10: a research card walks Gather to Done, with one Edit rejection, a hold
   assert.match(formatEntry(routed[0]), /to Synthesize \(return_to, back\)/);
   assert.equal(w.launcher.launches.length, 5, "Publish launches no capsule");
   assert.deepEqual(
-    w.launcher.launches.map((l) => (l.kind === "single" ? path.basename(path.dirname(l.request.manifestPath!)) : l.kind)),
-    ["research-agent", "writer-agent", "editor-agent", "writer-agent", "editor-agent"],
+    w.launcher.launches.map((l) => path.basename(l.request.rosterDir)),
+    ["gather", "synthesize", "edit", "synthesize", "edit"],
   );
 });
 

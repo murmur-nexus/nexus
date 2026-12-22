@@ -51,7 +51,9 @@ export async function resolveCardAttach(input: CardAttachInput, deps: CardAttach
         ? "its team is not running, so there is nothing to attach to"
         : last?.id?.kind === "script"
           ? `its last run at ${last.address} was a script (${last.id.scriptId}), which has no session to attach to${last.output === null ? "" : `; its output is in ${last.output}`}`
-          : `nexus transit show ${n} says whether its last session can be resumed`;
+          : last === undefined
+            ? "no run of it has started"
+            : "its session is not running, so there is nothing to attach to";
     return refused(`card ${n} is not running (${card.status} in ${card.stage}); ${hint}`);
   }
 

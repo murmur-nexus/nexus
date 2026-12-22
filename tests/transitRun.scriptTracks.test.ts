@@ -78,7 +78,7 @@ function all<K extends TickEntry["kind"]>(report: TickReport, kind: K): Extract<
 /** Index of the fake launch whose context id is the card's own at `address`. */
 function launchAt(s: Setup, address: string): number {
   const ctx = transitContextId(s.boardId, s.cardId, address);
-  const i = s.launcher.launches.findIndex((l) => l.kind === "single" && l.request.contextId === ctx);
+  const i = s.launcher.launches.findIndex((l) => l.request.contextId === ctx);
   assert.ok(i >= 0, `no launch at ${address}`);
   return i;
 }
@@ -223,7 +223,7 @@ test("S1: a fan-out of one capsule track and one script track joins on both", as
     assert.equal(lintReport.scriptId, lint.runId);
     assert.equal((lintReport.extra as { source?: string } | null)?.source, "script");
     assert.equal(lintReport.summary, `the apply script of "Spread.lint" exited 0; its output is in ${lint.output}`);
-    assert.ok(reviewReport.sessionId !== null);
+    assert.ok(reviewReport.formationId !== null);
     const [cardJoined] = await events(s, "card-joined");
     const ids = (cardJoined.payload as { tracks: { reportId: string }[] }).tracks.map((t) => t.reportId).sort();
     assert.deepEqual(ids, [lintReport.reportId, reviewReport.reportId].sort());

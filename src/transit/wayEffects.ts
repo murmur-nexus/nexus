@@ -66,11 +66,11 @@ function workOf(preset: Preset | null, stageName: string): string {
   return `this visit's deliverables at ${stageName}`;
 }
 
-type RunKind = "capsule" | "script" | "team" | "mixed";
+type RunKind = "script" | "team" | "mixed";
 
 function executorKind(e: Executor): Exclude<RunKind, "mixed"> {
   if (e.type === "script") return "script";
-  return e.roster.kind === "roster" ? "team" : "capsule";
+  return "team";
 }
 
 /** What runs at the stage: one kind when every executor there is of it, else `mixed` (also with no preset or an unknown stage). */
@@ -183,8 +183,6 @@ export function wayEffect(preset: Preset | null, card: Pick<Card, "number" | "ca
       }
       if (p.verb === "rerun") return `drops ${work()}; keeps earlier stages' commits, and ${S}'s conversation if mur still has it`;
       switch (runKindOf(preset, S)) {
-        case "capsule":
-          return `keeps everything if ${S}'s session can be continued; else drops ${work()} and starts a new conversation.${preview}`;
         case "script":
           return `reruns ${S}'s script: drops ${work()}; a script keeps no conversation.${preview}`;
         case "team":

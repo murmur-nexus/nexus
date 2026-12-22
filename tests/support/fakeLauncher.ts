@@ -1,5 +1,7 @@
 // An in-process RunLauncher for the tick engine's tests. It records every
 // request, and each run ends only when the test says so: `end(i, …)`.
+import fs from "node:fs";
+
 import type {
   FormationLaunchRequest,
   LaunchStamps,
@@ -8,16 +10,23 @@ import type {
   RunEnd,
   RunLauncher,
   RunSession,
-  SingleLaunchRequest,
 } from "../../src/transit/run/index.js";
 
 /**
- * `reportSessionId` is the run's own session for a single capsule, and the entry member's (`ses_e…`) for a formation.
- * `sessions` is what the launch returned as `LaunchedRun.sessions`.
+ * One `mur run --roster` launch (ADR 0022: every model stage is a formation). `reportSessionId` is
+ * the entry member's (`ses_e…`); `sessions` is what the launch returned as `LaunchedRun.sessions`.
  */
-export type FakeLaunch =
-  | { kind: "single"; request: SingleLaunchRequest; runId: LaunchedRunId; reportSessionId: string; sessions: RunSession[]; stopped: boolean; ended: boolean }
-  | { kind: "formation"; request: FormationLaunchRequest; runId: LaunchedRunId; reportSessionId: string; sessions: RunSession[]; stopped: boolean; ended: boolean };
+export type FakeLaunch = {
+  kind: "formation";
+  request: FormationLaunchRequest;
+  /** The briefing file's text as the launch found it ("" when it could not be read): the engine removes the file once the run ends. */
+  briefing: string;
+  runId: LaunchedRunId;
+  reportSessionId: string;
+  sessions: RunSession[];
+  stopped: boolean;
+  ended: boolean;
+};
 
 export interface FakeLauncher extends RunLauncher {
   /** Every launch, in order; a refused launch is recorded too, with `runId` of the run it would have been. */
@@ -45,7 +54,7 @@ export function fakeLauncher(
   opts: {
     deadlineEnforcedBy?: "mur" | "transit";
     /** Runs at each launch, before it is recorded: what the run does in its workdir as it starts. */
-    onLaunch?: (request: SingleLaunchRequest | FormationLaunchRequest) => void | Promise<void>;
+    onLaunch?: (request: FormationLaunchRequest) => void | Promise<void>;
     /** Read on entry to each launch, before `onLaunch`, for its `readiness.startedAt`. Default `Date.now`. */
     clock?: () => number;
     /** `readiness.readyAt - readiness.startedAt` of every launch. Default 0. */
@@ -89,7 +98,7 @@ export function fakeLauncher(
       runId: launch.runId,
       sessions: launch.sessions.map((s) => ({ ...s })),
       reportSessionId: launch.reportSessionId,
-      taskId: launch.kind === "single" ? `tsk_fake${index}` : null,
+      taskId: null,
       deadlineEnforcedBy: opts.deadlineEnforcedBy ?? "mur",
       readiness,
       ended,
@@ -111,24 +120,6 @@ export function fakeLauncher(
 
   return {
     launches,
-    async launchSingle(request) {
-      const readiness = stamps();
-      await opts.onLaunch?.(request);
-      const sessionId = `ses_${hex32(launches.length + 1)}`;
-      const session: RunSession = {
-        member: null,
-        entry: true,
-        sessionId,
-        recordsDir: recordsDir(sessionId),
-        workdirRoot: request.workdir,
-        capsule: request.installed?.name ?? "fake-capsule",
-        version: request.installed?.version ?? "0.0.0",
-      };
-      const launch: FakeLaunch = { kind: "single", request, runId: { sessionId }, reportSessionId: sessionId, sessions: [session], stopped: false, ended: false };
-      launches.push(launch);
-      takeFailure();
-      return start(launch, readiness);
-    },
     async launchFormation(request) {
       const readiness = stamps();
       await opts.onLaunch?.(request);
@@ -152,7 +143,13 @@ export function fakeLauncher(
           };
         }),
       ];
-      const launch: FakeLaunch = { kind: "formation", request, runId: { formationId }, reportSessionId: entryId, sessions, stopped: false, ended: false };
+      let briefing = "";
+      try {
+        briefing = fs.readFileSync(request.briefingFile, "utf8");
+      } catch {
+        // No briefing file: a test that launches by hand.
+      }
+      const launch: FakeLaunch = { kind: "formation", request, briefing, runId: { formationId }, reportSessionId: entryId, sessions, stopped: false, ended: false };
       launches.push(launch);
       takeFailure();
       return start(launch, readiness);

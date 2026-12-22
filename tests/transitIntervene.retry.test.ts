@@ -13,7 +13,7 @@ import type { InterventionDeps } from "../src/transit/intervene/context.js";
 import { createTickEngine, transitContextId } from "../src/transit/run/index.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
 import { reconciledNotReleased } from "./support/deadDaemon.js";
-import { assertAgrees, cli, machineWith, produce, snapshot } from "./support/intervene.js";
+import { assertAgrees, cli, produce, snapshot } from "./support/intervene.js";
 import { installMurStub } from "./support/murStub.js";
 import { NO_REPORT_STORE } from "./support/reportStore.js";
 import { plantLease } from "./support/transitBoard.js";
@@ -32,8 +32,9 @@ test("S6: retry continues a session mur still has, without a plan or a prompt, a
     launcher.end(0, { exitCode: 1, firstError: "error[E-RUN-040]: the task failed" });
     await engine.tick();
     assert.equal((await board.getCard(card.cardId)).status, "stalled");
-    const sessionId = launcher.launches[0].runId.sessionId!;
-    assert.equal((await board.getLease(card.cardId, "Work"))!.sessionId, sessionId);
+    // The team's lead (its entry member) holds the conversation retry continues.
+    const sessionId = launcher.launches[0].reportSessionId;
+    assert.equal((await board.getLease(card.cardId, "Work"))!.formationId, launcher.launches[0].runId.formationId);
     const { boardId } = await board.info();
     const contextId = transitContextId(boardId, card.cardId, "Work");
 
@@ -52,8 +53,8 @@ test("S6: retry continues a session mur still has, without a plan or a prompt, a
     const tick = await engine.tick();
     assert.ok(tick.entries.some((e) => e.kind === "dispatched" && e.number === 1));
     const relaunch = launcher.launches[1];
-    assert.equal(relaunch.kind, "single");
-    if (relaunch.kind === "single") assert.equal(relaunch.request.contextId, contextId);
+    assert.equal(relaunch.kind, "formation");
+    assert.equal(relaunch.request.contextId, contextId);
     launcher.endAll();
     await engine.drain();
   } finally {
@@ -84,11 +85,11 @@ test("S6: retry continues the card's own session after another card has run the 
     assert.equal((await board.getCard(c1.cardId)).status, "stalled");
     assert.equal((await board.getCard(c2.cardId)).status, "stalled");
     const [first, second] = launcher.launches;
-    assert.ok(first.kind === "single" && second.kind === "single");
+    assert.ok(first.kind === "formation" && second.kind === "formation");
     assert.equal(first.request.contextId, ctx(c1));
     assert.equal(second.request.contextId, ctx(c2));
     assert.notEqual(ctx(c1), ctx(c2));
-    const sessionId = first.runId.sessionId!;
+    const sessionId = first.reportSessionId;
 
     const asked: string[] = [];
     const run = await cli(p.dir, ["retry", "1"], { interventions: { getConversation: async (c) => (asked.push(c), { messages: [] }) } });
@@ -101,7 +102,7 @@ test("S6: retry continues the card's own session after another card has run the 
     const tick = await engine.tick();
     assert.ok(tick.entries.some((e) => e.kind === "dispatched" && e.number === 1));
     const relaunch = launcher.launches[2];
-    assert.equal(relaunch.kind === "single" && relaunch.request.contextId, ctx(c1));
+    assert.equal(relaunch.kind === "formation" && relaunch.request.contextId, ctx(c1));
     launcher.endAll();
     await engine.drain();
   } finally {
@@ -374,11 +375,11 @@ test("S4: retry takes over the lease a dead daemon left on the card it stalled: 
   try {
     const [item] = await s.board.needsHuman({ cardId: s.cardId });
     const run = await cli(s.project.dir, ["retry", String(s.number)], {
-      interventions: { readMachine: async () => machineWith(), getConversation: async () => ({ messages: [] }) },
+      interventions: { stopFormation: async () => ({ stopped: false, notRunning: true, lines: ["error[E-RUN-022]: no member of the team is running"] }), getConversation: async () => ({ messages: [] }) },
     });
     assert.equal(run.code, 0, run.err + run.out);
     const lines = run.out.trimEnd().split("\n");
-    assert.equal(lines[0], `run ${s.sessionId} was not listed by mur: it had already ended`);
+    assert.equal(lines[0], `team ${s.runId} had already ended: mur stop found none of its members running`);
     assert.match(lines.at(-2)!, new RegExp(`^card ${s.number} is idle in Build; `));
     assert.equal(lines.at(-1), "dropped: nothing");
     const lease = (await s.board.getLease(s.cardId, "Build"))!;

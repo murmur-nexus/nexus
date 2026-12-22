@@ -1,5 +1,5 @@
 // Every other structural rule of a version 2 preset, the messages that turn a version 1
-// preset into a version 2 one, YAML problems, the three roster forms, and how problems are
+// preset into a version 2 one, YAML problems, the roster reference and the forms ADR 0022 removed, and how problems are
 // reported: collected, placed, sorted, and with the user's text escaped.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -27,6 +27,11 @@ after(() => rmSync(DIR, { recursive: true, force: true }));
 const FILE = path.join(DIR, "preset.yaml");
 mkdirSync(path.join(DIR, "capsule"));
 writeFileSync(path.join(DIR, "capsule", "murmur.yaml"), "name: local/fixture\nversion: 0.1.0\n");
+mkdirSync(path.join(DIR, "rosters", "design"), { recursive: true });
+writeFileSync(
+  path.join(DIR, "rosters", "design", "roster.yaml"),
+  "roster_version: 1\nmembers:\n  - name: fixture\n    source: ../../capsule\n    entry: true\n",
+);
 writeFileSync(path.join(DIR, "brief.md"), "{{card}}\n{{stage_intent}}\n");
 mkdirSync(path.join(DIR, "empty-roster"));
 mkdirSync(path.join(DIR, "panel"));
@@ -36,7 +41,7 @@ writeFileSync(path.join(DIR, "panel", "members.yaml"), "roster_version: 1\nmembe
 const BASE =
   'version: 2\nname: "Rules"\ndeliverable_kinds:\n  - { name: specification }\nstages:\n' +
   "  - name: Backlog\n    executor: null\n    advance_on: manual\n" +
-  "  - name: Design\n    executor:\n      type: roster\n      roster: { manifest: capsule/murmur.yaml }\n" +
+  "  - name: Design\n    executor:\n      type: roster\n      roster: { path: rosters/design }\n" +
   '      template: brief.md\n      stage_intent: "Cut a slice."\n    advance_on: executor_success\n    produces: [specification]\n' +
   '  - name: Ship\n    executor:\n      type: script\n      apply: "echo apply"\n      reverse: "echo reverse"\n' +
   "    advance_on: executor_success\n    requires: [specification]\n" +
@@ -134,8 +139,9 @@ test("version 1 is refused, alone, with how to rewrite it", async () => {
     field: "version",
     message:
       "version 1 presets are not read. Rewrite as version 2: rename columns to stages; executor type capsule with manifest " +
-      "becomes type roster with roster: { manifest: … }; type formation with blueprint becomes type roster with roster: " +
-      "{ path: … }; pass_mode: true becomes advance_on: executor_success and pass_mode: false becomes advance_on: manual",
+      "becomes type roster with roster: { path: <roster folder> }, whose roster.yaml has one member with source: <the " +
+      "manifest's folder, relative to the roster folder> and entry: true; type formation with blueprint becomes type roster " +
+      "with roster: { path: … }; pass_mode: true becomes advance_on: executor_success and pass_mode: false becomes advance_on: manual",
   });
 });
 
@@ -153,7 +159,7 @@ test("columns, pass_mode, blueprint and executor type capsule in a version 2 fil
     field: "pass_mode",
     message: "pass_mode is not accepted in version 2; use advance_on: executor_success | external_confirmation | manual (ADR 0013)",
   });
-  await some(edit(["      roster: { manifest: capsule/murmur.yaml }\n", "      blueprint: formations/x\n"]), {
+  await some(edit(["      roster: { path: rosters/design }\n", "      blueprint: formations/x\n"]), {
     stage: "Design",
     field: "executor.blueprint",
     message: "use roster: { path: … }",
@@ -161,7 +167,7 @@ test("columns, pass_mode, blueprint and executor type capsule in a version 2 fil
   await only(edit(["      type: roster\n", "      type: capsule\n"]), {
     stage: "Design",
     field: "executor.type",
-    message: "executor types capsule and formation were collapsed into roster (ADR 0011); use type: roster with one of the three roster forms",
+    message: "executor types capsule and formation were collapsed into roster (ADR 0011); use type: roster with roster: { path: <roster folder> }",
   });
   await only(edit(["      type: roster\n", "      type: formation\n"]), { stage: "Design", field: "executor.type", includes: "(ADR 0011)" });
 });
@@ -645,7 +651,7 @@ test("roster and script executors", async () => {
   await only(edit(['      stage_intent: "Cut a slice."\n', '      stage_intent: "Cut a slice."\n      reasoning_effort: high\n']), {
     stage: "Design",
     field: "executor.reasoning_effort",
-    message: 'unknown key "reasoning_effort" (allowed: type, roster, template, stage_intent, config, timeout_secs, model, effort, thinking)',
+    message: 'unknown key "reasoning_effort" (allowed: type, roster, template, stage_intent, config, timeout_secs)',
   });
   await only(edit(['      stage_intent: "Cut a slice."\n', "      stage_intent: 3\n"]), { stage: "Design", field: "executor.stage_intent", message: "must be a string; got 3" });
   await only(edit(['      stage_intent: "Cut a slice."\n', '      stage_intent: "Cut a slice."\n      config: [a]\n']), {
@@ -782,17 +788,20 @@ test("max_rounds is refused on a stall exit, on success, and on a route forward"
 
 // ── Roster references (ADR 0017 c) ──────────────────────────────────────────
 
-const ROSTER = "      roster: { manifest: capsule/murmur.yaml }\n";
+const ROSTER = "      roster: { path: rosters/design }\n";
 const FORMS =
-  "roster takes one of three forms (ADR 0017 c): { path: <directory holding roster.yaml, or that roster.yaml> } for a mur roster, " +
-  "{ manifest: <path to murmur.yaml> } for a single capsule, or { capsule: <scope>/<name>, version: <exact version> } for an installed capsule";
+  "roster takes { path: <directory holding roster.yaml, or that roster.yaml> } (ADR 0022): every model stage binds a roster folder";
 
-test("a roster written as a string, or with no form or two forms, gets the three forms", async () => {
+test("a roster written as a string, or with no path, gets the one form", async () => {
   const issue = await only(edit([ROSTER, '      roster: "murmur-lang/coding-agent@1.2.0"\n']), { stage: "Design", field: "executor.roster" });
-  assert.equal(issue.message, `roster: "murmur-lang/coding-agent@1.2.0" is not one of them. ${FORMS}`);
+  assert.equal(issue.message, `roster: "murmur-lang/coding-agent@1.2.0" is not a roster. ${FORMS}`);
   await only(edit([ROSTER, "      roster: {}\n"]), { stage: "Design", field: "executor.roster", message: FORMS });
-  await only(edit([ROSTER, "      roster: { path: panel, manifest: capsule/murmur.yaml }\n"]), { stage: "Design", field: "executor.roster", message: FORMS });
-  await only(edit([ROSTER, ""]), { stage: "Design", field: "executor.roster", includes: "a roster executor needs roster:" });
+  await only(edit([ROSTER, ""]), { stage: "Design", field: "executor.roster", message: `a roster executor needs roster: ${FORMS}` });
+  await only(edit([ROSTER, "      roster: { path: rosters/design, entry: lead }\n"]), {
+    stage: "Design",
+    field: "executor.roster.entry",
+    message: 'unknown key "entry" (allowed: path)',
+  });
 });
 
 test("{ path } must be a directory holding roster.yaml, or a file named roster.yaml", async () => {
@@ -804,7 +813,14 @@ test("{ path } must be a directory holding roster.yaml, or a file named roster.y
   await only(edit([ROSTER, "      roster: { path: panel/members.yaml }\n"]), {
     stage: "Design",
     field: "executor.roster.path",
-    includes: `a mur roster file is named roster.yaml, and ${JSON.stringify(path.join(DIR, "panel", "members.yaml"))} is not`,
+    message:
+      `a mur roster file is named roster.yaml, and ${JSON.stringify(path.join(DIR, "panel", "members.yaml"))} is not; ` +
+      "a single capsule is a roster folder whose roster.yaml has one source: member with entry: true",
+  });
+  await only(edit([ROSTER, "      roster: { path: capsule/murmur.yaml }\n"]), {
+    stage: "Design",
+    field: "executor.roster.path",
+    includes: "a single capsule is a roster folder whose roster.yaml has one source: member with entry: true",
   });
   await only(edit([ROSTER, "      roster: { path: nowhere }\n"]), {
     stage: "Design",
@@ -815,16 +831,6 @@ test("{ path } must be a directory holding roster.yaml, or a file named roster.y
     stage: "Design",
     field: "executor.roster.path",
     message: "`~` is not expanded; write an absolute path",
-  });
-  await only(edit([ROSTER, "      roster: { manifest: capsule }\n"]), {
-    stage: "Design",
-    field: "executor.roster.manifest",
-    message: `no manifest file at ${JSON.stringify(path.join(DIR, "capsule"))}`,
-  });
-  await only(edit([ROSTER, "      roster: { manifest: capsule/murmur.yaml, entry: lead }\n"]), {
-    stage: "Design",
-    field: "executor.roster.entry",
-    message: 'unknown key "entry" (allowed: manifest)',
   });
 });
 
@@ -848,23 +854,19 @@ test("{ path } to roster.yaml itself, or to its directory, normalises to both", 
   }
 });
 
-test("{ capsule, version }: the name's form, and an exact version", async () => {
-  await only(edit([ROSTER, "      roster: { capsule: Judge, version: 0.1.0 }\n"]), {
-    stage: "Design",
-    field: "executor.roster.capsule",
-    message: 'an installed capsule is named <scope>/<name> in lowercase, for example local/judge; got "Judge"',
-  });
-  await only(edit([ROSTER, "      roster: { capsule: local/judge, version: latest }\n"]), {
-    stage: "Design",
-    field: "executor.roster.version",
-    message: 'version "latest" is a channel, not a version; pin the exact version (a mur roster accepts no latest, stable or edge)',
-  });
-  await only(edit([ROSTER, '      roster: { capsule: local/judge, version: " " }\n']), { stage: "Design", field: "executor.roster.version", includes: "blank" });
-  await only(edit([ROSTER, "      roster: { capsule: local/judge }\n"]), { stage: "Design", field: "executor.roster.version", includes: "needs version" });
-  const { preset } = await load(edit([ROSTER, "      roster: { capsule: local/judge, version: 1.0 }\n"]));
-  const work = preset.stages[1].work;
-  assert.ok(work.kind === "single" && work.executor.type === "roster");
-  assert.deepEqual(work.executor.roster, { kind: "installed", capsule: "local/judge", version: "1.0" }, "a YAML number reads as its source text");
+test("{ manifest } and { capsule, version } are refused with the roster to write instead (ADR 0022)", async () => {
+  const manifest = await only(edit([ROSTER, "      roster: { manifest: capsule/murmur.yaml }\n"]), { stage: "Design", field: "executor.roster.manifest" });
+  assert.equal(
+    manifest.message,
+    "roster: { manifest: … } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with one member, " +
+      'source: <that manifest\'s folder "capsule", relative to the roster folder> and entry: true, and bind it by roster: { path: <roster folder> }',
+  );
+  const installed =
+    "roster: { capsule, version } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with one member " +
+    "that names capsule: <scope>/<name> and version: <exact version>, with entry: true, and bind it by roster: { path: <roster folder> }; " +
+    "a preset cannot use a published roster yet";
+  await only(edit([ROSTER, "      roster: { capsule: local/judge, version: 0.1.0 }\n"]), { stage: "Design", field: "executor.roster.capsule", message: installed });
+  await only(edit([ROSTER, "      roster: { version: 0.1.0 }\n"]), { stage: "Design", field: "executor.roster.version", message: installed });
 });
 
 // ── YAML and the file ───────────────────────────────────────────────────────
@@ -943,7 +945,8 @@ test("many faults: every problem is collected, placed, sorted, formatted, and es
   assert.ok(at("executor.template", "Fork", "right"), "the named track's missing template");
   assert.ok(at("on_outcome", "Fork", "right"), "on_outcome on a fan_out track");
   assert.ok(at("join", "Work"), "Work follows a fan_out without join");
-  assert.ok(at("executor.roster.version", "Work"));
+  assert.ok(at("executor.roster.capsule", "Work"));
+  assert.ok(at("executor.roster.manifest", "Fork", "right"));
   assert.ok(at("executor.template", "Work"));
   assert.ok(at("on_outcome.rejected.return_to", "Work"));
 
@@ -976,11 +979,17 @@ test("one problem says 1 problem", async () => {
 
 // ── require_report on a stage whose runs file no readable report: warnings, never errors ──
 
-writeFileSync(path.join(DIR, "capsule", "reporting.yaml"), "name: local/reporting\nversion: 0.1.0\nartifacts:\n  - name: murmur/tool-report\n    runtime: tool\n    capabilities: { state: {} }\n");
+mkdirSync(path.join(DIR, "capsule-reporting"));
+writeFileSync(path.join(DIR, "capsule-reporting", "murmur.yaml"), "name: local/reporting\nversion: 0.1.0\nartifacts:\n  - name: murmur/tool-report\n    runtime: tool\n    capabilities: { state: {} }\n");
+mkdirSync(path.join(DIR, "rosters", "reporting"));
+writeFileSync(
+  path.join(DIR, "rosters", "reporting", "roster.yaml"),
+  "roster_version: 1\nmembers:\n  - name: reporting\n    source: ../../capsule-reporting\n    entry: true\n",
+);
 mkdirSync(path.join(DIR, "real-panel"));
 writeFileSync(path.join(DIR, "real-panel", "roster.yaml"), "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/lead\n    version: 0.1.0\n    entry: true\n");
 
-test("require_report on a manifest that declares no tool-report artifact warns that every run will end failed", async () => {
+test("require_report on a roster whose lead declares no tool-report artifact warns that every run will end failed", async () => {
   const { warnings } = await load(onStage("Design", "    require_report: true\n"));
   assert.equal(warnings.length, 1, warnings.map(formatIssue).join("\n"));
   const [w] = warnings;
@@ -993,26 +1002,26 @@ test("require_report on a manifest that declares no tool-report artifact warns t
   assert.equal(typeof w.line, "number");
 });
 
-test("require_report on a manifest that lists murmur/tool-report does not warn; neither does a stage without it", async () => {
+test("require_report on a roster whose lead lists murmur/tool-report does not warn; neither does a stage without it", async () => {
   const { warnings } = await load(
-    edit(["roster: { manifest: capsule/murmur.yaml }", "roster: { manifest: capsule/reporting.yaml }"], ["  - name: Design\n", "  - name: Design\n    require_report: true\n"]),
+    edit(["roster: { path: rosters/design }", "roster: { path: rosters/reporting }"], ["  - name: Design\n", "  - name: Design\n    require_report: true\n"]),
   );
   assert.deepEqual(warnings, []);
   assert.deepEqual((await load(BASE)).warnings, []);
 });
 
-test("require_report on a mur roster loads with no warning", async () => {
+test("require_report on a roster with an installed lead loads with no warning", async () => {
   const { warnings } = await load(
-    edit(["roster: { manifest: capsule/murmur.yaml }", "roster: { path: real-panel }"], ["  - name: Design\n", "  - name: Design\n    require_report: true\n"]),
+    edit(["roster: { path: rosters/design }", "roster: { path: real-panel }"], ["  - name: Design\n", "  - name: Design\n    require_report: true\n"]),
   );
   assert.equal(warnings.length, 0, warnings.map(formatIssue).join("\n"));
 });
 
 // ── to_chosen and keep_track ────────────────────────────────────────────────
 
-const RUN = '      type: roster\n      roster: { manifest: capsule/murmur.yaml }\n      template: brief.md\n      stage_intent: "Do it."\n';
+const RUN = '      type: roster\n      roster: { path: rosters/design }\n      template: brief.md\n      stage_intent: "Do it."\n';
 const TRACK_RUN = (name: string) =>
-  `      - name: ${name}\n        executor:\n          type: roster\n          roster: { manifest: capsule/murmur.yaml }\n          template: brief.md\n          stage_intent: "${name}"\n`;
+  `      - name: ${name}\n        executor:\n          type: roster\n          roster: { path: rosters/design }\n          template: brief.md\n          stage_intent: "${name}"\n`;
 const CHOSEN = "{ to_chosen: { by: plan, allowed: [Design, Build.standard, Build.frontier] } }";
 
 /** Triage chooses; Build is a branch stage; Review returns. `triage` and `review` are each stage's on_outcome flow mappings. */
@@ -1289,7 +1298,7 @@ test("concurrency: resolved at load; a script stage that writes none or null run
         `      - name: right\n        executor: ${second}\n` +
         `    advance_on: executor_success\n${stageLines}  - name: Done\n`,
     ]);
-  const ROSTER = '{ type: roster, roster: { manifest: capsule/murmur.yaml }, template: brief.md, stage_intent: "r" }';
+  const ROSTER = '{ type: roster, roster: { path: rosters/design }, template: brief.md, stage_intent: "r" }';
   const forkOf = async (text: string) => (await resolved(text)).find(([name]) => name === "Fork");
   assert.deepEqual(await forkOf(fork("{ type: script, apply: y, reverse: y }")), ["Fork", 2, "default", true]);
   assert.deepEqual(await forkOf(fork(ROSTER)), ["Fork", null, "unset", false]);
@@ -1361,7 +1370,7 @@ test("release_workspace on a stage with work: a script stage with a provider of 
     "  - name: Done\n",
     "  - name: Fork\n    mode: branch\n    default_track: left\n    tracks:\n" +
       "      - name: left\n        executor: { type: script, apply: x, reverse: x }\n" +
-      '      - name: right\n        executor: { type: roster, roster: { manifest: capsule/murmur.yaml }, template: brief.md, stage_intent: "r" }\n' +
+      '      - name: right\n        executor: { type: roster, roster: { path: rosters/design }, template: brief.md, stage_intent: "r" }\n' +
       `    advance_on: executor_success\n${own}    release_workspace: true\n  - name: Done\n`,
   ]);
   await only(withBoard(BOARD_CLONE, mixed), { stage: "Fork", field: "release_workspace", message: RELEASE_NEEDS_SCRIPTS });

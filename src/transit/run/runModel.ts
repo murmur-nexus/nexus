@@ -1,27 +1,21 @@
-// The inference settings a capsule run launched with, as its `capsule-starting` and
-// `capsule-spawned` events record them: `model`, `effort` and `thinking`, each with where it
-// came from. Read back by `show`, `logs` and resume. Pure: it reads values, nothing else.
+// The inference settings a run launched with, as its start events record them: `model`,
+// `effort` and `thinking`, each with where it came from: a team's entry member's from its
+// `memberSettings`, or, for a single capsule run started before ADR 0022, the run's own keys.
+// Read back by `show` and `logs`. Pure: it reads values, nothing else.
 
 /**
- * Where a run's setting came from: the preset's executor, the manifest's `inference:` block, or
- * a roster member's own key in roster.yaml.
+ * Where a run's setting came from: a roster member's own key in roster.yaml, the manifest's
+ * `inference:` block, or (a run started before ADR 0022) the preset's executor.
  */
 export type SettingFrom = "preset" | "manifest" | "roster";
 
-/** Where a run's model came from: the preset's `executor.model`, or the manifest's `inference.model`. */
+/** Where a run's model came from. */
 export type ModelFrom = SettingFrom;
 
 /** The kind of run a start event starts, as `cardRunRecords` and `cardRuns` name it. */
 type RunKind = "session" | "formation" | "script";
 
-/** The three `inference:` settings, each null when not set. */
-interface InferenceSettings {
-  model: string | null;
-  effort: string | null;
-  thinking: string | null;
-}
-
-/** The six keys a single capsule's start event records. A value and its source are null together. */
+/** The six keys a start event records (a single capsule's own, before ADR 0022). A value and its source are null together. */
 export interface RunInference {
   model: string | null;
   modelFrom: SettingFrom | null;
@@ -31,27 +25,8 @@ export interface RunInference {
   thinkingFrom: SettingFrom | null;
 }
 
-/** All six null: a team, a script, an installed capsule, or a run started before they were recorded. */
+/** All six null: a script, a team whose lead sets none, or a run started before they were recorded. */
 export const NO_RUN_INFERENCE: RunInference = { model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null };
-
-/**
- * What a run launched with, from the preset's `override` and what the manifest's own
- * `inference:` block set. A preset's value wins. A preset that sets `model` drops the
- * manifest's `effort` and `thinking` (the copy removes them) unless it sets them too; one
- * that sets neither keeps the manifest's.
- */
-export function launchInference(override: InferenceSettings, manifest: InferenceSettings): RunInference {
-  const pair = (key: "effort" | "thinking"): [string | null, SettingFrom | null] => {
-    if (override[key] !== null) return [override[key], "preset"];
-    if (override.model !== null || manifest[key] === null) return [null, null];
-    return [manifest[key], "manifest"];
-  };
-  const model: [string | null, SettingFrom | null] =
-    override.model !== null ? [override.model, "preset"] : manifest.model !== null ? [manifest.model, "manifest"] : [null, null];
-  const [effort, effortFrom] = pair("effort");
-  const [thinking, thinkingFrom] = pair("thinking");
-  return { model: model[0], modelFrom: model[1], effort, effortFrom, thinking, thinkingFrom };
-}
 
 const FROM: readonly unknown[] = ["preset", "manifest", "roster"];
 

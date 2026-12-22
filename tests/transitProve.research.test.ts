@@ -84,7 +84,7 @@ test("the steered research run meets every canary, exercises what they promise, 
   assert.ok(handovers.some((l) => /^ {2}person {2}Requests: moves cards [\d, ]+ to Gather$/.test(l)), handovers.join("\n"));
   assert.ok(handovers.includes("  script  Publish: runs its apply script on this host"), handovers.join("\n"));
   assert.ok(
-    handovers.includes("  live    Edit: not run (pass --live to run) capsules/editor-agent/murmur.yaml for 4 canaries; inference process, model sonnet"),
+    handovers.includes("  live    Edit: not run (pass --live to run) rosters/edit for 4 canaries; inference process, model sonnet (manifest)"),
     handovers.join("\n"),
   );
   assert.ok(handovers.includes("  never   notify, confirm_check, preflight probes, operators and subscribers do not run"));

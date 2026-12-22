@@ -3,8 +3,12 @@
 // `when` names resolves to the value given there. Files no entry covers are always placed.
 // Install and `preset verify --package` select after rendering every file; `nexus transit
 // prove` never selects. Install and `preset needs` refuse a preset that names a file an entry
-// leaves out (`leftOutReferenceProblems`). Nothing here reads or writes a file.
+// leaves out (`leftOutReferenceProblems`), a roster's `source:` member's murmur.yaml among them
+// (`withRosterMembers`). Nothing here reads or writes a file.
 
+import path from "node:path";
+
+import { readRosterText } from "../preset/rosterMembers.js";
 import type { PackageFile } from "./files.js";
 import type { ConditionalFiles, PresetPackage } from "./manifest.js";
 import type { ParameterValue } from "./values.js";
@@ -129,6 +133,37 @@ function referenceWhere(r: NamedReference): string {
   if (r.stage === null) return r.field;
   const at = `stage ${JSON.stringify(r.stage)}${r.track === null ? "" : `, track ${JSON.stringify(r.track)}`}`;
   return `${at}, ${r.field}`;
+}
+
+/**
+ * `refs` with each roster reference followed by its `source:` members' murmur.yaml, as
+ * references of the same stage and track, so an entry that leaves out a member's folder is
+ * refused as a file the preset names. `rosterText` gives a package file's text by its
+ * relative path, or null; a roster reference is its folder (holding roster.yaml) or the file.
+ * A roster.yaml that does not read, and a member whose source still holds a placeholder, add
+ * nothing: loading the preset says why.
+ */
+export function withRosterMembers(refs: readonly NamedReference[], rosterText: (rel: string) => string | null): NamedReference[] {
+  const out: NamedReference[] = [];
+  for (const r of refs) {
+    out.push(r);
+    if (r.field !== "roster") continue;
+    const rel = [path.posix.join(r.rel, "roster.yaml"), r.rel].find((candidate) => rosterText(candidate) !== null);
+    if (rel === undefined) continue;
+    let members;
+    try {
+      members = readRosterText(rosterText(rel)!, path.posix.join("/", rel)).members;
+    } catch {
+      continue;
+    }
+    for (const m of members) {
+      if (m.form !== "source" || m.source.includes("{{")) continue;
+      const manifest = path.posix.relative("/", path.posix.join(path.posix.dirname(path.posix.join("/", rel)), m.source, "murmur.yaml"));
+      if (manifest.startsWith("..")) continue;
+      out.push({ stage: r.stage, track: r.track, field: "roster", rel: manifest });
+    }
+  }
+  return out;
 }
 
 /**

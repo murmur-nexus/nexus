@@ -263,7 +263,7 @@ test("S10: an installed board proves from .nexus/transit without copying board/,
 test("S10: a plain preset naming a file outside its folder is refused before anything is created", async () => {
   const fx = makeProveFixture({
     stages: [
-      { name: "Draft", executor: { ...capsule("Draft it."), roster: { manifest: "../elsewhere/agent.yaml" } }, advance_on: "executor_success" },
+      { name: "Draft", executor: { ...capsule("Draft it."), roster: { path: "../elsewhere" } }, advance_on: "executor_success" },
       { name: "Done", executor: null, advance_on: "manual" },
     ],
     cards: { greet: `title = "x"\nstage = "Draft"\n[canary]\nkind = "steered"\n` },
@@ -274,7 +274,7 @@ test("S10: a plain preset naming a file outside its folder is refused before any
   assert.equal(run.out, "");
   assert.equal(
     run.err,
-    `nexus transit prove: stage "Draft": roster ${path.join(path.dirname(fx.dir), "elsewhere", "agent.yaml")} lies outside ${fx.dir}; ` +
+    `nexus transit prove: stage "Draft": roster ${path.join(path.dirname(fx.dir), "elsewhere")} lies outside ${fx.dir}; ` +
       "prove runs a copy of the preset's folder, so every file the preset names must be inside it\n",
   );
   assert.deepEqual(listAll(tmp), []);

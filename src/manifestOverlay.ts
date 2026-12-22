@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import path from "node:path";
 import { isMap, isScalar, parseDocument } from "yaml";
 import type { LaunchProfile } from "./launchProfile.js";
@@ -293,65 +292,10 @@ export function chatManifestPath(manifestPath: string): string {
   return path.join(path.dirname(manifestPath), "murmur.nexus-chat.yaml");
 }
 
-/**
- * The `inference:` settings a Transit preset's executor sets on the run's manifest: each
- * replaces the manifest's value when non-null.
- */
-export interface InferenceOverride {
-  model: string | null;
-  effort: string | null;
-  thinking: string | null;
-}
-
-const INFERENCE_SETTINGS = ["model", "effort", "thinking"] as const;
-
-// Sets `inference.model`, `inference.effort` and `inference.thinking` on a manifest's text:
-// the settings a Transit preset's `executor.model`, `effort` and `thinking` run the capsule
-// with, which reach mur only through the manifest it is given (`mur run` has no flag for
-// them). Each non-null value replaces the manifest's. A non-null `model` also removes the
-// manifest's `effort` and `thinking` unless the override sets them too, since those words
-// were chosen for the manifest's model; an override without `model` keeps the manifest's.
-// Parsed as applyLifecycleOverride is, so every other key and comment is kept and a
-// flow-style `inference: { … }` stays flow-style; `inference.compaction` and
-// `inference.alternates` are left as written. `changed` is false, with the input text, when
-// the three settings would end as they are. Refused (input text unchanged) when the YAML
-// does not parse, or the top level or `inference` is not a mapping.
-export function applyInferenceOverride(manifestText: string, override: InferenceOverride): OverlayResult {
-  const doc = parseDocument(manifestText);
-  if (doc.errors.length > 0) {
-    return { text: manifestText, changed: false, refused: `manifest is not valid YAML (${doc.errors[0].message.split("\n")[0]})` };
-  }
-  if (!isMap(doc.contents)) {
-    return { text: manifestText, changed: false, refused: "manifest's top level is not a mapping, so it has no inference.model to set" };
-  }
-  const inference = doc.get("inference", true);
-  if (inference === undefined || inference === null || (isScalar(inference) && inference.value === null)) {
-    return { text: manifestText, changed: false, refused: "manifest has no inference: block, so it runs no model" };
-  }
-  if (!isMap(inference)) {
-    return { text: manifestText, changed: false, refused: "manifest's inference is not a mapping, so its model cannot be set" };
-  }
-  let changed = false;
-  for (const key of INFERENCE_SETTINGS) {
-    // An absent key and a null one both leave the setting to mur's default.
-    const before = doc.getIn(["inference", key]) ?? undefined;
-    const value = override[key];
-    if (value !== null) {
-      if (before === value) continue;
-      doc.setIn(["inference", key], value);
-      changed = true;
-    } else if (key !== "model" && override.model !== null && doc.hasIn(["inference", key])) {
-      doc.deleteIn(["inference", key]);
-      if (before !== undefined) changed = true;
-    }
-  }
-  return changed ? { text: doc.toString({ lineWidth: 0 }), changed: true } : { text: manifestText, changed: false };
-}
-
 // Sets `capabilities.resources.cgroup_memory_bytes` on a manifest's text: the memory limit a
-// Transit board learned for a capsule run (src/transit/resources/learned.ts), which reaches
-// mur only through the manifest it is given, as the inference settings do. Parsed as
-// applyInferenceOverride is, so every other key and comment is kept. `changed` is false, with
+// Transit board learned for a roster's lead (src/transit/resources/learned.ts), which reaches
+// mur only through the manifest it is given (src/transit/run/launchRoster.ts). Parsed as
+// applyLifecycleOverride is, so every other key and comment is kept. `changed` is false, with
 // the input text, when the manifest already declares `bytes`. Refused (input text unchanged)
 // when the YAML does not parse, or the top level, `capabilities` or `capabilities.resources`
 // is not a mapping.
@@ -378,15 +322,4 @@ export function applyMemoryLimitOverride(manifestText: string, bytes: number): O
   else if (isEmpty(resources) && resources !== undefined) doc.deleteIn(["capabilities", "resources"]);
   doc.setIn(["capabilities", "resources", "cgroup_memory_bytes"], bytes);
   return { text: doc.toString({ lineWidth: 0 }), changed: true };
-}
-
-// Where a manifest with a preset's inference settings, or a learned memory limit, is written: beside the manifest that
-// was read, as overlayManifestPath is, so relative paths, murmur.lock and the project store
-// resolve as they do for the original. Named by the copy's own content (`<stem>.nexus-model-
-// <12 hex of its sha256>.yaml`), so a changed manifest or override gets a new file and two
-// runs of the same one share it; `stem` is the basename with one `.yaml` or `.yml` taken off.
-export function modelManifestPath(manifestPath: string, copyText: string): string {
-  const stem = path.basename(manifestPath).replace(/\.ya?ml$/, "");
-  const hash = createHash("sha256").update(copyText).digest("hex").slice(0, 12);
-  return path.join(path.dirname(manifestPath), `${stem}.nexus-model-${hash}.yaml`);
 }

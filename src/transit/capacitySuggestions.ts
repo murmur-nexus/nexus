@@ -35,11 +35,14 @@ export interface SuggestionInput {
 type Field = "memory" | "cpu";
 const RESOURCE: Readonly<Record<Field, string>> = { memory: "cgroup_memory_bytes", cpu: "cgroup_cpu_percent" };
 
+/** The capsule whose limits a one member roster's runs suggest: a `source:` member's manifest, or an installed member. */
+type LimitSubject = { form: "source"; manifest: string } | { form: "installed"; capsule: string; version: string };
+
 /** One capsule's limit at one address, with what its own runs suggest. */
 interface Limit {
   address: string;
   field: Field;
-  roster: Exclude<RunRoster, { kind: "roster" }>;
+  roster: LimitSubject;
   /** What sets it: addresses with the same key share one limit. */
   key: string;
   /** Null for an installed capsule: its manifest is inside its package, where no `--set` reaches. */
@@ -63,7 +66,7 @@ interface Measured {
  * The capsule whose limits a roster's runs suggest: its one member, as a manifest (`source:`) or
  * an installed capsule; else null with the line that says why there is none.
  */
-function rosterLimitSubject(address: string, roster: Extract<RunRoster, { kind: "roster" }>): { roster: Limit["roster"] } | { line: string } {
+function rosterLimitSubject(address: string, roster: RunRoster): { roster: LimitSubject } | { line: string } {
   let members: RosterMember[];
   try {
     members = readRoster(roster.file).members;
@@ -72,7 +75,7 @@ function rosterLimitSubject(address: string, roster: Extract<RunRoster, { kind: 
   }
   if (members.length === 1) {
     const [m] = members;
-    return { roster: m.form === "source" ? { kind: "manifest", manifest: m.manifest } : { kind: "installed", capsule: m.capsule, version: m.version } };
+    return { roster: m.form === "source" ? { form: "source", manifest: m.manifest } : { form: "installed", capsule: m.capsule, version: m.version } };
   }
   return {
     line: `    ${address}: the measured peak is the whole formation's (${members.length} members) and is not split among members; set each member's limits in its own murmur.yaml`,
@@ -98,15 +101,15 @@ function limitNow(limit: Limit): number | null {
   return limit.present ?? (limit.field === "memory" ? MUR_DEFAULT_CGROUP_MEMORY_BYTES : null);
 }
 
-function limitsOf(address: string, roster: Limit["roster"], peaks: MeasuredPeaks, input: SuggestionInput): { memory: Limit; cpu: Limit | null } {
-  const declared = roster.kind === "manifest" ? declaredLimits(roster.manifest) : { memoryBytes: null, cpuPercent: null };
-  const parameters = roster.kind === "manifest" ? input.limits.of(roster.manifest) : null;
+function limitsOf(address: string, roster: LimitSubject, peaks: MeasuredPeaks, input: SuggestionInput): { memory: Limit; cpu: Limit | null } {
+  const declared = roster.form === "source" ? declaredLimits(roster.manifest) : { memoryBytes: null, cpuPercent: null };
+  const parameters = roster.form === "source" ? input.limits.of(roster.manifest) : null;
   const common = (field: Field) => {
     const parameter = parameters?.[field] ?? null;
     const key =
       parameter?.kind === "set"
         ? `set ${field} ${parameter.parameter.name}`
-        : roster.kind === "manifest"
+        : roster.form === "source"
           ? `manifest ${field} ${roster.manifest}`
           : `installed ${field} ${roster.capsule}@${roster.version}`;
     return { address, field, roster, key, parameter, bounds: parameter?.kind === "set" ? parameter.parameter : undefined };
@@ -167,7 +170,7 @@ function howText(limit: Limit, value: number, projectDir: string): string {
   if (parameter?.kind === "set" && parameter.auto) return `for information only; ${parameter.parameter.name} is auto, so nothing needs setting`;
   if (parameter?.kind === "set") return `--set ${parameter.parameter.name}=${value}`;
   const set = `set capabilities.resources.${RESOURCE[limit.field]}: ${value} in`;
-  if (roster.kind === "installed") return `${set} the manifest of ${roster.capsule} ${roster.version}`;
+  if (roster.form === "installed") return `${set} the manifest of ${roster.capsule} ${roster.version}`;
   return `${set} ${shownPath(roster.manifest, projectDir)}; no --set applies it: ${parameter?.why ?? ""}`;
 }
 
@@ -176,7 +179,7 @@ function limitLine(limit: Limit, from: Limit, projectDir: string): string {
   const { value } = from.suggested;
   const present = limitNow(limit);
   let text = `    ${limit.field}  ${valueText(limit.field, value)}, based on ${runsText(from.runs)}`;
-  if (limit.roster.kind === "manifest") {
+  if (limit.roster.form === "source") {
     text += ` (now ${nowText(limit, value)})`;
     if (present !== null && value < present && !isAutoLimit(limit)) text += ", lower than now";
   }
@@ -224,7 +227,6 @@ export function suggestionLines(input: SuggestionInput): string[] {
   const measured = input.addresses.map(({ address, roster, profiles }): Measured | null => {
     const peaks = measuredPeaks(profiles);
     if (peaks === null) return null;
-    if (roster.kind !== "roster") return { peaks, limits: limitsOf(address, roster, peaks, input), team: null };
     const subject = rosterLimitSubject(address, roster);
     return "line" in subject ? { peaks, limits: null, team: subject.line } : { peaks, limits: limitsOf(address, subject.roster, peaks, input), team: null };
   });

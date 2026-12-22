@@ -74,7 +74,7 @@ function board(...folders: ("build" | "verify" | "judge")[]): ReadinessProject {
   ]);
   for (const f of folders) fs.writeFileSync(path.join(p.folders[f], "murmur.yaml"), YAMLS[f]);
   stub = installMurStub();
-  for (const dir of Object.values(p.folders)) stub.setDoctor(dir, { exit: 0, stdout: READY });
+  for (const f of folders) doctorAt(p, f, { exit: 0, stdout: READY });
   return p;
 }
 
@@ -89,9 +89,19 @@ async function nexus(args: string[], extra: Partial<TransitCliIo> = {}): Promise
   return { code, out, err };
 }
 
-/** The `credentials` probe as the engine runs it, on `folder`'s manifest. */
+/**
+ * `answer` for doctor on `folder`'s capsule: readiness runs it in the roster folder that binds
+ * the capsule, and the credentials probe in the member's own folder.
+ */
+function doctorAt(p: ReadinessProject, folder: string, answer: StubAnswer): void {
+  stub!.setDoctor(p.rosterDirs[folder], answer);
+  stub!.setDoctor(p.folders[folder], answer);
+}
+
+/** The `credentials` probe as the engine runs it, on the one member roster that binds `folder`. */
 function probe(p: ReadinessProject, folder: string): Promise<ProbeResult> {
-  return defaultProbes()("credentials", { kind: "manifest", manifest: path.join(p.folders[folder], "murmur.yaml") });
+  const dir = p.rosterDirs[folder];
+  return defaultProbes()("credentials", { kind: "roster", dir, file: path.join(dir, "roster.yaml") });
 }
 
 async function check(p: ReadinessProject): Promise<Extract<ReadinessReport, { kind: "checked" }>> {
@@ -160,7 +170,11 @@ const CLAUDE_MISSING = "Claude Code (murmur/driver-claude-code): `claude` is not
 const CLAUDE_MISSING_FIX = "install Claude Code so `claude` is on PATH, then run `claude auth login`";
 
 const nexusError = (subject: string, message: string, fix: string): DoctorFinding => ({ severity: "error", code: "nexus-login", block: "login", subject, message, fix });
-const NEXUS_CLAUDE_OUT = nexusError("claude-code", CLAUDE_OUT, "claude auth login");
+/** A login finding as a one member roster's member `lead`, over `<folder>/murmur.yaml`, gets it. */
+const ofLead = (folder: string, finding: DoctorFinding): DoctorFinding => ({ ...finding, message: `member lead (${folder}/murmur.yaml): ${finding.message}` });
+const NEXUS_CLAUDE_OUT = ofLead("build", nexusError("claude-code", CLAUDE_OUT, "claude auth login"));
+/** A probe's reason or why, as the credentials probe names a roster's member `lead`. */
+const lead = (text: string) => `member lead: ${text}`;
 
 /** An address's block as doctor and a driver print it. */
 const block = (headline: string, ...findings: DoctorFinding[]) =>
@@ -249,11 +263,11 @@ test("harnessGuidance names the binary mur looked for, or the table's when mur n
 
 test("S1: the setup token set and allowed, and no login anywhere: doctor calls Build ready, exits 0, and the probe passes", async () => {
   const p = board("build");
-  stub!.setDoctor(p.folders.build, OUT_UNTIL_TOKEN);
+  doctorAt(p, "build", OUT_UNTIL_TOKEN);
   process.env[TOKEN] = FAKE_TOKEN;
   const [run, probed] = await Promise.all([nexus(["doctor", "--project", p.dir]), probe(p, "build")]);
   assert.equal(run.code, 0, run.out + run.err);
-  assert.deepEqual(run.out.split("\n").slice(1), ["Build  ready  manifest build/murmur.yaml", `1 ready, 0 refused, 0 unchecked of 1 capsule stages and tracks on ${HOST}`, ""]);
+  assert.deepEqual(run.out.split("\n").slice(1), ["Build  ready  roster rosters/build", `1 ready, 0 refused, 0 unchecked of 1 capsule stages and tracks on ${HOST}`, ""]);
   assert.ok(!(run.out + run.err).includes("nexus-login"), run.out + run.err);
   assert.deepEqual(probed, { ok: true });
   assert.deepEqual(fs.readdirSync(EMPTY_HOME), []);
@@ -263,18 +277,18 @@ test("S1: the setup token set and allowed, and no login anywhere: doctor calls B
 async function assertClaudeLoggedOut(p: ReadinessProject): Promise<void> {
   const [run, json, probed] = await Promise.all([nexus(["doctor", "--project", p.dir]), nexus(["doctor", "--project", p.dir, "--json"]), probe(p, "build")]);
   assert.equal(run.code, 1, run.err);
-  assert.ok(run.out.includes(block("Build  refused  manifest build/murmur.yaml", MUR_CLAUDE_OUT, NEXUS_CLAUDE_OUT)), run.out);
+  assert.ok(run.out.includes(block("Build  refused  roster rosters/build", MUR_CLAUDE_OUT, NEXUS_CLAUDE_OUT)), run.out);
   assert.equal(json.code, 1, json.err);
   const doc = JSON.parse(json.out);
   assert.equal(doc.verdict, "refused");
   const [build] = doc.stages;
   assert.deepEqual([build.address, build.verdict, build.errors, build.warnings], ["Build", "refused", [MUR_CLAUDE_OUT, NEXUS_CLAUDE_OUT], []]);
-  assert.deepEqual(probed, { ok: false, reason: CLAUDE_OUT });
+  assert.deepEqual(probed, { ok: false, reason: lead(CLAUDE_OUT) });
 }
 
 test("S2: no token: mur's E-RUN-064 unchanged, then nexus's error naming both ways in; the probe says the same", async () => {
   const p = board("build");
-  stub!.setDoctor(p.folders.build, OUT_UNTIL_TOKEN);
+  doctorAt(p, "build", OUT_UNTIL_TOKEN);
   await assertClaudeLoggedOut(p);
   assert.doesNotMatch(`${NEXUS_CLAUDE_OUT.message} ${NEXUS_CLAUDE_OUT.fix}`, /host|provider/i);
   assert.equal(NEXUS_LOGIN_MISSING, "nexus-login");
@@ -284,7 +298,7 @@ test("S2: no token: mur's E-RUN-064 unchanged, then nexus's error naming both wa
 
 test("S2: target provision hands over two items, mur's and the login command", async () => {
   const p = board("build");
-  stub!.setDoctor(p.folders.build, OUT_UNTIL_TOKEN);
+  doctorAt(p, "build", OUT_UNTIL_TOKEN);
   const { readiness, handOver } = targetReadiness(await check(p), { host: HOST });
   assert.equal(readiness.verdict, "refused");
   assert.deepEqual(handOver.map((h) => [h.code, h.command]), [["E-RUN-064", MUR_LOGIN_FIX], ["nexus-login", "claude auth login"]]);
@@ -293,7 +307,7 @@ test("S2: target provision hands over two items, mur's and the login command", a
 test("S3: the token set, but its name not in capabilities.env.allow: refused as if it were not set", async () => {
   const p = board("build");
   fs.writeFileSync(path.join(p.folders.build, "murmur.yaml"), BUILD_YAML_NOT_ALLOWED);
-  stub!.setDoctor(p.folders.build, OUT_UNTIL_TOKEN);
+  doctorAt(p, "build", OUT_UNTIL_TOKEN);
   process.env[TOKEN] = FAKE_TOKEN;
   await assertClaudeLoggedOut(p);
 });
@@ -302,26 +316,26 @@ test("S3: the token set, but its name not in capabilities.env.allow: refused as 
 
 test("S4: mur does not find claude: its E-RUN-006 first, then how to install it, and the probe fails with that", async () => {
   const p = board("build");
-  stub!.setDoctor(p.folders.build, doctorSays(MUR_CLAUDE_MISSING));
+  doctorAt(p, "build", doctorSays(MUR_CLAUDE_MISSING));
   const [run, probed] = await Promise.all([nexus(["doctor", "--project", p.dir]), probe(p, "build")]);
   assert.equal(run.code, 1, run.err);
-  const added = nexusError("claude-code", CLAUDE_MISSING, CLAUDE_MISSING_FIX);
-  assert.ok(run.out.includes(block("Build  refused  manifest build/murmur.yaml", MUR_CLAUDE_MISSING, added)), run.out);
-  assert.deepEqual(probed, { ok: false, reason: CLAUDE_MISSING });
+  const added = ofLead("build", nexusError("claude-code", CLAUDE_MISSING, CLAUDE_MISSING_FIX));
+  assert.ok(run.out.includes(block("Build  refused  roster rosters/build", MUR_CLAUDE_MISSING, added)), run.out);
+  assert.deepEqual(probed, { ok: false, reason: lead(CLAUDE_MISSING) });
 });
 
 // ── S5: a Codex-only board ──────────────────────────────────────────────────
 
 test("S5: a board with only a Codex capsule never names Claude, logged out or ready, in doctor or the probe", async () => {
   const p = board("verify");
-  stub!.setDoctor(p.folders.verify, doctorSays(MUR_CODEX_OUT));
+  doctorAt(p, "verify", doctorSays(MUR_CODEX_OUT));
   const ask = () => Promise.all([nexus(["doctor", "--project", p.dir]), probe(p, "verify")]);
   const [out, failed] = await ask();
   assert.equal(out.code, 1, out.err);
-  assert.ok(out.out.includes(block("Verify  refused  manifest verify/murmur.yaml", MUR_CODEX_OUT, nexusError("codex", CODEX_OUT, "codex login"))), out.out);
-  assert.deepEqual(failed, { ok: false, reason: CODEX_OUT });
+  assert.ok(out.out.includes(block("Verify  refused  roster rosters/verify", MUR_CODEX_OUT, ofLead("verify", nexusError("codex", CODEX_OUT, "codex login")))), out.out);
+  assert.deepEqual(failed, { ok: false, reason: lead(CODEX_OUT) });
 
-  stub!.setDoctor(p.folders.verify, { exit: 0, stdout: READY });
+  doctorAt(p, "verify", { exit: 0, stdout: READY });
   const [ready, passed] = await ask();
   assert.equal(ready.code, 0, ready.err);
   assert.deepEqual(passed, { ok: true });
@@ -343,13 +357,13 @@ test("S6: on a driver transit knows no login for, silence is a warning and an un
     code: "nexus-login-unchecked",
     block: "login",
     subject: "acme/driver-mystery",
-    message: "transit knows no login for acme/driver-mystery, so it is not checked",
+    message: "member lead (judge/murmur.yaml): transit knows no login for acme/driver-mystery, so it is not checked",
     fix: "check that the harness acme/driver-mystery drives is logged in as the user transit runs as",
   };
-  assert.ok(run.out.includes(block("Judge  ready  manifest judge/murmur.yaml", unchecked)), run.out);
+  assert.ok(run.out.includes(block("Judge  ready  roster rosters/judge", unchecked)), run.out);
   assert.deepEqual(probed, {
     ok: "unchecked",
-    why: `${path.join(p.folders.judge, "murmur.yaml")} declares acme/driver-mystery, a driver whose login transit does not know`,
+    why: lead(`${path.join(p.folders.judge, "murmur.yaml")} declares acme/driver-mystery, a driver whose login transit does not know`),
   });
 });
 
@@ -357,23 +371,23 @@ test("S6: what mur says of an unknown driver's harness stands alone, and fails t
   const p = board("judge");
   const file = path.join(p.folders.judge, "murmur.yaml");
   const out: DoctorFinding = { ...MUR_CLAUDE_OUT, subject: "mystery", message: "mystery is not logged in for this user: run `mystery login`" };
-  stub!.setDoctor(p.folders.judge, doctorSays(out));
+  doctorAt(p, "judge", doctorSays(out));
   const ask = () => Promise.all([check(p), probe(p, "judge")]);
   const [{ addresses: [refused] }, failed] = await ask();
   assert.deepEqual([refused.verdict, refused.errors, refused.warnings], ["refused", [out], []]);
-  assert.deepEqual(failed, { ok: false, reason: `acme/driver-mystery: ${out.message}` });
+  assert.deepEqual(failed, { ok: false, reason: lead(`acme/driver-mystery: ${out.message}`) });
 
   const notChecked: DoctorFinding = { ...MUR_NOT_CHECKED, subject: "mystery" };
-  stub!.setDoctor(p.folders.judge, doctorSays(notChecked));
+  doctorAt(p, "judge", doctorSays(notChecked));
   const [ready] = (await check(p)).addresses;
   assert.deepEqual([ready.verdict, ready.errors, ready.warnings], ["ready", [], [notChecked]]);
 
   // A process manifest naming no driver: the probe's reason names the manifest instead.
   fs.writeFileSync(file, processManifest("judge", null));
-  stub!.setDoctor(p.folders.judge, doctorSays(out));
+  doctorAt(p, "judge", doctorSays(out));
   const [{ addresses: [unnamed] }, unnamedProbe] = await ask();
   assert.deepEqual([unnamed.errors, unnamed.warnings], [[out], []]);
-  assert.deepEqual(unnamedProbe, { ok: false, reason: `${file}: ${out.message}` });
+  assert.deepEqual(unnamedProbe, { ok: false, reason: lead(`${file}: ${out.message}`) });
 });
 
 // A driver declared with `source:`. Every mur that serves `doctor --json` refuses a scope on a
@@ -387,7 +401,7 @@ const LOCAL_SOURCE_UNCHECKED: DoctorFinding = {
   code: "nexus-login-unchecked",
   block: "login",
   subject: "driver-claude-code",
-  message: "transit knows no login for driver-claude-code, so it is not checked",
+  message: "member lead (build/murmur.yaml): transit knows no login for driver-claude-code, so it is not checked",
   fix: "check that the harness driver-claude-code drives is logged in as the user transit runs as",
 };
 /** What a mur that recognizes `source:` only on skill and tool entries says of any `source:` driver. */
@@ -408,7 +422,7 @@ test("local source driver: when mur reports nothing, the stage is ready with a w
   fs.writeFileSync(file, LOCAL_SOURCE_YAML);
   const [run, report, local, installed] = await Promise.all([nexus(["doctor", "--project", p.dir]), check(p), probe(p, "build"), probe(p, "verify")]);
   assert.equal(run.code, 0, run.err);
-  assert.ok(run.out.includes(block("Build  ready  manifest build/murmur.yaml", LOCAL_SOURCE_UNCHECKED)), run.out);
+  assert.ok(run.out.includes(block("Build  ready  roster rosters/build", LOCAL_SOURCE_UNCHECKED)), run.out);
   // The same silence about an installed driver means mur checked it and found it logged in.
   assert.deepEqual(
     report.addresses.map((a) => [a.address, a.verdict, a.errors, a.warnings]),
@@ -417,7 +431,7 @@ test("local source driver: when mur reports nothing, the stage is ready with a w
       ["Verify", "ready", [], []],
     ],
   );
-  assert.deepEqual(local, { ok: "unchecked", why: `${file} declares driver-claude-code, a driver whose login transit does not know` });
+  assert.deepEqual(local, { ok: "unchecked", why: lead(`${file} declares driver-claude-code, a driver whose login transit does not know`) });
   assert.deepEqual(installed, { ok: true });
 });
 
@@ -425,39 +439,39 @@ test("local source driver: when mur refuses the manifest itself, transit adds it
   const p = board("build");
   const file = path.join(p.folders.build, "murmur.yaml");
   fs.writeFileSync(file, LOCAL_SOURCE_YAML);
-  stub!.setDoctor(p.folders.build, doctorSays(MUR_NO_SOURCE_DRIVER));
+  doctorAt(p, "build", doctorSays(MUR_NO_SOURCE_DRIVER));
   const [report, probed] = await Promise.all([check(p), probe(p, "build")]);
   const [build] = report.addresses;
   assert.deepEqual([build.verdict, build.errors, build.warnings], ["refused", [MUR_NO_SOURCE_DRIVER], [LOCAL_SOURCE_UNCHECKED]]);
-  assert.deepEqual(probed, { ok: "unchecked", why: `${file} declares driver-claude-code, a driver whose login transit does not know` });
+  assert.deepEqual(probed, { ok: "unchecked", why: lead(`${file} declares driver-claude-code, a driver whose login transit does not know`) });
 });
 
 // ── S7: mur could not say ───────────────────────────────────────────────────
 
 test("S7: a login mur could not check leaves Build ready with mur's warning once, and the probe unchecked", async () => {
   const p = board("build");
-  stub!.setDoctor(p.folders.build, doctorSays(MUR_NOT_CHECKED));
+  doctorAt(p, "build", doctorSays(MUR_NOT_CHECKED));
   const [run, probed] = await Promise.all([nexus(["doctor", "--project", p.dir]), probe(p, "build")]);
   assert.equal(run.code, 0, run.err);
-  assert.ok(run.out.includes(block("Build  ready  manifest build/murmur.yaml", MUR_NOT_CHECKED)), run.out);
+  assert.ok(run.out.includes(block("Build  ready  roster rosters/build", MUR_NOT_CHECKED)), run.out);
   assert.equal(run.out.split("W-RUN-013").length, 2, run.out);
   assert.ok(!run.out.includes("nexus-login"), run.out);
-  assert.deepEqual(probed, { ok: "unchecked", why: `${path.join(p.folders.build, "murmur.yaml")}: ${MUR_NOT_CHECKED.message}` });
+  assert.deepEqual(probed, { ok: "unchecked", why: lead(`${path.join(p.folders.build, "murmur.yaml")}: ${MUR_NOT_CHECKED.message}`) });
 });
 
 test("S7: a doctor that prints no JSON leaves Build unchecked with no nexus-login, and the probe unchecked", async () => {
   const p = board("build", "judge");
-  for (const dir of Object.values(p.folders)) stub!.setDoctor(dir, { exit: 0, stdout: "Doctor says hello\n" });
+  for (const f of Object.keys(p.folders)) doctorAt(p, f, { exit: 0, stdout: "Doctor says hello\n" });
   const [run, report, ...probed] = await Promise.all([nexus(["doctor", "--project", p.dir]), check(p), probe(p, "build"), probe(p, "judge")]);
   assert.equal(run.code, 1, run.err);
   const [build, judge] = report.addresses;
   assert.deepEqual([build.verdict, build.errors, build.warnings], ["unchecked", [], []]);
   assert.deepEqual([judge.verdict, judge.errors, judge.warnings.map((w) => w.code)], ["unchecked", [], ["nexus-login-unchecked"]]);
-  assert.ok(run.out.includes("Build  unchecked  manifest build/murmur.yaml: mur doctor --json printed no JSON document\nJudge  unchecked  "), run.out);
+  assert.ok(run.out.includes("Build  unchecked  roster rosters/build: mur doctor --json printed no JSON document\nJudge  unchecked  "), run.out);
   for (const [i, f] of ["build", "judge"].entries()) {
     assert.deepEqual(probed[i], {
       ok: "unchecked",
-      why: `${path.join(p.folders[f], "murmur.yaml")}: the harness login is not checked: mur doctor --json printed no JSON document`,
+      why: lead(`${path.join(p.folders[f], "murmur.yaml")}: the harness login is not checked: mur doctor --json printed no JSON document`),
     });
   }
 });
@@ -489,14 +503,14 @@ async function seeded(p: ReadinessProject): Promise<void> {
 
 test("S8: a tick holds a logged-out Build, says what to do on stderr, and claims and launches nothing", async () => {
   const p = board("build", "verify");
-  stub!.setDoctor(p.folders.build, OUT_UNTIL_TOKEN);
-  stub!.setDoctor(p.folders.verify, doctorSays(MUR_CODEX_OUT));
+  doctorAt(p, "build", OUT_UNTIL_TOKEN);
+  doctorAt(p, "verify", doctorSays(MUR_CODEX_OUT));
   await seeded(p);
   const run = await nexus(["tick", "--project", p.dir]);
   assert.equal(run.code, 0, run.err);
-  assert.ok(run.out.includes(`unready    Build  manifest build/murmur.yaml is refused on ${HOST}: E-RUN-064 ${MUR_CLAUDE_OUT.message}\n`), run.out);
-  assert.ok(run.err.includes(block("Build  refused  manifest build/murmur.yaml", MUR_CLAUDE_OUT, NEXUS_CLAUDE_OUT)), run.err);
-  assert.ok(run.err.includes(block("Verify  refused  manifest verify/murmur.yaml", MUR_CODEX_OUT, nexusError("codex", CODEX_OUT, "codex login"))), run.err);
+  assert.ok(run.out.includes(`unready    Build  roster rosters/build is refused on ${HOST}: E-RUN-064 ${MUR_CLAUDE_OUT.message}\n`), run.out);
+  assert.ok(run.err.includes(block("Build  refused  roster rosters/build", MUR_CLAUDE_OUT, NEXUS_CLAUDE_OUT)), run.err);
+  assert.ok(run.err.includes(block("Verify  refused  roster rosters/verify", MUR_CODEX_OUT, ofLead("verify", nexusError("codex", CODEX_OUT, "codex login")))), run.err);
   assert.deepEqual(stub!.runCalls(), []);
   const b = await openBoard({ projectDir: p.dir });
   try {
@@ -510,7 +524,7 @@ test("S8: a tick holds a logged-out Build, says what to do on stderr, and claims
 
 test("S8: the gate's recheck keeps a logged-out Build held and releases it once the token is set", async () => {
   const p = board("build", "verify");
-  stub!.setDoctor(p.folders.build, OUT_UNTIL_TOKEN);
+  doctorAt(p, "build", OUT_UNTIL_TOKEN);
   const preset = (await loadPreset(p.presetFile)).preset;
   const first = await check(p);
   const b = await openBoard({ projectDir: p.dir });
@@ -548,7 +562,7 @@ test("S8: the gate's recheck keeps a logged-out Build held and releases it once 
     clock.now += 1000;
     await gate.beforeTick();
     assert.equal(gate.view().holdFor("Build"), null);
-    assert.ok(out.includes(`ready      Build  manifest build/murmur.yaml on ${HOST}\n`), out);
+    assert.ok(out.includes(`ready      Build  roster rosters/build on ${HOST}\n`), out);
   } finally {
     await b.close();
   }
@@ -563,7 +577,7 @@ test("S10: the token's value appears in no output of doctor, its JSON, tick or t
   process.env[TOKEN] = sentinel;
   for (const [yaml, verdict] of [[BUILD_YAML, "ready"], [BUILD_YAML_NOT_ALLOWED, "refused"]]) {
     fs.writeFileSync(path.join(p.folders.build, "murmur.yaml"), yaml);
-    stub!.setDoctor(p.folders.build, OUT_UNTIL_TOKEN);
+    doctorAt(p, "build", OUT_UNTIL_TOKEN);
     const [probed, ...runs] = await Promise.all([
       probe(p, "build"),
       nexus(["doctor", "--project", p.dir, "--json"]),
@@ -602,8 +616,12 @@ test("a roster stage and an http manifest stage get no login finding; an unreada
   for (const a of report.addresses) {
     assert.deepEqual([a.address, a.verdict, a.errors, a.warnings], [a.address, "ready", [], []]);
   }
-  const unreadable: BoundCapsule = { key: "manifest:/nowhere", kind: "manifest", label: "manifest /nowhere", path: path.join(SCRATCH, "missing.yaml"), dir: null, addresses: [] };
+  const missing = path.join(SCRATCH, "missing");
+  const unreadable: BoundCapsule = { key: `roster:${missing}`, kind: "roster", label: "roster missing", path: missing, dir: missing, addresses: [] };
   assert.deepEqual(loginFindings(unreadable, [MUR_CODEX_OUT]), []);
-  const installed: BoundCapsule = { key: "installed:local/x@1.0.0", kind: "installed", label: "capsule local/x@1.0.0", path: null, dir: null, addresses: [], installed: { capsule: "local/x", version: "1.0.0" } };
+  const installedDir = path.join(SCRATCH, "installed-roster");
+  fs.mkdirSync(installedDir, { recursive: true });
+  fs.writeFileSync(path.join(installedDir, "roster.yaml"), "roster_version: 1\nmembers:\n  - name: x\n    capsule: local/x\n    version: 1.0.0\n    entry: true\n");
+  const installed: BoundCapsule = { key: `roster:${installedDir}`, kind: "roster", label: "roster installed-roster", path: installedDir, dir: installedDir, addresses: [] };
   assert.deepEqual(loginFindings(installed, [MUR_CODEX_OUT]), []);
 });

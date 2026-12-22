@@ -23,9 +23,10 @@ Each member's row says what it is doing, read from its own door: `working`, `wai
 
 ## Teams on a Transit board
 
-A Transit stage bound by `roster: { path }` runs a team on each card, as a stage bound by one
-manifest runs a capsule. The lead works in the card's workspace and under the card's conversation,
-and its report decides where the card goes.
+Every model stage of a Transit board binds a roster folder, `roster: { path }`, and runs a team on
+each card. A single capsule is a team of one: a `roster.yaml` with one member, marked
+`entry: true`. The lead works in the card's workspace and under the card's conversation, and its
+report decides where the card goes.
 
 | | On a team stage |
 |---|---|

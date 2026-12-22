@@ -27,7 +27,7 @@ const ORIGINAL_HOME = process.env.HOME;
 // `~` expands against this, and nothing a test does reaches the user's own home.
 process.env.HOME = path.join(TMP, "home");
 fs.mkdirSync(process.env.HOME);
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   process.env.HOME = ORIGINAL_HOME;
@@ -74,7 +74,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: capsules/agent/murmur.yaml }
+      roster: { path: rosters/agent }
       template: templates/briefing.md
     advance_on: executor_success
   - name: Done
@@ -97,6 +97,12 @@ artifacts:
 `;
 
 const LOCK = "lock_version: 3\nartifacts: []\n";
+
+/** The one member roster PRESET binds, whose lead is capsules/agent. */
+const ROSTER = "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/agent\n    entry: true\n";
+
+/** A roster stage's lead takes --workdir/--context, which mur has from 0.18.0. */
+const REQUIRES = 'requires: { mur: ">=0.18.0" }\n';
 
 /** S1's package: a path, a text, a boolean and a select parameter. */
 function s1Package(dataDir: string): Record<string, FileSpec> {
@@ -125,8 +131,9 @@ parameters:
     default: auto
 after_install:
   - "store a token for {{ param.repo }}"
-`,
+${REQUIRES}`,
     "preset.yaml": PRESET,
+    "rosters/agent/roster.yaml": ROSTER,
     "capsules/agent/murmur.yaml": MANIFEST,
     "capsules/agent/murmur.lock": LOCK,
     "templates/briefing.md": "# Briefing\n\n{{ card }}\n\nRepository: {{ param.repo }}\n",
@@ -212,7 +219,7 @@ test("S1: a package with a path, a text, a boolean and a select parameter instal
   // Every package file but package.yaml, every parameter replaced, other placeholders kept.
   assert.deepEqual(
     filesUnder(transit(project)).filter((f) => f !== INSTALL_RECORD && f !== MACHINE_INSTALL_RECORD),
-    ["capsules/agent/murmur.lock", "capsules/agent/murmur.yaml", "preset.yaml", "scripts/go.sh", "templates/briefing.md"],
+    ["capsules/agent/murmur.lock", "capsules/agent/murmur.yaml", "preset.yaml", "rosters/agent/roster.yaml", "scripts/go.sh", "templates/briefing.md"],
   );
   for (const f of filesUnder(transit(project))) assert.doesNotMatch(fs.readFileSync(transit(project, f), "utf8"), /\{\{\s*param\./, f);
   const briefing = fs.readFileSync(transit(project, "templates", "briefing.md"), "utf8");
@@ -223,7 +230,7 @@ test("S1: a package with a path, a text, a boolean and a select parameter instal
   assert.equal(fs.readFileSync(transit(project, "scripts", "go.sh"), "utf8"), "#!/bin/sh\necho o/n\n");
   assert.notEqual(fs.statSync(transit(project, "scripts", "go.sh")).mode & 0o111, 0, "go.sh stays executable");
 
-  // The artifact pin, run in the installed capsule's folder.
+  // The artifact pin, run in the roster member's folder.
   assert.deepEqual(r.runs, [{ argv: ["mur", "install", "--frozen"], cwd: transit(project, "capsules", "agent") }]);
 
   // The records: the tracked one holds no path value and no source; the machine one does.
@@ -234,7 +241,7 @@ test("S1: a package with a path, a text, a boolean and a select parameter instal
   assert.equal(Object.hasOwn(rec, "home"), false);
   assert.equal(rec.preset, "preset.yaml");
   assert.deepEqual(rec.values, { repo: "o/n", merge: true, mode: "auto" });
-  assert.deepEqual(Object.keys(rec.files).sort(), ["capsules/agent/murmur.lock", "preset.yaml", "scripts/go.sh", "templates/briefing.md"]);
+  assert.deepEqual(Object.keys(rec.files).sort(), ["capsules/agent/murmur.lock", "preset.yaml", "rosters/agent/roster.yaml", "scripts/go.sh", "templates/briefing.md"]);
   for (const h of Object.values(rec.files)) assert.match(h, /^sha256:[0-9a-f]{64}$/);
   assert.deepEqual(rec.machineParameters, ["data_dir"]);
   assert.deepEqual(rec.machineFiles, ["capsules/agent/murmur.yaml"]);
@@ -252,7 +259,7 @@ test("S1: a package with a path, a text, a boolean and a select parameter instal
   assert.match(r.out, /^ {2}repo +o\/n +--set$/m);
   assert.match(r.out, /^ {2}merge +true +default$/m);
   assert.match(r.out, /^ {2}wrote +preset\.yaml$/m);
-  assert.match(r.out, /^ {2}done +manifest \.nexus\/transit\/capsules\/agent\/murmur\.yaml: mur install --frozen$/m);
+  assert.match(r.out, /^ {2}done +roster \.nexus\/transit\/rosters\/agent: mur install --frozen in \.\.\/\.\.\/capsules\/agent$/m);
   assert.match(r.out, /1 ready, 0 refused, 0 unchecked of 1 capsule stages and tracks on test-host/);
   assert.match(r.out, /^ {2}- store a token for o\/n$/m);
 
@@ -266,7 +273,7 @@ test("S1: a failed pin and a refused readiness exit 1 after placing; --no-instal
   const project = makeProjectDir();
   const failed = await cli(["preset", "install", pkg, "--project", project, "--yes", "--set", "repo=o/n"], {}, 2);
   assert.equal(failed.code, 1);
-  assert.match(failed.out, /^ {2}failed +manifest \.nexus\/transit\/capsules\/agent\/murmur\.yaml: mur install --frozen: error\[E-REG-001\]: no such artifact$/m);
+  assert.match(failed.out, /^ {2}failed +roster \.nexus\/transit\/rosters\/agent: mur install --frozen in \.\.\/\.\.\/capsules\/agent: error\[E-REG-001\]: no such artifact$/m);
   assert.ok(fs.existsSync(transit(project, INSTALL_RECORD)), "the files and the record are placed before the pins");
 
   const skipped = await install(pkg, project, ["--yes", "--no-install"]);
@@ -275,39 +282,57 @@ test("S1: a failed pin and a refused readiness exit 1 after placing; --no-instal
   assert.match(skipped.out, /skipped \(--no-install\)/);
 
   const other = makeProjectDir();
-  stub.setDoctor(transit(other, "capsules", "agent"), { stdout: REFUSED_MISSING_ARTIFACT, exit: 1 });
+  stub.setDoctor(transit(other, "rosters", "agent"), { stdout: REFUSED_MISSING_ARTIFACT, exit: 1 });
   const refused = await install(pkg, other, ["--yes", "--no-install", "--set", "repo=o/n"]);
   assert.equal(refused.code, 1, refused.out);
-  assert.match(refused.out, /^ {2}Work {2}refused {2}manifest/m);
+  assert.match(refused.out, /^ {2}Work {2}refused {2}roster/m);
   assert.match(refused.out, /^ {2}- mur install murmur\/tool-git@0\.3\.0$/m, "a readiness refusal's fix is left to do");
 });
 
-test("S2: research installs from the repo by path and loads with no issue and no warning; its record has no version", async () => {
+test("S2: research installs from the repo by path and loads with no issue and no warning; its record has its version", async () => {
   const project = makeProjectDir();
   execFileSync("git", ["init", "-q", "-b", "main", project]);
   const r = await install(path.join(REPO, "presets", "transit", "research"), project, ["--yes", "--no-install"]);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
   const { warnings } = await loadPreset(transit(project, "preset.yaml"));
   assert.deepEqual(warnings, []);
-  assert.deepEqual(record(project).package, { name: "research", version: null });
+  assert.deepEqual(record(project).package, { name: "research", version: "0.1.0" });
 });
 
-test("S2: a stage naming a manifest outside the package is refused before writing, naming the stage and the path", async () => {
+test("S2: a stage naming a roster outside the package is refused before writing, naming the stage and the path", async () => {
   const root = freshDir("outside-root");
-  writeFiles(root, { "outside/murmur.yaml": "name: agent\nversion: \"0.1.0\"\n" });
+  writeFiles(root, { "outside/roster.yaml": ROSTER.replace("../../capsules/agent", "agent"), "outside/agent/murmur.yaml": "name: agent\nversion: \"0.1.0\"\n" });
   const pkg = path.join(root, "pkg");
   writeFiles(pkg, {
-    "preset.yaml": PRESET.replace("capsules/agent/murmur.yaml", "../outside/murmur.yaml"),
+    "package.yaml": `format: 1\nname: demo\nversion: "0.1.0"\n${REQUIRES}`,
+    "preset.yaml": PRESET.replace("rosters/agent", "../outside"),
     "templates/briefing.md": "{{ card }}\n",
   });
   const project = makeProjectDir();
   const r = await install(pkg, project, ["--yes"]);
-  assertRefusedBeforeWriting(r, project, /stage "Work": roster \.\.\/outside\/murmur\.yaml .*lies outside the package/);
-  assert.match(r.err, new RegExp(path.join(root, "outside", "murmur.yaml").replaceAll("/", "\\/")));
+  assertRefusedBeforeWriting(r, project, /stage "Work": roster \.\.\/outside .*lies outside the package/);
+  assert.match(r.err, new RegExp(path.join(root, "outside").replaceAll("/", "\\/")));
+});
+
+test("S2: a roster member whose source lies outside the package is refused before writing, naming the roster and the member", async () => {
+  const root = freshDir("outside-source-root");
+  writeFiles(root, { "outside/murmur.yaml": "name: agent\nversion: \"0.1.0\"\n" });
+  const pkg = path.join(root, "pkg");
+  writeFiles(pkg, {
+    "package.yaml": `format: 1\nname: demo\nversion: "0.1.0"\n${REQUIRES}`,
+    "preset.yaml": PRESET,
+    "rosters/agent/roster.yaml": ROSTER.replace("../../capsules/agent", "../../../outside"),
+    "templates/briefing.md": "{{ card }}\n",
+  });
+  const project = makeProjectDir();
+  const r = await install(pkg, project, ["--yes"]);
+  assertRefusedBeforeWriting(r, project, /rosters\/agent\/roster\.yaml: member lead: source \.\.\/\.\.\/\.\.\/outside lies outside the package/);
 });
 
 test("S2: a file source installs its folder: package.yaml, or the preset file itself when there is none", async () => {
-  const pkg = makePackage({ "flow.yaml": PRESET, "capsules/agent/murmur.yaml": "name: agent\nversion: \"0.1.0\"\n", "templates/briefing.md": "{{ card }}\n" }, "flows");
+  // With no package.yaml nothing can require the mur a roster stage needs: this preset runs no capsule.
+  const manualOnly = PRESET.replace(/  - name: Work\n[\s\S]*?advance_on: executor_success\n/, "");
+  const pkg = makePackage({ "flow.yaml": manualOnly, "templates/briefing.md": "{{ card }}\n" }, "flows");
   const project = makeProjectDir();
   const r = await install(path.join(pkg, "flow.yaml"), project, ["--yes", "--no-install"]);
   assert.equal(r.code, 0, r.err);
@@ -318,8 +343,9 @@ test("S2: a file source installs its folder: package.yaml, or the preset file it
 /** A package with one parameter of each kind S4 needs, every other file plain. */
 function oneParam(paramYaml: string, extraFiles: Record<string, FileSpec> = {}): string {
   return makePackage({
-    "package.yaml": `format: 1\nname: demo\nversion: "0.1.0"\nparameters:\n${paramYaml}`,
+    "package.yaml": `format: 1\nname: demo\nversion: "0.1.0"\nparameters:\n${paramYaml}${REQUIRES}`,
     "preset.yaml": PRESET,
+    "rosters/agent/roster.yaml": ROSTER,
     "capsules/agent/murmur.yaml": "name: agent\nversion: \"0.1.0\"\n",
     "templates/briefing.md": "{{ card }}\n",
     ...extraFiles,
@@ -427,7 +453,7 @@ test("S4: package.yaml is checked whole: unknown keys, bad versions, missing que
     [`${head}parameters:\n  - { name: a, type: text, question: "A?", bogus: 1 }\n`, /parameters\[0\]\.bogus: unknown key/],
   ];
   for (const [yaml, expect] of cases) {
-    const pkg = makePackage({ "package.yaml": yaml, "preset.yaml": PRESET, "capsules/agent/murmur.yaml": "name: a\n", "templates/briefing.md": "{{ card }}\n" });
+    const pkg = makePackage({ "package.yaml": yaml, "preset.yaml": PRESET, "rosters/agent/roster.yaml": ROSTER, "capsules/agent/murmur.yaml": "name: a\n", "templates/briefing.md": "{{ card }}\n" });
     const project = makeProjectDir();
     assertRefusedBeforeWriting(await install(pkg, project, ["--yes"]), project, expect);
   }
@@ -461,11 +487,11 @@ test("S4: --help prints the usage, which has a paragraph for preset install", as
 
 /** S5's two versions. */
 function s5Version(version: "0.1.0" | "0.2.0", extraParam = ""): Record<string, FileSpec> {
-  const common = { "preset.yaml": PRESET, "capsules/agent/murmur.yaml": "name: agent\nversion: \"0.1.0\"\n", "templates/briefing.md": "{{ card }}\n" };
+  const common = { "preset.yaml": PRESET, "rosters/agent/roster.yaml": ROSTER, "capsules/agent/murmur.yaml": "name: agent\nversion: \"0.1.0\"\n", "templates/briefing.md": "{{ card }}\n" };
   if (version === "0.1.0") {
     return {
       ...common,
-      "package.yaml": `format: 1\nname: demo\nversion: "0.1.0"\nparameters:\n  - { name: a, type: text, question: "A?" }\n  - { name: b, type: text, question: "B?" }\n${extraParam}`,
+      "package.yaml": `format: 1\nname: demo\nversion: "0.1.0"\nparameters:\n  - { name: a, type: text, question: "A?" }\n  - { name: b, type: text, question: "B?" }\n${extraParam}${REQUIRES}`,
       "t.md": "a={{ param.a }} b={{ param.b }}\n",
       "old.md": "old\n",
       "edited.md": "edit me\n",
@@ -473,7 +499,7 @@ function s5Version(version: "0.1.0" | "0.2.0", extraParam = ""): Record<string, 
   }
   return {
     ...common,
-    "package.yaml": `format: 1\nname: demo\nversion: "0.2.0"\nparameters:\n  - { name: a, type: text, question: "A?" }\n  - { name: c, type: text, question: "C?", default: see }\n${extraParam}`,
+    "package.yaml": `format: 1\nname: demo\nversion: "0.2.0"\nparameters:\n  - { name: a, type: text, question: "A?" }\n  - { name: c, type: text, question: "C?", default: see }\n${extraParam}${REQUIRES}`,
     "t.md": "a={{ param.a }} c={{ param.c }} (0.2.0)\n",
     "edited.md": "edit me\n",
   };
@@ -514,7 +540,7 @@ test("S5: a newer version keeps the values given, defaults the new one, forgets 
   assert.deepEqual(filesUnder(transit(project)), before);
 
   // Another package is refused, naming both and the record to remove.
-  const other = makePackage({ ...s5Version("0.2.0"), "package.yaml": 'format: 1\nname: other\nversion: "1.0.0"\n' }, "other");
+  const other = makePackage({ ...s5Version("0.2.0"), "package.yaml": `format: 1\nname: other\nversion: "1.0.0"\n${REQUIRES}` }, "other");
   const q = await install(other, project, ["--yes", "--no-install"]);
   assert.equal(q.code, 1);
   assert.match(q.err, /demo 0\.2\.0 is installed in .*, and other is another package; to install other anyway, remove .*\.nexus\/transit\/\.preset-install\.json first/);
@@ -536,7 +562,7 @@ test("S5: a reinstall keeps recorded values and --set changes one; a recorded va
   const strict = makePackage(
     {
       ...s5Version("0.2.0"),
-      "package.yaml": 'format: 1\nname: demo\nversion: "0.2.0"\nparameters:\n  - { name: a, type: text, question: "A?", pattern: "[a-z]+" }\n  - { name: c, type: text, question: "C?", default: see }\n',
+      "package.yaml": `format: 1\nname: demo\nversion: "0.2.0"\nparameters:\n  - { name: a, type: text, question: "A?", pattern: "[a-z]+" }\n  - { name: c, type: text, question: "C?", default: see }\n${REQUIRES}`,
     },
     "demo-strict",
   );
@@ -602,8 +628,9 @@ test("S5: an unreadable or malformed record counts as none", async () => {
 test("S6: by name and version from the library", async () => {
   const library = freshDir("library");
   writeFiles(path.join(library, "demo"), {
-    "package.yaml": 'format: 1\nname: demo\nversion: "1.2.3"\n',
+    "package.yaml": `format: 1\nname: demo\nversion: "1.2.3"\n${REQUIRES}`,
     "preset.yaml": PRESET,
+    "rosters/agent/roster.yaml": ROSTER,
     "capsules/agent/murmur.yaml": "name: agent\nversion: \"0.1.0\"\n",
     "templates/briefing.md": "{{ card }}\n",
   });

@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  INSTALLED_CAPS_NOTE,
   MUR_DEFAULT_CGROUP_MEMORY_BYTES,
+  ROSTER_CAPS_NOTE,
   PROFILE_MIN_RUNS,
   PROFILE_PERCENTILE,
   PROFILE_WINDOW,
@@ -17,7 +17,7 @@ import {
 } from "../src/transit/resources/index.js";
 
 const CAPS: Caps = { memoryBytes: 4 * 2 ** 30, cores: 1 };
-const KEY = { address: "Work", capsuleKey: "manifest:abc" };
+const KEY = { address: "Work", capsuleKey: "roster:abc" };
 
 /** A measured run of 10 s: `peak` bytes, `cores` average cores, `ramp` ms. */
 function run(peak: number, opts: { cores?: number; ramp?: number | null; address?: string; capsuleKey?: string } = {}): ProfileRun {
@@ -68,7 +68,7 @@ test("with 0, 1 or 2 measured runs the demand is the caps; at 3 it is measured",
 });
 
 test("the caps' note travels with a caps demand, not with a measured one", () => {
-  const caps = { ...CAPS, note: INSTALLED_CAPS_NOTE };
+  const caps = { ...CAPS, note: ROSTER_CAPS_NOTE };
   assert.equal(expectedDemand({ caps, profiles: [], spacingSetting: null }).note, caps.note);
   assert.equal(expectedDemand({ caps, profiles: [run(1), run(1), run(1)], spacingSetting: null }).note, undefined);
 });
@@ -84,7 +84,7 @@ test("only the newest 20 measured runs count", () => {
 test("rows of another address or capsule, and unmeasured rows, are ignored", () => {
   const profiles = [
     run(9e9, { address: "Review" }),
-    run(9e9, { capsuleKey: "manifest:other" }),
+    run(9e9, { capsuleKey: "roster:other" }),
     unmeasured(),
     run(1e9),
     unmeasured(),

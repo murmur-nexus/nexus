@@ -1,4 +1,4 @@
-// b7a710cf: a runtime-rust-sdlc board asks Verify only for checks it can make. Plan's installed
+// b7a710cf: a preset-runtime-rust-sdlc board asks Verify only for checks it can make. Plan's installed
 // instructions name what the verifier manifests allow and what they lack; Verify's say that a
 // `keep` criterion failing the same way on trunk and on the result is NOTE and does not block,
 // and that a criterion nobody can observe goes back to Plan. The two steered cards that show it
@@ -18,7 +18,7 @@ import { makeGhStub, type GhStub } from "./support/ghStub.js";
 import { installMurStub, type InstalledMurStub } from "./support/murStub.js";
 import { freshDir, prove, removeMade, section } from "./support/prove.js";
 
-const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc");
+const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 const SAVED = { ...process.env };
 
 let mur: InstalledMurStub;
@@ -79,13 +79,14 @@ after(() => {
   removeMade();
 });
 
-const instruction = (board: string, name: string) => fs.readFileSync(path.join(board, "capsules", "instructions", name), "utf8");
+/** A capsule's instructions.md on a board, of set1-process: check-manifests.sh proves the two sets' copies the same. */
+const instruction = (board: string, role: string) => fs.readFileSync(path.join(board, "capsules", "set1-process", role, "instructions.md"), "utf8");
 /** The texts wrap, so a fact is matched with every run of white space as one space. */
 const flat = (text: string) => text.replace(/\s+/g, " ");
 
 /** The section of planner.md that lists Verify's limits, up to the next heading. */
 function limits(board: string): string {
-  const text = instruction(board, "planner.md");
+  const text = instruction(board, "planner");
   const start = text.indexOf("\n## What Verify can run\n");
   assert.notEqual(start, -1, "planner.md has no section What Verify can run");
   const end = text.indexOf("\n## ", start + 1);
@@ -168,7 +169,7 @@ test("planner.md states the board's full_suite and the rule for ci", () => {
     assert.match(text, /With `ci`, write no criterion that runs the whole suite/);
     // 492536ab: a `ci` criterion names one check and one test's line, which is not a whole-suite criterion.
     assert.match(text, /A `ci` criterion is not one: it names one check and the line one test prints in it/);
-    assert.doesNotMatch(instruction(boards[value], "planner.md"), /\{\{ param\./);
+    assert.doesNotMatch(instruction(boards[value], "planner"), /\{\{ param\./);
   }
 });
 
@@ -177,7 +178,7 @@ test("verifier.md and Verify's stage_intent agree on NOTE, on CI, on new and on 
   const work = preset.stages.find((s) => s.name === "Verify")!.work;
   assert.ok(work.kind === "single" && work.executor.type === "roster");
   const intent = flat(work.executor.stageIntent ?? "");
-  const verifier = flat(instruction(boards.local, "verifier.md"));
+  const verifier = flat(instruction(boards.local, "verifier"));
   assert.notEqual(intent, "");
   for (const [name, text] of [
     ["stage_intent", intent],
@@ -197,7 +198,7 @@ test("verifier.md and Verify's stage_intent agree on NOTE, on CI, on new and on 
 });
 
 test("the steered cards: a noted keep criterion goes on, a regressed one goes back to Build", async () => {
-  const copy = path.join(freshDir("nexus-verify-limits-pkg-"), "runtime-rust-sdlc");
+  const copy = path.join(freshDir("nexus-verify-limits-pkg-"), "preset-runtime-rust-sdlc");
   fs.cpSync(PACKAGE, copy, { recursive: true });
   const cards = path.join(copy, "proving", "cards");
   for (const card of fs.readdirSync(cards)) if (!card.startsWith("verify-keep-")) fs.rmSync(path.join(cards, card));

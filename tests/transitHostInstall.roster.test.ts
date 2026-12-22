@@ -54,7 +54,7 @@ test("S14: a source folder with no murmur.lock gets mur install there, with the 
   const plan = installPlan(rosterCapsule(path.join(DIR, "rosters", "fresh")));
   assert.ok(typeof plan !== "string", String(plan));
   assert.deepEqual(plan.commands, [{ argv: ["mur", "install"], as: "user", cwd: path.join(DIR, "capsules", "fresh") }]);
-  assert.equal(plan.what, "mur install (no murmur.lock: one was written; commit it so every host installs the same) in ../../capsules/fresh");
+  assert.equal(plan.what, "mur install in ../../capsules/fresh (no murmur.lock: one was written; commit it so every host installs the same)");
 });
 
 test("a roster.yaml that cannot be read is the reason no install runs", () => {

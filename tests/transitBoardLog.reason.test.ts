@@ -10,7 +10,7 @@ import { cardsDir } from "../src/transit/cards/index.js";
 import { createTickEngine, daemonIdFor } from "../src/transit/run/index.js";
 import { writeCardFile } from "./support/cardFiles.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
-import { cli, machineWith, stopCapsuleReporting, type CliOptions } from "./support/intervene.js";
+import { cli, type CliOptions } from "./support/intervene.js";
 import { NO_REPORT_STORE } from "./support/reportStore.js";
 import { doltLog } from "./support/transitBoard.js";
 import { dmn, loadTestPreset, makeRunProject, seedCards } from "./support/transitRun.js";
@@ -114,8 +114,7 @@ test("S7: stop and archive store their --reason; stop keeps `stopped by …` in 
   const launcher = fakeLauncher();
   const engine = await createTickEngine({ reports: NO_REPORT_STORE, board, preset, projectDir: p.dir, launcher, daemonId: dmn(1) });
   await engine.tick();
-  const sessionId = launcher.launches[0].runId.sessionId!;
-  const interventions = { readMachine: async () => machineWith(sessionId), stopCapsule: stopCapsuleReporting("ended") };
+  const interventions = { stopFormation: async (id: string) => ({ stopped: true, lines: [`stopped ${id}`] }) };
 
   const stop = await written(board, p.dir, ["stop", "1", "--yes", "--reason", "r-stop"], { interventions });
   assertStamped(stop, "stop", interventionActor("stop"));

@@ -142,9 +142,15 @@ test("a daemon taking up an edited preset that needs a newer nexus stops dispatc
     }
   };
 
+  const refusal =
+    `nexus transit daemon: the edited preset ${p.presetFile} needs nexus 2.0.0 or later (min_nexus_version); ` +
+    "this is nexus 1.0.0. Install it with: npm install -g @murmur-nexus/nexus-cli@2.0.0, then start the daemon again. " +
+    "The daemon stops once its runs in flight end; nothing new is dispatched.";
   await until("the first run", () => stub!.runCalls().length === 1);
   setMin(p, "2.0.0");
-  // Seeded after the edit, so any pass that could dispatch it first takes the edit up.
+  // Seeded once the daemon has taken the edit up: a pass already past its preset check when the
+  // file changed may still dispatch what it finds, and takes the edit up at the next pass.
+  await until("the refusal", () => seen.err.includes(refusal));
   const board = await openBoard({ projectDir: p.dir });
   try {
     await seedCards(board, [{ title: "Second", stage: "Build" }]);
@@ -153,10 +159,6 @@ test("a daemon taking up an edited preset that needs a newer nexus stops dispatc
   }
   await until("the exit", () => seen.settled);
   assert.equal(await exit, 1, seen.out + seen.err);
-  const refusal =
-    `nexus transit daemon: the edited preset ${p.presetFile} needs nexus 2.0.0 or later (min_nexus_version); ` +
-    "this is nexus 1.0.0. Install it with: npm install -g @murmur-nexus/nexus-cli@2.0.0, then start the daemon again. " +
-    "The daemon stops once its runs in flight end; nothing new is dispatched.";
   assert.equal(seen.err.split(refusal).length, 2, seen.err);
   assert.ok(!seen.out.includes("reloaded from"), seen.out);
   assert.equal(stub.runCalls().length, 1, "nothing is launched after the refusal");

@@ -25,7 +25,7 @@ const ORIGINAL_HOME = process.env.HOME;
 // `~` expands against this, and nothing a test does reaches the user's own home.
 process.env.HOME = path.join(TMP, "home");
 fs.mkdirSync(process.env.HOME);
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   process.env.HOME = ORIGINAL_HOME;
@@ -73,7 +73,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: capsules/agent/murmur.yaml }
+      roster: { path: rosters/agent }
       template: templates/briefing.md
     advance_on: executor_success
   - name: Done
@@ -109,8 +109,10 @@ name: cred
 version: "${opts.version ?? "0.1.0"}"
 parameters:
   - { name: repo, type: text, question: "Repo?" }
-${opts.credentials ?? CREDENTIALS}`,
+${opts.credentials ?? CREDENTIALS}requires: { mur: ">=0.18.0" }
+`,
     "preset.yaml": PRESET,
+    "rosters/agent/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/agent\n    entry: true\n",
     "capsules/agent/murmur.yaml": opts.manifest ?? MANIFEST,
     "capsules/agent/murmur.lock": "lock_version: 3\nartifacts: []\n",
     "templates/briefing.md": "# Briefing\n\n{{ card }}\n",
@@ -311,7 +313,7 @@ test("S3: a missing credential is reported with the command to set it; it never 
   // A refused readiness exits 1 whether or not the credential is set: the credential never decides it.
   for (const env of [{}, { GITHUB_TOKEN_FORGE: "x" }]) {
     const refused = freshDir("refused");
-    stub.setDoctor(transit(refused, "capsules", "agent"), { stdout: REFUSED_MISSING_ARTIFACT, exit: 1 });
+    stub.setDoctor(transit(refused, "rosters", "agent"), { stdout: REFUSED_MISSING_ARTIFACT, exit: 1 });
     const rr = await install(pkg, refused, flag, { env, home: scratchHome() });
     assert.equal(rr.code, 1, rr.out);
     assert.ok(fs.existsSync(transit(refused, INSTALL_RECORD)));
@@ -424,7 +426,10 @@ test("S5: --credential without = and a repeated --credential are usage errors (e
 });
 
 test("S7: a package that declares no credentials installs as before: no section, literal ${GITHUB_TOKEN} kept, --credential refused", async () => {
-  const coding = path.join(REPO, "tests", "fixtures", "transit", "presets", "coding-pipeline");
+  // The fixture is a bare preset folder; its roster stages need a newer mur, which only a package.yaml can require.
+  const coding = freshDir("coding-pkg");
+  fs.cpSync(path.join(REPO, "tests", "fixtures", "transit", "presets", "coding-pipeline"), coding, { recursive: true });
+  fs.writeFileSync(path.join(coding, "package.yaml"), 'format: 1\nname: coding-pipeline\nversion: "0.1.0"\nrequires: { mur: ">=0.18.0" }\n');
   const project = freshDir("coding");
   const r = await install(coding, project, ["--no-install"]);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);

@@ -7,7 +7,7 @@ import type { CapsuleReport } from "murmur-sdk-ts";
 
 import { addressOf, type Preset, type RosterRef } from "../preset/index.js";
 import type { ConfirmCheckRunner } from "../run/confirmCheck.js";
-import type { FormationLaunchRequest, LaunchedRun, RunEnd, RunLauncher, RunSession, SingleLaunchRequest } from "../run/launcher.js";
+import type { FormationLaunchRequest, LaunchedRun, RunEnd, RunLauncher, RunSession } from "../run/launcher.js";
 import type { PreflightProbeFn } from "../run/preflight.js";
 import type { ReportLocation, ReportRead, RunReportReader } from "../run/reports.js";
 import { hostScriptLauncher, type LaunchedScript, type ScriptEnd, type ScriptLauncher } from "../run/script.js";
@@ -116,8 +116,6 @@ function steerFor(canary: Canary, address: string, k: number): Steer | null {
 
 /** The key a roster's report store is located by. */
 function rosterKey(roster: RosterRef | RunnableRoster): string {
-  if (roster.kind === "manifest") return `manifest\n${roster.manifest}`;
-  if (roster.kind === "installed") return `installed\n${roster.capsule}@${roster.version}`;
   return `roster\n${roster.dir}`;
 }
 
@@ -219,8 +217,8 @@ export function createStandIns(opts: StandInOptions): StandIns {
 
   const summaryOf = (steer: Steer, card: ProveCard) => steer.summary ?? `canary ${card.name}: steered ${steer.outcome}`;
 
-  /** A run that runs nothing and ends on the next turn: exit 0 with a steer, exit 1 without one. */
-  const standIn = (team: boolean, card: ProveCard, address: string, steer: Steer | null, k: number): LaunchedRun => {
+  /** A team run that runs nothing and ends on the next turn: exit 0 with a steer, exit 1 without one. */
+  const standIn = (card: ProveCard, address: string, steer: Steer | null, k: number): LaunchedRun => {
     const sessionId = `ses_${hex(16)}`;
     issued.set(sessionId, { steer, card, address });
     const now = clock();
@@ -230,7 +228,7 @@ export function createStandIns(opts: StandInOptions): StandIns {
       setImmediate(() => resolve({ exitCode: steer === null ? 1 : 0, signal: null, firstError, stoppedByTransit: null, endedAt: clock() }));
     });
     return {
-      runId: team ? { formationId: `frm_${hex(16)}` } : { sessionId },
+      runId: { formationId: `frm_${hex(16)}` },
       sessions: [session],
       reportSessionId: sessionId,
       taskId: null,
@@ -242,7 +240,7 @@ export function createStandIns(opts: StandInOptions): StandIns {
   };
 
   /** The run for a launch at (card, address): the stand-in, the judge's real capsule, or a throw for a measured canary. */
-  const launch = async (state: CardRuns, address: string, workdir: string | null, team: boolean, real: () => Promise<LaunchedRun>): Promise<LaunchedRun> => {
+  const launch = async (state: CardRuns, address: string, workdir: string | null, real: () => Promise<LaunchedRun>): Promise<LaunchedRun> => {
     const { card } = state;
     if (state.judge !== null) {
       state.stopped++;
@@ -261,7 +259,7 @@ export function createStandIns(opts: StandInOptions): StandIns {
     const steer = steerFor(card.canary, address, k);
     if (steer === null) state.noSteer.push(`no steer for ${address} (run ${k})`);
     else await applySteer(steer, card, address, workdir ?? opts.projectDir, workdir);
-    return standIn(team, card, address, steer, k);
+    return standIn(card, address, steer, k);
   };
 
   const stateOf = (cardId: string): CardRuns => {
@@ -270,7 +268,7 @@ export function createStandIns(opts: StandInOptions): StandIns {
     return state;
   };
 
-  // Context id → (card, address): a single capsule and a team's lead each launch under the card's.
+  // Context id → (card, address): a team's lead launches under the card's.
   const contexts = new Map<string, { cardId: string; address: string }>();
   const contextOf = async (contextId: string): Promise<{ cardId: string; address: string } | undefined> => {
     if (contexts.size === 0) {
@@ -281,15 +279,10 @@ export function createStandIns(opts: StandInOptions): StandIns {
   };
 
   const launcher: RunLauncher = {
-    async launchSingle(req: SingleLaunchRequest) {
-      const found = await contextOf(req.contextId);
-      if (found === undefined) throw new Error(`nexus transit prove: no canary card runs under context ${req.contextId}`);
-      return launch(stateOf(found.cardId), found.address, req.workdir, false, () => launcherOf().launchSingle(req));
-    },
     async launchFormation(req: FormationLaunchRequest) {
       const found = await contextOf(req.contextId);
       if (found === undefined) throw new Error(`nexus transit prove: no canary card runs under context ${req.contextId}`);
-      return launch(stateOf(found.cardId), found.address, req.workdir, true, () => launcherOf().launchFormation(req));
+      return launch(stateOf(found.cardId), found.address, req.workdir, () => launcherOf().launchFormation(req));
     },
   };
 

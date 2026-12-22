@@ -40,11 +40,12 @@ export async function retryContinuity(
   }
   const sessions: { address: string; executor: Executor; sessionId: string; ranUnder: string | null }[] = [];
   for (const { address, executor } of executors) {
-    const team = executor.type === "roster" && executor.roster.kind === "roster";
-    const run = runs.find((r) => !r.live && r.address === address && r.id?.kind === (team ? "formation" : "session"));
+    // Every model stage runs as a team (ADR 0022); a session run is a single capsule's from before,
+    // whose conversation the lead goes on with under the same context.
+    const run = runs.find((r) => !r.live && r.address === address && (r.id?.kind === "formation" || r.id?.kind === "session"));
     if (run === undefined) return { kind: "gone", why: `none of its runs at ${stage.name} started a session` };
     // A team launched before nexus gave its lead the card's conversation ran under none of its own.
-    if (team && run.contextId === null) {
+    if (run.id?.kind === "formation" && run.contextId === null) {
       return { kind: "gone", why: `its last run at ${stage.name} was a team launched before nexus named its conversation` };
     }
     if (run.entrySessionId === null) return { kind: "gone", why: `none of its runs at ${stage.name} started a session` };
@@ -65,8 +66,7 @@ export async function retryContinuity(
     // A team's lead is the capsule whose conversation goes on: a `source:` lead's manifest says,
     // an installed one's is inside its artifact and is left to mur, as for an installed capsule.
     let manifest: string | null = null;
-    if (executor.type === "roster" && executor.roster.kind === "manifest") manifest = executor.roster.manifest;
-    else if (executor.type === "roster" && executor.roster.kind === "roster") {
+    if (executor.type === "roster") {
       try {
         const lead = rosterEntryMember(executor.roster.file);
         if (lead.form === "source") manifest = lead.manifest;

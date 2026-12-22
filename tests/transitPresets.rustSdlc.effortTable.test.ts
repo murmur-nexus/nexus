@@ -1,8 +1,10 @@
-// ea9d10c8: runtime-rust-sdlc runs its six capsule stages and tracks at medium effort, and a stage
-// that needs more gets a better model rather than xhigh. TABLE is the one statement of the values:
-// the shipped preset, the preset installed with either transport, the overlay each run's manifest
-// gets, and the DESIGN.md table all match it, and the ten manifests still set neither effort nor
-// thinking. Only the mur stub runs, and nothing under presets/ is written.
+// ea9d10c8, d565e242 (S5): preset-runtime-rust-sdlc runs its six model stages and tracks at medium
+// effort, and a stage that needs more gets a better model rather than xhigh. TABLE is the one
+// statement of the values. Since 0.27.0 every model stage binds a one member roster (ADR 0022): the
+// roster.yaml member states the stage's model, effort and thinking, and the capsule's manifest holds
+// the role's defaults under inference. Installed with either transport, each roster read with
+// readRoster + memberSettings gives the table's values, each marked as coming from the roster; the
+// DESIGN.md table matches. Only the mur stub runs, and nothing under presets/ is written.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -13,32 +15,41 @@ import { PassThrough } from "node:stream";
 
 import { parse as parseYaml } from "yaml";
 
-import { applyInferenceOverride } from "../src/manifestOverlay.js";
 import { runTransitCli } from "../src/transit/cli.js";
 import { loadPreset } from "../src/transit/preset/index.js";
+import { memberSettings, readRoster, readRosterText } from "../src/transit/preset/rosterMembers.js";
 import type { Executor } from "../src/transit/preset/types.js";
 import { installMurStub } from "./support/murStub.js";
 
-const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc");
-const PRESET_FILE = path.join(PACKAGE, "preset.yaml");
+const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 const TRANSPORTS = ["set1-process", "set2-http"] as const;
-const ROLES = ["planner", "builder", "reviewer", "verifier", "shipper"] as const;
 
 interface Row {
   readonly address: string;
+  readonly roster: string;
+  readonly member: string;
   readonly model: string;
   readonly effort: string;
   readonly thinking: string;
 }
 
 const TABLE: readonly Row[] = [
-  { address: "Plan", model: "claude-opus-5-5", effort: "medium", thinking: "enabled" },
-  { address: "Build", model: "claude-sonnet-5-5", effort: "high", thinking: "enabled" },
-  { address: "Review.standard", model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
-  { address: "Review.careful", model: "claude-opus-5-5", effort: "medium", thinking: "enabled" },
-  { address: "Verify", model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
-  { address: "Ship.rescue", model: "claude-haiku-5-5", effort: "medium", thinking: "enabled" },
+  { address: "Plan", roster: "plan", member: "planner", model: "claude-opus-5-5", effort: "medium", thinking: "enabled" },
+  { address: "Build", roster: "build", member: "builder", model: "claude-sonnet-5-5", effort: "high", thinking: "enabled" },
+  { address: "Review.standard", roster: "review-standard", member: "reviewer", model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
+  { address: "Review.careful", roster: "review-careful", member: "reviewer", model: "claude-opus-5-5", effort: "medium", thinking: "enabled" },
+  { address: "Verify", roster: "verify", member: "verifier", model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
+  { address: "Ship.rescue", roster: "ship-rescue", member: "shipper", model: "claude-haiku-5-5", effort: "medium", thinking: "enabled" },
 ];
+
+/** Each role's defaults in its manifest's inference block, the same in both sets. */
+const DEFAULTS: Readonly<Record<string, { model: string; effort: string; thinking: string }>> = {
+  planner: { model: "claude-opus-5-5", effort: "medium", thinking: "enabled" },
+  builder: { model: "claude-sonnet-5-5", effort: "high", thinking: "enabled" },
+  reviewer: { model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
+  verifier: { model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
+  shipper: { model: "claude-haiku-5-5", effort: "medium", thinking: "enabled" },
+};
 const KEYS = ["model", "effort", "thinking"] as const;
 
 type Doc = Record<string, unknown>;
@@ -47,43 +58,30 @@ function asDoc(value: unknown): Doc | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Doc) : undefined;
 }
 
-/** Every executor of a parsed preset file that names a model, by `<stage>` or `<stage>.<track>`. */
-function modelExecutorsOf(presetDoc: unknown): Map<string, Doc> {
-  const out = new Map<string, Doc>();
-  const add = (address: string, executor: unknown): void => {
-    const e = asDoc(executor);
-    if (e !== undefined && e.model !== undefined && e.model !== null) out.set(address, e);
-  };
-  for (const s of (asDoc(presetDoc)?.stages as unknown[] | undefined) ?? []) {
-    const stage = asDoc(s);
-    if (stage === undefined) continue;
-    add(String(stage.name), stage.executor);
-    for (const t of (stage.tracks as unknown[] | undefined) ?? []) {
-      const track = asDoc(t);
-      if (track !== undefined) add(`${String(stage.name)}.${String(track.name)}`, track.executor);
-    }
-  }
-  return out;
-}
-
-/** One line per way a parsed preset file differs from TABLE: a missing or extra model-naming executor, or a differing key. */
-function tableProblems(presetDoc: unknown): string[] {
-  const found = modelExecutorsOf(presetDoc);
+/** One line per way the roster texts (by roster folder name) differ from TABLE: a roster that is not one entry member, or a differing key. */
+function tableProblems(rosterTexts: ReadonlyMap<string, string>): string[] {
   const problems: string[] = [];
   for (const row of TABLE) {
-    const e = found.get(row.address);
-    if (e === undefined) {
-      problems.push(`${row.address}: missing`);
+    const text = rosterTexts.get(row.roster);
+    if (text === undefined) {
+      problems.push(`${row.address}: no rosters/${row.roster}`);
+      continue;
+    }
+    const members = readRosterText(text, `rosters/${row.roster}/roster.yaml`).members;
+    if (members.length !== 1 || !members[0].entry || members[0].name !== row.member) {
+      problems.push(`${row.address}: want one entry member ${row.member}`);
       continue;
     }
     for (const key of KEYS) {
-      if (e[key] !== row[key]) problems.push(`${row.address}: ${key} ${String(e[key])}, want ${row[key]}`);
+      const value = members[0].overrides[key];
+      if (value !== row[key]) problems.push(`${row.address}: ${key} ${String(value)}, want ${row[key]}`);
     }
   }
-  for (const address of found.keys()) {
-    if (!TABLE.some((row) => row.address === address)) problems.push(`${address}: names a model, but is not in the table`);
-  }
   return problems;
+}
+
+function shippedRosters(): Map<string, string> {
+  return new Map(TABLE.map((row) => [row.roster, fs.readFileSync(path.join(PACKAGE, "rosters", row.roster, "roster.yaml"), "utf8")]));
 }
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-rust-sdlc-effort-")));
@@ -135,22 +133,13 @@ async function installRust(project: string, sets: Record<string, string>): Promi
   return { code, out, err };
 }
 
-/** The text of the lines from the one naming `name: <name>` to the next `thinking:` line, with `from` replaced by `to` once. */
-function replaceInExecutor(text: string, name: string, from: string, to: string): string {
-  const start = text.indexOf(`name: ${name}\n`);
-  assert.ok(start >= 0, `no executor named ${name}`);
-  const end = text.indexOf("thinking:", start);
-  assert.ok(end > start, `no thinking line after ${name}`);
-  const block = text.slice(start, end);
-  assert.ok(block.includes(from), `${name} has no ${from}`);
-  return text.slice(0, start) + block.replace(from, to) + text.slice(end);
-}
-
-test("S1: the shipped preset.yaml states exactly the table's values", () => {
-  assert.deepEqual(tableProblems(parseYaml(fs.readFileSync(PRESET_FILE, "utf8"))), []);
+test("S5: the shipped rosters state exactly the table's values, one entry member each", () => {
+  assert.deepEqual(tableProblems(shippedRosters()), []);
+  const dirs = fs.readdirSync(path.join(PACKAGE, "rosters")).sort();
+  assert.deepEqual(dirs, TABLE.map((row) => row.roster).sort(), "one roster folder per model stage or track, and no other");
 });
 
-test("S2: installed with either transport, the preset loads with the table's values and each manifest takes them", async () => {
+test("S5: installed with either transport, each stage's roster resolves to the table, every setting from the roster", async () => {
   for (const transport of TRANSPORTS) {
     const project = path.join(TMP, `tally-${transport}`);
     fs.mkdirSync(project);
@@ -164,47 +153,56 @@ test("S2: installed with either transport, the preset loads with the table's val
       if (stage.work.kind === "single") found.set(stage.name, stage.work.executor);
       if (stage.work.kind === "tracks") for (const track of stage.work.tracks) found.set(track.address, track.executor);
     }
-    const named = [...found].filter(([, e]) => e.type === "roster" && e.model !== null);
     assert.deepEqual(
-      named.map(([address]) => address).sort(),
+      [...found].filter(([, e]) => e.type === "roster").map(([address]) => address).sort(),
       TABLE.map((row) => row.address).sort(),
-      `${transport}: the executors that name a model`,
+      `${transport}: the stages and tracks that bind a roster`,
     );
 
     for (const row of TABLE) {
       const e = found.get(row.address);
       assert.ok(e !== undefined && e.type === "roster", `${transport} ${row.address}: a roster executor`);
-      assert.deepEqual({ model: e.model, effort: e.effort, thinking: e.thinking }, { model: row.model, effort: row.effort, thinking: row.thinking }, `${transport} ${row.address}`);
-      assert.equal(e.roster.kind, "manifest", `${transport} ${row.address}: a manifest roster`);
-      if (e.roster.kind !== "manifest") continue;
-      const manifest = e.roster.manifest;
-      assert.ok(manifest.split(path.sep).join("/").includes(`/capsules/${transport}/`), `${transport} ${row.address}: ${manifest}`);
-
-      const overlay = applyInferenceOverride(fs.readFileSync(manifest, "utf8"), { model: e.model, effort: e.effort, thinking: e.thinking });
-      assert.equal(overlay.refused, undefined, `${transport} ${row.address}: ${overlay.refused}`);
-      const inference = asDoc(asDoc(parseYaml(overlay.text))?.inference);
+      assert.equal(path.basename(e.roster.dir), row.roster, `${transport} ${row.address}`);
+      const { members } = readRoster(e.roster.file);
+      assert.equal(members.length, 1, `${transport} ${row.address}: one member`);
+      const member = members[0];
+      assert.ok(member.form === "source", `${transport} ${row.address}: a source: member`);
+      assert.equal(
+        path.relative(path.join(project, ".nexus", "transit"), member.folder).split(path.sep).join("/"),
+        `capsules/${transport}/${row.member}`,
+        `${transport} ${row.address}: the member's folder follows the transport`,
+      );
       assert.deepEqual(
-        { model: inference?.model, effort: inference?.effort, thinking: inference?.thinking },
-        { model: row.model, effort: row.effort, thinking: row.thinking },
-        `${transport} ${row.address}: the overlaid manifest`,
+        memberSettings(member),
+        {
+          name: row.member,
+          entry: true,
+          model: row.model,
+          modelFrom: "roster",
+          effort: row.effort,
+          effortFrom: "roster",
+          thinking: row.thinking,
+          thinkingFrom: "roster",
+        },
+        `${transport} ${row.address}`,
       );
     }
   }
 });
 
-test("S4: the ten shipped manifests keep claude-sonnet-5-5 and set no effort or thinking", () => {
+test("each of the ten manifests holds its role's defaults under inference, and names no system_prompt_file", () => {
   for (const transport of TRANSPORTS) {
-    for (const role of ROLES) {
+    for (const [role, want] of Object.entries(DEFAULTS)) {
       const file = path.join(PACKAGE, "capsules", transport, role, "murmur.yaml");
-      const inference = asDoc(asDoc(parseYaml(fs.readFileSync(file, "utf8")))?.inference);
-      assert.equal(inference?.model, "claude-sonnet-5-5", file);
-      assert.equal("effort" in (inference ?? {}), false, `${file}: inference.effort`);
-      assert.equal("thinking" in (inference ?? {}), false, `${file}: inference.thinking`);
+      const text = fs.readFileSync(file, "utf8");
+      const inference = asDoc(asDoc(parseYaml(text))?.inference);
+      assert.deepEqual({ model: inference?.model, effort: inference?.effort, thinking: inference?.thinking }, want, file);
+      assert.equal(text.includes("system_prompt_file"), false, `${file}: system_prompt_file`);
     }
   }
 });
 
-test("S5: DESIGN.md's section for 0.24.0, the version that set these values, holds the table, 0.9.12 is marked superseded, and preset.yaml names no old value", () => {
+test("DESIGN.md's section for 0.24.0, the version that set these values, holds the table, 0.9.12 is marked superseded, and no roster names an old value", () => {
   // The table came with 0.24.0 and holds in every later version, so its section keeps that name.
   const version = "0.24.0";
   const design = fs.readFileSync(path.join(PACKAGE, "DESIGN.md"), "utf8");
@@ -229,23 +227,24 @@ test("S5: DESIGN.md's section for 0.24.0, the version that set these values, hol
     return i;
   };
   const body = rows.slice(2).map((r) => ({ address: r[at("Stage or track")], model: r[at("Model")], effort: r[at("Effort")], thinking: r[at("Thinking")] }));
-  assert.deepEqual(body, TABLE);
+  assert.deepEqual(body, TABLE.map(({ address, model, effort, thinking }) => ({ address, model, effort, thinking })));
 
   const old = sectionOf("## 0.9.12: effort and thinking per stage");
   assert.ok(old !== undefined, "DESIGN.md keeps its 0.9.12 section");
   assert.ok(old.includes("Superseded by"), "the 0.9.12 section says it is superseded");
 
-  const preset = fs.readFileSync(PRESET_FILE, "utf8");
-  assert.equal(preset.includes("low effort"), false);
-  assert.equal(preset.includes("xhigh"), false);
+  for (const row of TABLE) {
+    const text = fs.readFileSync(path.join(PACKAGE, "rosters", row.roster, "roster.yaml"), "utf8");
+    assert.equal(text.includes("xhigh"), false, row.roster);
+    assert.equal(/effort:\s*low/.test(text), false, row.roster);
+  }
 });
 
-test("S8 (planted): tableProblems names each changed value and its address", () => {
-  let text = fs.readFileSync(PRESET_FILE, "utf8");
-  text = replaceInExecutor(text, "Plan", "model: claude-opus-5-5", "model: claude-sonnet-5-5");
-  text = replaceInExecutor(text, "Plan", "effort: medium", "effort: high");
-  text = replaceInExecutor(text, "rescue", "effort: medium", "effort: low");
-  assert.deepEqual(tableProblems(parseYaml(text)), [
+test("S5 (planted): tableProblems names each changed value and its address", () => {
+  const texts = shippedRosters();
+  texts.set("plan", texts.get("plan")!.replace("model: claude-opus-5-5", "model: claude-sonnet-5-5").replace("effort: medium", "effort: high"));
+  texts.set("ship-rescue", texts.get("ship-rescue")!.replace("effort: medium", "effort: low"));
+  assert.deepEqual(tableProblems(texts), [
     "Plan: model claude-sonnet-5-5, want claude-opus-5-5",
     "Plan: effort high, want medium",
     "Ship.rescue: effort low, want medium",

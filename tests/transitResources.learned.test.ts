@@ -1,6 +1,6 @@
 // f3316fa8: the memory limits a board learns. The raise formula, the file's read and write
 // (its exact text, the merge that keeps the larger limit, a malformed file, another schema),
-// the host's ceiling, the limit a run launches with, the manifest copy's memory override and
+// the host's ceiling, the limit a run launches with, the memory override and the launch copy of the roster, and
 // the trace's count of kills at the limit. Pure but for temp files.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +24,7 @@ import {
   wantedMemoryBytes,
   writeLearnedLimit,
 } from "../src/transit/resources/index.js";
-import { prepareLaunchManifest } from "../src/transit/run/modelManifest.js";
+import { LAUNCH_ROSTER_PREFIX, prepareLaunchRoster } from "../src/transit/run/launchRoster.js";
 import { countMemoryLimitKills } from "../src/transit/trace/traceFile.js";
 
 const GiB = 2 ** 30;
@@ -233,29 +233,82 @@ test("applyMemoryLimitOverride sets cgroup_memory_bytes and keeps every other ke
   assert.match(applyMemoryLimitOverride("name: [x\n", GiB).refused!, /^manifest is not valid YAML/);
 });
 
-test("prepareLaunchManifest writes one copy beside the manifest with both the model and the memory limit, and never writes the manifest", () => {
+test("prepareLaunchRoster: a private copy under the temp folder with the lead's limit, links to the rest, reused by content; the project is never written", () => {
   const d = dir();
-  const manifest = path.join(d, "murmur.yaml");
-  fs.writeFileSync(manifest, MANIFEST);
-  const both = prepareLaunchManifest(manifest, { inference: { model: "claude-haiku-4-5", effort: null, thinking: null }, memoryBytes: 4 * GiB });
-  assert.ok(both.ok && both.copy);
-  assert.match(path.basename(both.manifestPath), /^murmur\.nexus-model-[0-9a-f]{12}\.yaml$/);
-  assert.equal(path.dirname(both.manifestPath), d);
-  const copy = parse(fs.readFileSync(both.manifestPath, "utf8")) as { inference: { model: string }; capabilities: { resources: Record<string, unknown> } };
-  assert.equal(copy.inference.model, "claude-haiku-4-5");
-  assert.equal(copy.capabilities.resources.cgroup_memory_bytes, 4 * GiB);
-  assert.equal(fs.readFileSync(manifest, "utf8"), MANIFEST);
+  const tmp = dir();
+  const lead = path.join(d, "capsules", "builder");
+  const helper = path.join(d, "capsules", "helper");
+  for (const folder of [lead, helper]) {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, "murmur.yaml"), MANIFEST);
+    fs.writeFileSync(path.join(folder, "murmur.lock"), "lock_version: 3\nartifacts:\n");
+  }
+  fs.writeFileSync(path.join(lead, "instructions.md"), "Build it.\n");
+  const rosterDir = path.join(d, "rosters", "build");
+  fs.mkdirSync(rosterDir, { recursive: true });
+  const rosterFile = path.join(rosterDir, "roster.yaml");
+  const rosterText =
+    "# the team\nroster_version: 1\nmembers:\n  - name: builder\n    source: ../../capsules/builder\n    entry: true\n" +
+    "  - name: helper\n    source: ../../capsules/helper\n";
+  fs.writeFileSync(rosterFile, rosterText);
+  const unchanged = () => {
+    assert.equal(fs.readFileSync(rosterFile, "utf8"), rosterText);
+    for (const folder of [lead, helper]) assert.equal(fs.readFileSync(path.join(folder, "murmur.yaml"), "utf8"), MANIFEST);
+  };
 
-  const memoryOnly = prepareLaunchManifest(manifest, { inference: null, memoryBytes: 4 * GiB });
-  assert.ok(memoryOnly.ok && memoryOnly.copy);
-  assert.notEqual(memoryOnly.manifestPath, both.manifestPath);
-  assert.equal((parse(fs.readFileSync(memoryOnly.manifestPath, "utf8")) as typeof copy).inference.model, "claude-sonnet-4-5");
-  // The same limit again reuses the same copy; the declared limit needs none.
-  assert.deepEqual(prepareLaunchManifest(manifest, { inference: null, memoryBytes: 4 * GiB }), memoryOnly);
-  const same = prepareLaunchManifest(manifest, { inference: null, memoryBytes: 2 * GiB });
-  assert.ok(same.ok && !same.copy && same.manifestPath === manifest);
-  const refused = prepareLaunchManifest(path.join(d, "absent.yaml"), { inference: null, memoryBytes: GiB });
-  assert.equal(refused.ok, false);
+  const copy = prepareLaunchRoster(rosterFile, { leadMemoryBytes: 4 * GiB }, { tmpDir: tmp });
+  assert.ok(copy.ok, JSON.stringify(copy));
+  assert.equal(copy.reused, false);
+  assert.match(path.basename(copy.dir), new RegExp(`^${LAUNCH_ROSTER_PREFIX}[0-9a-f]{24}$`));
+  assert.equal(path.dirname(copy.dir), tmp);
+  assert.equal(fs.statSync(copy.dir).mode & 0o777, 0o700);
+  assert.deepEqual(fs.readdirSync(tmp), [path.basename(copy.dir)], "no temporary folder is left");
+  assert.equal(copy.rosterDir, path.join(copy.dir, "roster"));
+  assert.equal(copy.rosterFile, path.join(copy.dir, "roster", "roster.yaml"));
+
+  // The roster points each member at its copy; the lead's manifest carries the limit, the helper's is as written.
+  const members = (parse(fs.readFileSync(copy.rosterFile, "utf8")) as { members: { name: string; source: string }[] }).members;
+  assert.deepEqual(members.map((m) => [m.name, m.source]), [["builder", "../members/builder"], ["helper", "../members/helper"]]);
+  const leadCopy = parse(fs.readFileSync(path.join(copy.dir, "members", "builder", "murmur.yaml"), "utf8")) as { capabilities: { resources: Record<string, unknown> } };
+  assert.equal(leadCopy.capabilities.resources.cgroup_memory_bytes, 4 * GiB);
+  assert.equal(fs.readFileSync(path.join(copy.dir, "members", "helper", "murmur.yaml"), "utf8"), MANIFEST);
+  // Every other entry of a member's folder is a link to the original.
+  for (const name of ["murmur.lock", "instructions.md"]) {
+    const link = path.join(copy.dir, "members", "builder", name);
+    assert.ok(fs.lstatSync(link).isSymbolicLink(), name);
+    assert.equal(fs.readlinkSync(link), path.join(lead, name));
+  }
+  unchanged();
+
+  // The same limit again reuses the copy; another limit is another copy.
+  assert.deepEqual(prepareLaunchRoster(rosterFile, { leadMemoryBytes: 4 * GiB }, { tmpDir: tmp }), { ...copy, reused: true });
+  const other = prepareLaunchRoster(rosterFile, { leadMemoryBytes: 8 * GiB }, { tmpDir: tmp });
+  assert.ok(other.ok && other.dir !== copy.dir);
+
+  // A copy folder that is not this user's private folder is not reused.
+  fs.chmodSync(copy.dir, 0o755);
+  const loose = prepareLaunchRoster(rosterFile, { leadMemoryBytes: 4 * GiB }, { tmpDir: tmp });
+  assert.deepEqual(loose, { ok: false, reason: `${copy.dir} is there and is not a launch copy this user made (a folder of its own, mode 0700)` });
+});
+
+test("prepareLaunchRoster refuses an installed member and a member folder with no murmur.lock, saying why", () => {
+  const d = dir();
+  fs.mkdirSync(path.join(d, "capsule"));
+  fs.writeFileSync(path.join(d, "capsule", "murmur.yaml"), MANIFEST);
+  const roster = (text: string) => {
+    fs.writeFileSync(path.join(d, "roster.yaml"), `roster_version: 1\nmembers:\n${text}`);
+    return path.join(d, "roster.yaml");
+  };
+  const unlocked = roster("  - name: builder\n    source: capsule\n    entry: true\n");
+  assert.deepEqual(prepareLaunchRoster(unlocked, { leadMemoryBytes: GiB }, { tmpDir: dir() }), {
+    ok: false,
+    reason: `${unlocked}: member builder: ${path.join(d, "capsule")} holds no murmur.lock, which the launch copy links; run mur install in ${path.join(d, "capsule")}`,
+  });
+  const installed = roster("  - name: judge\n    capsule: local/judge\n    version: 0.1.0\n    entry: true\n");
+  assert.deepEqual(prepareLaunchRoster(installed, { leadMemoryBytes: GiB }, { tmpDir: dir() }), {
+    ok: false,
+    reason: `${installed}: member judge: is the installed capsule local/judge@0.1.0, and a launch copy carries source: members only`,
+  });
 });
 
 // ── The trace ──────────────────────────────────────────────────────────────
@@ -279,4 +332,26 @@ test("countMemoryLimitKills counts every line whose resource_limit is cgroup_mem
   assert.equal(await countMemoryLimitKills(empty), 0);
   assert.equal(await countMemoryLimitKills(path.join(TMP, "no-such-records")), null);
   assert.equal(await countMemoryLimitKills(path.join(empty, "trace.jsonl")), null, "a records dir that is a file");
+});
+
+test("raisableLeadManifest: the lead's manifest when every member is a source: member; null with an installed member or a roster that does not read", async () => {
+  const { raisableLeadManifest } = await import("../src/transit/run/launchMemory.js");
+  const root = dir();
+  for (const name of ["lead", "helper"]) {
+    fs.mkdirSync(path.join(root, name));
+    fs.writeFileSync(path.join(root, name, "murmur.yaml"), `name: local/${name}\nversion: 0.1.0\n`);
+  }
+  const roster = (name: string, members: string) => {
+    const folder = path.join(root, "rosters", name);
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, "roster.yaml"), `roster_version: 1\nmembers:\n${members}`);
+    return { kind: "roster" as const, dir: folder, file: path.join(folder, "roster.yaml") };
+  };
+  const sources = roster("sources", "  - name: helper\n    source: ../../helper\n  - name: lead\n    source: ../../lead\n    entry: true\n");
+  assert.equal(raisableLeadManifest(sources), path.join(root, "lead", "murmur.yaml"), "the entry member's, not the first's");
+  const mixed = roster("mixed", "  - name: lead\n    source: ../../lead\n    entry: true\n  - name: other\n    capsule: local/other\n    version: 1.0.0\n");
+  assert.equal(raisableLeadManifest(mixed), null, "a roster with an installed member gets no raise");
+  const installedLead = roster("installed", "  - name: lead\n    capsule: local/lead\n    version: 1.0.0\n    entry: true\n");
+  assert.equal(raisableLeadManifest(installedLead), null);
+  assert.equal(raisableLeadManifest({ kind: "roster", dir: root, file: path.join(root, "nope.yaml") }), null);
 });

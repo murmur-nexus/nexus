@@ -70,15 +70,15 @@ const refusedLine = (o: CardAttachOutcome) => {
 };
 const neverRead = async (): Promise<MachineCapsules> => assert.fail("the machine was read");
 
-test("not running: the resume hint, or the team hint when its last run was a team", async () => {
+test("not running: the session, no-run or team hint (resume reopens no stage, ADR 0022)", async () => {
   const stopped = card({ running: false, status: "stalled" });
   assert.equal(
     refusedLine(await resolveCardAttach({ card: stopped, runs: [run({ live: false })] }, { readMachine: neverRead })),
-    "card 12 is not running (stalled in Build); nexus transit show 12 says whether its last session can be resumed",
+    "card 12 is not running (stalled in Build); its session is not running, so there is nothing to attach to",
   );
   assert.equal(
     refusedLine(await resolveCardAttach({ card: stopped, runs: [] }, { readMachine: neverRead })),
-    "card 12 is not running (stalled in Build); nexus transit show 12 says whether its last session can be resumed",
+    "card 12 is not running (stalled in Build); no run of it has started",
   );
   assert.equal(
     refusedLine(await resolveCardAttach({ card: stopped, runs: [teamRun({ live: false })] }, { readMachine: neverRead })),

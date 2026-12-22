@@ -10,7 +10,7 @@ import { stringify as stringifyYaml } from "yaml";
 
 import { runTransitCli } from "../../src/transit/cli.js";
 import type { TransitCliIo } from "../../src/transit/command.js";
-import { AGENT_MANIFEST, TEMPLATE } from "./transitRun.js";
+import { AGENT_MANIFEST, sourceRosterYaml, TEMPLATE } from "./transitRun.js";
 
 /** The temp folder as it was when this module loaded: fixtures live here, never under a case's $TMPDIR. */
 export const BASE_TMP = os.tmpdir();
@@ -49,9 +49,9 @@ export function listAll(dir: string): string[] {
   return (fs.readdirSync(dir, { recursive: true }) as string[]).sort();
 }
 
-/** A roster executor on the fixture's agent manifest. */
+/** A roster executor on the fixture's one member roster `rosters/agent`, whose member is `capsule/agent/`. */
 export function capsule(intent = "Do the work."): Record<string, unknown> {
-  return { type: "roster", roster: { manifest: "capsule/agent.yaml" }, template: "templates/brief.md", stage_intent: intent };
+  return { type: "roster", roster: { path: "rosters/agent" }, template: "templates/brief.md", stage_intent: intent };
 }
 
 export interface ProveFixtureSpec {
@@ -76,11 +76,13 @@ export interface ProveFixture {
   card(name: string): string;
 }
 
-/** A preset (`preset.yaml`, `capsule/agent.yaml`, `templates/brief.md`) and its proving folder in a new folder. */
+/** A preset (`preset.yaml`, `rosters/agent/roster.yaml`, `capsule/agent/murmur.yaml`, `templates/brief.md`) and its proving folder in a new folder. */
 export function makeProveFixture(spec: ProveFixtureSpec): ProveFixture {
   const dir = freshDir("nexus-prove-fixture-");
-  fs.mkdirSync(path.join(dir, "capsule"));
-  fs.writeFileSync(path.join(dir, "capsule", "agent.yaml"), AGENT_MANIFEST);
+  fs.mkdirSync(path.join(dir, "capsule", "agent"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "capsule", "agent", "murmur.yaml"), AGENT_MANIFEST);
+  fs.mkdirSync(path.join(dir, "rosters", "agent"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "rosters", "agent", "roster.yaml"), sourceRosterYaml("../../capsule/agent"));
   fs.mkdirSync(path.join(dir, "templates"));
   fs.writeFileSync(path.join(dir, "templates", "brief.md"), TEMPLATE);
   const preset = {

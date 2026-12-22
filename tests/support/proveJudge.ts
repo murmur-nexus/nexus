@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import type { FormationLaunchRequest, LaunchedRun, RunLauncher, SingleLaunchRequest } from "../../src/transit/run/index.js";
+import { readRoster } from "../../src/transit/preset/rosterMembers.js";
+import type { FormationLaunchRequest, LaunchedRun, RunLauncher } from "../../src/transit/run/index.js";
 import { fakeLauncher } from "./fakeLauncher.js";
 import { makeReportStore, type ReportStoreFixture } from "./reportStore.js";
 
@@ -59,15 +60,14 @@ export function standInJudge(): { launcher: RunLauncher; store: ReportStoreFixtu
     manifests,
     launches: () => fake.launches.length,
     launcher: {
-      async launchSingle(req: SingleLaunchRequest) {
-        // As mur run --manifest does for a manifest with no lock beside it.
-        manifests.push(req.manifestPath!);
-        const lock = path.join(path.dirname(req.manifestPath!), "murmur.lock");
-        if (!fs.existsSync(lock)) fs.writeFileSync(lock, "lock_version: 3\nartifacts: []\n");
-        return judge(await fake.launchSingle(req), req.workdir!);
-      },
       async launchFormation(req: FormationLaunchRequest) {
-        return fake.launchFormation(req);
+        // The lead's manifest, with a lock beside it as the install before the run leaves one.
+        const lead = readRoster(path.join(req.rosterDir, "roster.yaml")).entry;
+        if (lead.form !== "source") return fake.launchFormation(req);
+        manifests.push(lead.manifest);
+        const lock = path.join(lead.folder, "murmur.lock");
+        if (!fs.existsSync(lock)) fs.writeFileSync(lock, "lock_version: 3\nartifacts: []\n");
+        return judge(await fake.launchFormation(req), req.workdir!);
       },
     },
   };

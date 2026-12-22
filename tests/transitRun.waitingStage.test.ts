@@ -64,7 +64,7 @@ function waitsOnDependencies(report: TickReport, number: number, heldBy: number[
 }
 
 function cardOf(launch: FakeLaunch): number {
-  const text = launch.kind === "single" ? launch.request.briefing : "";
+  const text = launch.briefing;
   return Number(/Card (\d+):/.exec(text)?.[1]);
 }
 

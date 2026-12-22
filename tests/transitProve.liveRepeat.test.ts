@@ -17,7 +17,7 @@ afterEach(restoreTmp);
 test("--live --repeat 2 runs two copies of each planted and control canary, the second named <canary>#2", async () => {
   const j = standInJudge();
   const tmp = useEmptyTmp();
-  const run = await prove(RESEARCH, [".", "--live", "--repeat", "2"], { proveLauncher: j.launcher, proveReports: j.store.reader });
+  const run = await prove(RESEARCH, [".", "--live", "--repeat", "2"], { proveLauncher: j.launcher, proveReports: j.store.reader, proveInstall: { run: async () => ({ exit: 0, stdout: "", stderr: "" }) } });
   assert.equal(run.code, 0, run.out + run.err);
   assert.equal(j.launches(), 8);
   const judges = section(run.out, "judges");
@@ -25,6 +25,6 @@ test("--live --repeat 2 runs two copies of each planted and control canary, the 
   for (const name of ["planted-wrong-figure#2", "planted-unsourced-claim#2", "planted-contradiction#2", "control-faithful#2"]) {
     assert.ok(section(run.out, "canaries").some((l) => l.startsWith(`  met      ${name} `)), name);
   }
-  assert.ok(section(run.out, "handovers").some((l) => l.startsWith("  live    Edit: runs capsules/editor-agent/murmur.yaml for 8 canaries")));
+  assert.ok(section(run.out, "handovers").some((l) => l.startsWith("  live    Edit: runs rosters/edit for 8 canaries")));
   assert.deepEqual(listAll(tmp), []);
 });

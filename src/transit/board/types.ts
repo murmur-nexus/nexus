@@ -346,7 +346,7 @@ export interface RunProfile {
   stage: string;
   /** `Stage` or `Stage.track`. */
   address: string;
-  /** `capsuleKeyOf(roster)`: `manifest:<sha256>`, `installed:<capsule>@<version>` or `roster:<sha256>`. */
+  /** `capsuleKeyOf(roster)`: `roster:<sha256>` (`manifest:<sha256>` and `installed:<capsule>@<version>` on profiles kept before ADR 0022). */
   capsuleKey: string;
   /** The session or formation id. */
   runId: string;

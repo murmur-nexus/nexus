@@ -13,7 +13,7 @@ import { parse, stringify } from "yaml";
 
 import { openBoard, openMachineBudget, type BoardService, type MachineCapsuleBudget } from "../src/transit/board/index.js";
 import type { Preset } from "../src/transit/preset/index.js";
-import { capsuleKeyOf, type CgroupReader, type CgroupSample, type HostFacts, type HostProbe } from "../src/transit/resources/index.js";
+import { capsuleKeyOf, type CgroupReader, type RunRoster, type CgroupSample, type HostFacts, type HostProbe } from "../src/transit/resources/index.js";
 import { createTickEngine, type TickEngine, type TickEntry, type TickReport } from "../src/transit/run/index.js";
 import { fakeLauncher, type FakeLauncher } from "./support/fakeLauncher.js";
 import { NO_REPORT_STORE } from "./support/reportStore.js";
@@ -40,7 +40,8 @@ interface Driver {
   clock: ReturnType<typeof fakeClock>;
   /** What the fake cgroup reader answers for each pid. */
   samples: Map<number, CgroupSample>;
-  manifestFile: string;
+  /** The Work stage's one member roster. */
+  roster: RunRoster;
   close(): Promise<void>;
 }
 
@@ -101,7 +102,7 @@ async function driver(spec: DriverSpec): Promise<Driver> {
     host,
     clock,
     samples,
-    manifestFile: project.manifest,
+    roster: { kind: "roster", dir: project.roster, file: path.join(project.roster, "roster.yaml") },
     async close() {
       launcher.endAll({ endedAt: clock() });
       await engine.drain();
@@ -205,7 +206,7 @@ test("learns: after three measured runs end, the fourth claim expects their 90th
     const [live] = await d.board.liveLeases();
     assert.equal(live!.memoryExpectedBytes, 1200000000);
     assert.equal(live!.coresExpectedMilli, 500, "5 CPU seconds over 10 s");
-    const profiles = await d.board.listRunProfiles({ address: "Work", capsuleKey: capsuleKeyOf({ kind: "manifest", manifest: d.manifestFile }) });
+    const profiles = await d.board.listRunProfiles({ address: "Work", capsuleKey: capsuleKeyOf(d.roster) });
     assert.equal(profiles.length, 3);
     assert.deepEqual(profiles.map((p) => [p.memoryPeakBytes, p.cpuUsec, p.unmeasured, p.wholeScope]), [
       [1.2e9, 5_000_000, null, false],
@@ -250,7 +251,7 @@ test("a run with no sample is recorded unmeasured with the reader's reason; a ru
     d.launcher.end(1, { endedAt: d.clock(), stoppedByTransit: "stop", exitCode: 143 });
     await d.engine.tick();
     const profiles = await d.board.listAllRunProfiles();
-    assert.deepEqual(profiles.map((p) => [p.runId, p.unmeasured, p.wholeScope, p.peakCoresMilli]), [["ses_" + "1".padStart(32, "0"), "no sample planted", null, null]]);
+    assert.deepEqual(profiles.map((p) => [p.runId, p.unmeasured, p.wholeScope, p.peakCoresMilli]), [["frm_" + "1".padStart(32, "0"), "no sample planted", null, null]]);
   } finally {
     await d.close();
   }
@@ -319,7 +320,7 @@ test("idle host: a run whose caps can never fit starts on an idle machine, is me
         assert.equal((await leaseOfCard(d.board, 5))!.memoryExpectedBytes, 2000000000);
       }
     }
-    const profiles = await d.board.listRunProfiles({ address: "Work", capsuleKey: capsuleKeyOf({ kind: "manifest", manifest: d.manifestFile }) });
+    const profiles = await d.board.listRunProfiles({ address: "Work", capsuleKey: capsuleKeyOf(d.roster) });
     assert.deepEqual(profiles.map((p) => [p.memoryPeakBytes, p.unmeasured, p.wholeScope]), [
       [2e9, null, true],
       [2e9, null, true],

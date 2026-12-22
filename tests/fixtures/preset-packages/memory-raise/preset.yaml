@@ -9,7 +9,7 @@ stages:
   - name: Build
     executor:
       type: roster
-      roster: { manifest: capsules/builder/murmur.yaml }
+      roster: { path: rosters/build }
       template: templates/briefing.md
       stage_intent: "Build it."
     advance_on: executor_success

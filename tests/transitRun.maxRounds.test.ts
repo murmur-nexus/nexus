@@ -26,7 +26,7 @@ interface Setup {
   preset: Preset;
   launcher: FakeLauncher;
   engine: TickEngine;
-  manifests: Record<string, string>;
+  rosters: Record<string, string>;
   cardId: string;
 }
 
@@ -68,17 +68,16 @@ async function setup(caps: Caps): Promise<Setup> {
   const launcher = fakeLauncher();
   const engine = await createTickEngine({ reports: NO_REPORT_STORE, board, preset, projectDir: project.dir, launcher, daemonId: dmn(1) });
   await engine.tick(); // Build v1 is dispatched.
-  return { dir: project.dir, board, preset, launcher, engine, manifests: project.manifests, cardId: card.cardId };
+  return { dir: project.dir, board, preset, launcher, engine, rosters: project.rosters, cardId: card.cardId };
 }
 
-/** The stage of the one run in flight, by its manifest. */
+/** The stage of the one run in flight, by its roster. */
 function runningStage(s: Setup): string {
   const running = s.launcher.running();
   assert.equal(running.length, 1, `one run in flight, not ${running.length}`);
-  const launch = s.launcher.launches[running[0]];
-  const manifest = launch.kind === "single" ? launch.request.manifestPath : null;
-  const stage = Object.entries(s.manifests).find(([, file]) => file === manifest)?.[0];
-  assert.ok(stage !== undefined, `a known manifest: ${manifest}`);
+  const roster = s.launcher.launches[running[0]].request.rosterDir;
+  const stage = Object.entries(s.rosters).find(([, dir]) => dir === roster)?.[0];
+  assert.ok(stage !== undefined, `a known roster: ${roster}`);
   return stage[0].toUpperCase() + stage.slice(1);
 }
 
@@ -101,7 +100,7 @@ function entry<K extends TickEntry["kind"]>(report: TickReport, kind: K): Extrac
 }
 
 function launchesOf(s: Setup, stage: "build" | "review" | "verify"): number {
-  return s.launcher.launches.filter((l) => l.kind === "single" && l.request.manifestPath === s.manifests[stage]).length;
+  return s.launcher.launches.filter((l) => l.request.rosterDir === s.rosters[stage]).length;
 }
 
 async function stallOf(s: Setup): Promise<{ reason: string; cap: unknown }> {
@@ -118,7 +117,7 @@ async function used(s: Setup): Promise<Record<string, number>> {
 
 const SHOW = { interventions: { readMachine: async () => machineWith() } };
 
-const RESULT = /The run's result: run ses_[0-9a-f]+ ended with exit code 1$/;
+const RESULT = /The run's result: run frm_[0-9a-f]+ ended with exit code 1$/;
 
 async function assertRecordedOutcomes(s: Setup): Promise<void> {
   for (const t of await s.board.listTransitions(s.cardId)) {
@@ -164,7 +163,7 @@ test("(a) Review's fourth failure stalls the card in Review: three rounds of its
     // status's needs list names the card as stalled, with the reason under it.
     const shown = await cli(s.dir, ["status"]);
     assert.equal(shown.code, 0, shown.err);
-    assert.match(shown.out, /^needs you\ncard 1 {2}Review {2}stalled {2}since .+ {2}Two judges\n {4}max_rounds: the failed exit of "Review" has sent the card to "Build" 3 times on this trip; its max_rounds is 3\. The run's result: run ses_[0-9a-f]+ ended with exit code 1\n {4}\$ nexus transit retry 1\n/);
+    assert.match(shown.out, /^needs you\ncard 1 {2}Review {2}stalled {2}since .+ {2}Two judges\n {4}max_rounds: the failed exit of "Review" has sent the card to "Build" 3 times on this trip; its max_rounds is 3\. The run's result: run frm_[0-9a-f]+ ended with exit code 1\n {4}\$ nexus transit retry 1\n/);
 
     // status --json carries the reason too.
     const status = await cli(s.dir, ["status", "--json"]);

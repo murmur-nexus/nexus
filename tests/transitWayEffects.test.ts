@@ -14,8 +14,9 @@ import type { Executor, Preset, Stage, StageWork, Track } from "../src/transit/p
 
 // ── a preset by hand ────────────────────────────────────────────────────────
 
-const CAPSULE = { type: "roster", roster: { kind: "manifest", manifest: "capsule/murmur.yaml" } } as unknown as Executor;
-const INSTALLED = { type: "roster", roster: { kind: "installed", capsule: "acme/worker", version: "1.0.0" } } as unknown as Executor;
+// Every model stage binds a roster (ADR 0022): a one-member roster and a team read alike.
+const CAPSULE = { type: "roster", roster: { kind: "roster", dir: "rosters/capsule", file: "roster.yaml" } } as unknown as Executor;
+const INSTALLED = { type: "roster", roster: { kind: "roster", dir: "rosters/installed", file: "roster.yaml" } } as unknown as Executor;
 const SCRIPT = { type: "script", apply: "true", reverse: "true", timeoutSecs: null } as Executor;
 const TEAM = { type: "roster", roster: { kind: "roster", dir: "rosters/panel", file: "roster.yaml" } } as unknown as Executor;
 
@@ -55,7 +56,7 @@ function preset(defs: StageDef[]): Preset {
   return { file: "/p/preset.yaml", stages } as unknown as Preset;
 }
 
-/** Design → Work → Review (capsules on a git-clone) → Done (runs nothing). */
+/** Design → Work → Review (one-member rosters on a git-clone) → Done (runs nothing). */
 const LINE = preset([
   { name: "Design", work: single(CAPSULE) },
   { name: "Work", work: single(CAPSULE) },
@@ -63,7 +64,7 @@ const LINE = preset([
   { name: "Done", work: NONE },
 ]);
 
-/** Build (script, tmpdir) → Panel (team, none) → Pick (branch: a capsule on a git-worktree, b a script with none; default a) → In Review (capsule, object-prefix) → Notes (capsule, none). */
+/** Build (script, tmpdir) → Panel (team, none) → Pick (branch: a one-member roster on a git-worktree, b a script with none; default a) → In Review (one-member roster, object-prefix) → Notes (one-member roster, none). */
 const SHAPES = preset([
   { name: "Build", work: single(SCRIPT), provider: "tmpdir" },
   { name: "Panel", work: single(TEAM), provider: "none" },
@@ -104,17 +105,17 @@ const P = (n: number) => ` Preview: nexus transit retry ${n} --dry-run`;
 
 // ── wayEffect ───────────────────────────────────────────────────────────────
 
-test("wayEffect: retry for a capsule, script, team and mixed stage, and with no preset", () => {
+test("wayEffect: retry for a one-member roster, script, team and mixed stage, and with no preset", () => {
   assert.equal(
     wayEffect(LINE, W1, "nexus transit retry 1"),
-    `keeps everything if Work's session can be continued; else drops this visit's commits and deliverables at Work and starts a new conversation.${P(1)}`,
+    `keeps everything if the session of Work's team lead can be continued; else drops this visit's commits and deliverables at Work and starts a new conversation.${P(1)}`,
   );
   assert.equal(wayEffect(LINE, W1, "nexus transit retry crd_0001"), wayEffect(LINE, W1, "nexus transit retry 1"), "the crd_ id names the card too");
   assert.equal(wayEffect(LINE, W1, "nexus transit retry 1 --yes"), wayEffect(LINE, W1, "nexus transit retry 1"));
   assert.equal(
     wayEffect(LINE, card(1, "Review"), "nexus transit retry 1"),
-    `keeps everything if Review's session can be continued; else drops this visit's commits and deliverables at Review and starts a new conversation.${P(1)}`,
-    "an installed capsule is a capsule",
+    `keeps everything if the session of Review's team lead can be continued; else drops this visit's commits and deliverables at Review and starts a new conversation.${P(1)}`,
+    "a roster of an installed capsule is a team",
   );
   assert.equal(
     wayEffect(SHAPES, card(3, "Build"), "nexus transit retry 3"),
@@ -138,7 +139,7 @@ test("wayEffect: the work a tmpdir, object-prefix and none stage drops", () => {
   assert.match(wayEffect(SHAPES, card(3, "In Review"), "nexus transit rerun 3"), /^drops this visit's files and deliverables at In Review;/);
   assert.equal(
     wayEffect(SHAPES, card(3, "Notes"), "nexus transit retry 3"),
-    `keeps everything if Notes's session can be continued; else drops this visit's deliverables at Notes and starts a new conversation.${P(3)}`,
+    `keeps everything if the session of Notes's team lead can be continued; else drops this visit's deliverables at Notes and starts a new conversation.${P(3)}`,
   );
 });
 
@@ -292,7 +293,7 @@ test("needs: a stage's unblock commands get their own lines; a preset command ne
   assert.deepEqual(view.items[0].effects, [
     "drops nothing: keeps every commit, deliverable and Edit's conversation; Review runs next",
     UNKNOWN_WAY_EFFECT,
-    `keeps everything if Edit's session can be continued; else drops this visit's commits and deliverables at Edit and starts a new conversation.${P(7)}`,
+    `keeps everything if the session of Edit's team lead can be continued; else drops this visit's commits and deliverables at Edit and starts a new conversation.${P(7)}`,
     "drops nothing: keeps every commit, deliverable and conversation; nothing runs the card until nexus transit retry 7",
   ]);
   assert.ok(formatNeeds(view).includes(`    $ ./fix-headings.sh 7\n      ${UNKNOWN_WAY_EFFECT}\n`));

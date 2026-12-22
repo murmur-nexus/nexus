@@ -59,10 +59,8 @@ with every revision that released its version. A file git ignores does not count
 The `Check presets` workflow (`.github/workflows/check-presets.yml`) runs it with `--base` on every
 pull request and every push to `main`, and the `Release` workflow runs it before a release is built.
 
-`runtime-rust-sdlc` also carries its version in `VERSION` and on the first lines of `preset.yaml` and
-`README.md`; change all four together. `research` has no `package.yaml`, so no version: it passes
-while it matches the last release, and its next change gives it its first version, in a new
-`package.yaml`.
+`preset-runtime-rust-sdlc` also carries its version in `VERSION` and on the first lines of `preset.yaml` and
+`README.md`; change all four together. `research` carries its version in `package.yaml` only.
 
 ## What `pack-release` does
 

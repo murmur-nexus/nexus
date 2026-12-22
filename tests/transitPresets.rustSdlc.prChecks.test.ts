@@ -1,4 +1,4 @@
-// 7eeef3bb: the runtime-rust-sdlc steps a repository's pull request checks depend on. A DCO check needs every commit
+// 7eeef3bb: the preset-runtime-rust-sdlc steps a repository's pull request checks depend on. A DCO check needs every commit
 // signed off for its author, also after a CI fix round and after a rebase onto a moved trunk; a release-note check
 // needs a `release-note` block in the body; a repository that requires up-to-date branches reports BEHIND, and Ship
 // rebases and re-proves such a pull request instead of asking GitHub to merge it.
@@ -11,8 +11,8 @@ import path from "node:path";
 
 import { installMurToolGithub, type MurToolGithub } from "./support/murToolGithub.js";
 
-const LIB = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc", "scripts", "lib.sh");
-const CAPSULE = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc", "capsules", "github");
+const LIB = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc", "scripts", "lib.sh");
+const CAPSULE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc", "capsules", "github");
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-rsdlc-prchecks-test-")));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 

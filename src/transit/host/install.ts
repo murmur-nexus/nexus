@@ -51,7 +51,7 @@ export function rosterTextMembers(text: string, rosterFile: string): RosterMembe
 }
 
 /** The install of a manifest's pins in `dir`: frozen when it has a murmur.lock, else one that writes it. */
-function manifestInstall(dir: string): InstallPlan {
+export function manifestInstall(dir: string): InstallPlan {
   if (fs.existsSync(path.join(dir, "murmur.lock"))) {
     return { commands: [{ argv: ["mur", "install", "--frozen"], as: "user", cwd: dir }], what: "mur install --frozen" };
   }
@@ -61,17 +61,9 @@ function manifestInstall(dir: string): InstallPlan {
   };
 }
 
-/** The installs that give `capsule` what it pins; a string says why none can run. */
+/** The installs that give the roster `capsule` what its members pin; a string says why none can run. */
 export function installPlan(capsule: BoundCapsule): InstallPlan | string {
-  if (capsule.kind === "manifest") {
-    if (capsule.dir === null) return "mur install reads only a murmur.yaml, and this manifest has another name";
-    return manifestInstall(capsule.dir);
-  }
-  if (capsule.kind === "installed") {
-    const ref = `${capsule.installed!.capsule}@${capsule.installed!.version}`;
-    return { commands: [{ argv: ["mur", "install", "-g", ref], as: "user" }], what: `mur install -g ${ref}` };
-  }
-  const members = rosterMembers(capsule.dir!);
+  const members = rosterMembers(capsule.dir);
   if (typeof members === "string") return members;
   // In roster order: an installed member from the registry, a `source:` member's pins in its own folder, each folder once.
   const plans: InstallPlan[] = [];
@@ -83,7 +75,10 @@ export function installPlan(capsule: BoundCapsule): InstallPlan | string {
     } else if (!folders.has(m.folder)) {
       folders.add(m.folder);
       const plan = manifestInstall(m.folder);
-      plans.push({ commands: plan.commands, what: `${plan.what} in ${m.source}` });
+      // The folder goes with the command words, before any bracketed note.
+      const note = plan.what.indexOf(" (");
+      const what = note < 0 ? `${plan.what} in ${m.source}` : `${plan.what.slice(0, note)} in ${m.source}${plan.what.slice(note)}`;
+      plans.push({ commands: plan.commands, what });
     }
   }
   return { commands: plans.flatMap((p) => p.commands), what: plans.map((p) => p.what).join("; ") };

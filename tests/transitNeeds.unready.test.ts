@@ -17,7 +17,7 @@ import { MISSING_ARTIFACT_FINDING, READY, REFUSED_MISSING_ARTIFACT } from "./fix
 import { boardCounts } from "./support/boardTool.js";
 import { installMurStub, type InstalledMurStub } from "./support/murStub.js";
 import { HOST, makeReadinessProject, manifestStage, REFUSED, reportFor, type ReadinessProject } from "./support/readiness.js";
-import { dmn, loadTestPreset, seedCards } from "./support/transitRun.js";
+import { dmn, loadTestPreset, seedCards, sourceRosterYaml } from "./support/transitRun.js";
 
 const AT = Date.UTC(2026, 11, 19, 9, 0, 0);
 const DAEMON = dmn(1);
@@ -79,7 +79,7 @@ async function planBoard(doctor: { exit: number; stdout?: string; stderr?: strin
   const p = planProject();
   await withBoard(p, (board) => seedCards(board, [{ title: "Plan card", stage: "Plan" }]));
   stub = installMurStub();
-  stub.setDoctor(p.folders.plan, doctor);
+  stub.setDoctor(p.rosterDirs.plan, doctor);
   return p;
 }
 
@@ -101,7 +101,7 @@ const finding = (over: Partial<ReadinessFinding> = {}): ReadinessFinding => ({
 
 function record(address: string, folder: string, over: Partial<StageReadinessInput> = {}): StageReadinessInput {
   const [stage, track] = address.split(".");
-  return { address, stage, track: track ?? null, host: HOST, verdict: "refused", capsule: `manifest ${folder}/murmur.yaml`, errors: [finding()], warnings: 0, reason: null, ...over };
+  return { address, stage, track: track ?? null, host: HOST, verdict: "refused", capsule: `roster rosters/${folder}`, errors: [finding()], warnings: 0, reason: null, ...over };
 }
 
 const ready = (address: string, folder: string) => record(address, folder, { verdict: "ready", errors: [] });
@@ -121,7 +121,7 @@ test("S1: a refused Plan with a card in it is listed with mur's reason, its fix 
       "stage Plan  unready  since 2026-12-19 09:00 UTC",
       `    refused on ${HOST}: E-RUN-008 murmur/tool-git@0.3.0 — missing`,
       "    Fix: mur install murmur/tool-git@0.3.0",
-      "    Plan  manifest plan/murmur.yaml  holds card 1",
+      "    Plan  roster rosters/plan  holds card 1",
       ...DOCTOR_LINES,
       "",
     ].join("\n"),
@@ -150,7 +150,7 @@ test("S1: a refused Plan with a card in it is listed with mur's reason, its fix 
       subject: "murmur/tool-git@0.3.0",
       message: "murmur/tool-git@0.3.0 — missing",
       fixes: ["mur install murmur/tool-git@0.3.0"],
-      stages: [{ address: "Plan", stage: "Plan", track: null, capsule: "manifest plan/murmur.yaml", checkedAt: AT, cards: [1] }],
+      stages: [{ address: "Plan", stage: "Plan", track: null, capsule: "roster rosters/plan", checkedAt: AT, cards: [1] }],
     },
   );
 
@@ -196,7 +196,7 @@ test("S2: once the same gate's next check finds Plan ready, the item is gone", a
 // ── S3 ──────────────────────────────────────────────────────────────────────
 
 function unready(address: string, errors: ReadinessFinding[], over: Partial<UnreadyAddress> = {}): UnreadyAddress {
-  return { address, stage: address, track: null, capsule: `manifest ${address}/murmur.yaml`, host: HOST, verdict: "refused", checkedAt: AT, errors, reason: null, ...over };
+  return { address, stage: address, track: null, capsule: `roster rosters/${address}`, host: HOST, verdict: "refused", checkedAt: AT, errors, reason: null, ...over };
 }
 
 const missingKey = (subject: string, message: string, fix: string) => finding({ code: "E-CAP-014", block: "capabilities", subject, message, fix });
@@ -324,9 +324,9 @@ test("S4: the cards held are the ones the engine would claim; a refused stage wi
       ["Empty", null, []],
     ],
   );
-  assert.ok(text.includes("    Plan  manifest plan/murmur.yaml  holds card 1, card 7\n"), text);
-  assert.ok(text.includes("    Fan.fe  manifest fe/murmur.yaml  holds card 6\n"), text);
-  assert.ok(text.includes("    Empty  manifest empty/murmur.yaml  holds no card\n"), text);
+  assert.ok(text.includes("    Plan  roster rosters/plan  holds card 1, card 7\n"), text);
+  assert.ok(text.includes("    Fan.fe  roster rosters/fe  holds card 6\n"), text);
+  assert.ok(text.includes("    Empty  roster rosters/empty  holds no card\n"), text);
   assert.deepEqual(json.needs.filter((n) => n.kind !== "unready").map((n) => [n.kind, n.card?.number]), [["needs-person", 5]]);
 });
 
@@ -418,7 +418,9 @@ test("S11: a verdict for a capsule the stage no longer runs is not listed", asyn
   const p = await refusedPlan();
   fs.mkdirSync(`${p.dir}/plan2`);
   fs.copyFileSync(`${p.dir}/plan/murmur.yaml`, `${p.dir}/plan2/murmur.yaml`);
-  fs.writeFileSync(p.presetFile, fs.readFileSync(p.presetFile, "utf8").replace("../../plan/murmur.yaml", "../../plan2/murmur.yaml"));
+  fs.mkdirSync(`${p.dir}/rosters/plan2`);
+  fs.writeFileSync(`${p.dir}/rosters/plan2/roster.yaml`, sourceRosterYaml("../../plan2"));
+  fs.writeFileSync(p.presetFile, fs.readFileSync(p.presetFile, "utf8").replace("../../rosters/plan", "../../rosters/plan2"));
   const { text, json } = await needs(p);
   assert.equal(text, "nothing needs you\n");
   assert.deepEqual(json, { needs: [], notComputed: null });
@@ -426,7 +428,7 @@ test("S11: a verdict for a capsule the stage no longer runs is not listed", asyn
 
 test("a fixed capsule is gone from the list after the next tick", async () => {
   const p = await refusedPlan();
-  stub!.setDoctor(p.folders.plan, { exit: 0, stdout: READY });
+  stub!.setDoctor(p.rosterDirs.plan, { exit: 0, stdout: READY });
   const tick = await nexus(p, ["tick"]);
   assert.equal(tick.code, 0, tick.err);
   assert.deepEqual((await needs(p)).json.needs.filter((n) => n.kind === "unready"), []);

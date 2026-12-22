@@ -1,6 +1,7 @@
 // 08b8803f: `nexus transit preset needs`. S1 to S3 read nexus's own preset library; the rest
 // build packages in temporary folders. Nothing here needs mur: the command starts no process,
-// and the installs of S5, S7 and S10 pin no artifact.
+// and the installs of S5, S7 and S10 pin no artifact. Every model stage binds a roster folder
+// (ADR 0022); a capsule of the package is a one member roster whose member is its `source:`.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -22,7 +23,8 @@ const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-preset-
 const ORIGINAL_HOME = process.env.HOME;
 process.env.HOME = path.join(TMP, "home");
 fs.mkdirSync(process.env.HOME);
-const stub = installMurStub();
+// An install of a package that binds a roster asks mur for its version (requires.mur).
+const stub = installMurStub({ murVersion: ROSTER_LEAD_FOLDER_MUR });
 after(() => {
   stub.restore();
   process.env.HOME = ORIGINAL_HOME;
@@ -117,19 +119,39 @@ function roster(ref: string): string {
   return `type: roster\nroster: ${ref}\ntemplate: templates/briefing.md`;
 }
 
-function packageYaml(rest = ""): string {
-  return `format: 1\nname: demo\nversion: "1.0.0"\n${rest}`;
+/** A package that binds a roster asks for the mur whose `mur run --roster` takes --workdir and --context. */
+const ROSTER_REQUIRES = `requires: { mur: ">=${ROSTER_LEAD_FOLDER_MUR}" }\n`;
+
+/** package.yaml with `rest` from its line 4, and `requires` after it. */
+function packageYaml(rest = "", requires = ROSTER_REQUIRES): string {
+  return `format: 1\nname: demo\nversion: "1.0.0"\n${rest}${requires}`;
+}
+
+/** A roster.yaml with one `source:` member, `lead`, the entry. */
+function oneMember(source: string): string {
+  return `roster_version: 1\nmembers:\n  - name: lead\n    source: ${source}\n    entry: true\n`;
+}
+
+/** For each name, the roster `rosters/<name>` whose one member is `capsules/<name>`. */
+function capsuleRosters(...names: string[]): Record<string, string> {
+  return Object.fromEntries(names.map((n) => [`rosters/${n}/roster.yaml`, oneMember(`../../capsules/${n}`)]));
+}
+
+/** A roster.yaml with one installed member, `lead`, the entry. */
+function installedMember(capsule: string, version: string): string {
+  return `roster_version: 1\nmembers:\n  - { name: lead, capsule: ${capsule}, version: ${version}, entry: true }\n`;
 }
 
 const TEXT = (name: string, more = ""): string => `  - { name: ${name}, type: text, question: "${name}?"${more} }\n`;
 const PLAIN = 'name: agent\nversion: "0.1.0"\nruntime: capsule\n';
 const TEMPLATE = { "templates/briefing.md": "# Briefing\n\n{{ card }}\n" };
 
-/** A package whose one stage runs `capsules/agent/murmur.yaml`, with `files` on top. */
+/** A package whose one stage runs `rosters/agent`, whose one member is `capsules/agent`, with `files` on top. */
 function makePackage(files: Record<string, string> = {}): string {
   return writeFiles(freshDir("pkg"), {
     "package.yaml": packageYaml(),
-    "preset.yaml": preset(roster("{ manifest: capsules/agent/murmur.yaml }")),
+    "preset.yaml": preset(roster("{ path: rosters/agent }")),
+    ...capsuleRosters("agent"),
     "capsules/agent/murmur.yaml": PLAIN,
     ...TEMPLATE,
     ...files,
@@ -138,7 +160,8 @@ function makePackage(files: Record<string, string> = {}): string {
 
 writeFiles(path.join(LIBRARY, "demo"), {
   "package.yaml": packageYaml(),
-  "preset.yaml": preset(roster("{ manifest: capsules/agent/murmur.yaml }")),
+  "preset.yaml": preset(roster("{ path: rosters/agent }")),
+  ...capsuleRosters("agent"),
   "capsules/agent/murmur.yaml": PLAIN,
   ...TEMPLATE,
 });
@@ -150,16 +173,16 @@ function allowed(dir: string, rel: string): string[] {
   return (parse(fs.readFileSync(path.join(dir, rel), "utf8")) as { capabilities?: { env?: { allow?: string[] } } }).capabilities?.env?.allow ?? [];
 }
 
-test("S1: runtime-rust-sdlc from nexus's own library", async () => {
-  const dir = path.join(SHIPPED, "runtime-rust-sdlc");
+test("S1: preset-runtime-rust-sdlc from nexus's own library", async () => {
+  const dir = path.join(SHIPPED, "preset-runtime-rust-sdlc");
   const pkg = readPackage(dir);
   const io = { presetLibrary: undefined };
-  const doc = await needs("runtime-rust-sdlc", [], io);
+  const doc = await needs("preset-runtime-rust-sdlc", [], io);
   assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved"]);
   assert.equal(doc.schema, NEEDS_SCHEMA);
   assert.equal(NEEDS_SCHEMA, 2);
   assert.deepEqual(doc.systemPackages, []);
-  assert.deepEqual(doc.package, { name: "runtime-rust-sdlc", version: pkg.version });
+  assert.deepEqual(doc.package, { name: "preset-runtime-rust-sdlc", version: pkg.version });
   const set1 = ROLES.map((r) => `capsules/set1-process/${r}/murmur.yaml`);
   assert.deepEqual(manifests(doc), [...set1, "capsules/github/murmur.yaml"]);
   for (const c of doc.capsules.slice(0, 5)) {
@@ -181,17 +204,17 @@ test("S1: runtime-rust-sdlc from nexus's own library", async () => {
   assert.deepEqual(doc.requires, pkg.requires, "as package.yaml declares them");
   assert.deepEqual(doc.unresolved, []);
 
-  const bytes = (await cli(["preset", "needs", "runtime-rust-sdlc", "--json"], io)).out;
-  assert.equal((await cli(["preset", "needs", "runtime-rust-sdlc", "--set", "transport=set1-process", "--json"], io)).out, bytes);
-  assert.equal((await cli(["preset", "needs", `runtime-rust-sdlc@${pkg.version}`, "--json"], io)).out, bytes);
+  const bytes = (await cli(["preset", "needs", "preset-runtime-rust-sdlc", "--json"], io)).out;
+  assert.equal((await cli(["preset", "needs", "preset-runtime-rust-sdlc", "--set", "transport=set1-process", "--json"], io)).out, bytes);
+  assert.equal((await cli(["preset", "needs", `preset-runtime-rust-sdlc@${pkg.version}`, "--json"], io)).out, bytes);
   assert.equal((await cli(["preset", "needs", dir, "--json"], io)).out, bytes);
   const direct = presetNeeds(pkg, new Map());
   assert.ok(direct.ok);
   assert.equal(`${JSON.stringify(direct.document)}\n`, bytes);
 });
 
-test("S2: runtime-rust-sdlc with the set2-http transport", async () => {
-  const doc = await needs("runtime-rust-sdlc", ["--set", "transport=set2-http"], { presetLibrary: undefined });
+test("S2: preset-runtime-rust-sdlc with the set2-http transport", async () => {
+  const doc = await needs("preset-runtime-rust-sdlc", ["--set", "transport=set2-http"], { presetLibrary: undefined });
   const set2 = ROLES.map((r) => `capsules/set2-http/${r}/murmur.yaml`);
   assert.deepEqual(manifests(doc), [...set2, "capsules/github/murmur.yaml"]);
   for (const c of doc.capsules.slice(0, 5)) assert.equal(c.driver?.artifact, "murmur/driver-anthropic");
@@ -222,11 +245,11 @@ test("requires is the versions package.yaml declares, as written, and compares n
   ];
   const calls = stub.calls().length;
   for (const [declared, expected] of rows) {
-    const doc = await needs(makePackage({ "package.yaml": packageYaml(declared) }), [], { nexusVersion: "0.1.0" });
+    const doc = await needs(makePackage({ "package.yaml": packageYaml(declared, "") }), [], { nexusVersion: "0.1.0" });
     assert.deepEqual(doc.requires, expected);
   }
   assert.equal(stub.calls().length, calls, "mur is not started");
-  assert.deepEqual(await refusal(makePackage({ "package.yaml": packageYaml('requires: { mur: "99.0.0" }\n') })).then((l) => l.map((x) => x.replace(/^.*package\.yaml/, "package.yaml"))), [
+  assert.deepEqual(await refusal(makePackage({ "package.yaml": packageYaml('requires: { mur: "99.0.0" }\n', "") })).then((l) => l.map((x) => x.replace(/^.*package\.yaml/, "package.yaml"))), [
     'package.yaml line 4: requires.mur: must be ">=" followed by MAJOR.MINOR.PATCH, quoted, such as ">=1.2.0", got "99.0.0"',
   ]);
 });
@@ -239,7 +262,8 @@ test("S4: a parameter with no value that decides the document is unresolved, nev
         `parameters:\n${TEXT("unread")}${TEXT("extra", ", default_from: env:NEEDS_SET")}${TEXT("set", ", default_from: env:NEEDS_SET")}` +
           "conditional_files:\n  - path: capsules/agent/\n    when: { extra: a }\n",
       ),
-      "preset.yaml": preset(roster('{ manifest: "capsules/{{ param.set }}/agent/murmur.yaml" }'), roster("{ manifest: capsules/agent/murmur.yaml }")),
+      "preset.yaml": preset(roster("{ path: rosters/pick }"), roster("{ path: rosters/agent }")),
+      "rosters/pick/roster.yaml": oneMember('"../../capsules/{{ param.set }}/agent"'),
       "capsules/a/agent/murmur.yaml": PLAIN,
       "capsules/agent/murmur.yaml": `${PLAIN}description: "{{ param.unread }}"\n`,
     });
@@ -272,27 +296,28 @@ test("S4: a when parameter is unresolved only while its conditional_files entry 
   assert.deepEqual(on.unresolved, ["kind"]);
 });
 
-test("S4: an executor's type, a track's roster, a roster member and an installed version are read for parameters too", async () => {
+test("S4: an executor's type, a track's roster, a roster member and a member's version are read for parameters too", async () => {
   const pkg = makePackage({
     "package.yaml": packageYaml(`parameters:\n${TEXT("kind")}${TEXT("lane")}${TEXT("member")}${TEXT("version")}`),
     "preset.yaml": `version: 2
 name: "Demo"
 stages:
   - name: One
-    executor: { type: "{{ param.kind }}", roster: { manifest: capsules/agent/murmur.yaml }, template: templates/briefing.md }
+    executor: { type: "{{ param.kind }}", roster: { path: rosters/agent }, template: templates/briefing.md }
     advance_on: executor_success
   - name: Two
     mode: branch
     tracks:
       - name: left
-        executor: { type: roster, roster: { manifest: "capsules/{{ param.lane }}/murmur.yaml" }, template: templates/briefing.md }
+        executor: { type: roster, roster: { path: "rosters/{{ param.lane }}" }, template: templates/briefing.md }
       - name: right
         executor: { type: roster, roster: { path: rosters/panel }, template: templates/briefing.md }
     advance_on: executor_success
   - name: Three
-    executor: { type: roster, roster: { capsule: local/judge, version: "{{ param.version }}" }, template: templates/briefing.md }
+    executor: { type: roster, roster: { path: rosters/judge }, template: templates/briefing.md }
     advance_on: executor_success
 `,
+    "rosters/judge/roster.yaml": installedMember("local/judge", '"{{ param.version }}"'),
     "rosters/panel/roster.yaml": 'roster_version: 1\nmembers:\n  - { name: a, capsule: local/a, version: "0.1.0", entry: true }\n  - { name: b, capsule: "local/{{ param.member }}", version: "0.1.0" }\n',
   });
   const doc = await needs(pkg);
@@ -304,7 +329,8 @@ test("S4: a placeholder in a driver, a transport, env.allow or a variable is unr
   const names = ["driver", "pin", "transport", "variable", "secret", "model"];
   const pkg = makePackage({
     "package.yaml": packageYaml(`parameters:\n${names.map((n) => TEXT(n)).join("")}`),
-    "preset.yaml": preset(...["a", "b", "c"].map((n) => roster(`{ manifest: capsules/${n}/murmur.yaml }`))),
+    "preset.yaml": preset(...["a", "b", "c"].map((n) => roster(`{ path: rosters/${n} }`))),
+    ...capsuleRosters("a", "b", "c"),
     "capsules/a/murmur.yaml": `${PLAIN}inference:\n  transport: process\n  driver: { artifact: "murmur/{{ param.driver }}" }\n`,
     "capsules/b/murmur.yaml": `${PLAIN}artifacts:
   - { name: murmur/driver-claude-code, runtime: driver, version: "{{ param.pin }}" }
@@ -336,7 +362,7 @@ inference: { transport: process, model: "{{ param.model }}" }
 test("S5: needs lists the path preset install places and preset verify accepts", async () => {
   const pkg = makePackage({
     "package.yaml": packageYaml(`parameters:\n  - { name: set, type: select, options: [a, b], question: "Set?", default: a }\n`),
-    "preset.yaml": preset(roster('{ manifest: "capsules/{{ param.set }}/agent/murmur.yaml" }')),
+    "rosters/agent/roster.yaml": oneMember('"../../capsules/{{ param.set }}/agent"'),
     "capsules/a/agent/murmur.yaml": PLAIN,
     "capsules/b/agent/murmur.yaml": PLAIN,
   });
@@ -345,9 +371,11 @@ test("S5: needs lists the path preset install places and preset verify accepts",
     const rel = `capsules/${set}/agent/murmur.yaml`;
     assert.deepEqual(manifests(doc), [rel]);
     const project = freshDir("project");
-    await cli(["preset", "install", pkg, "--project", project, "--no-install", "--set", `set=${set}`]);
-    const placed = parse(fs.readFileSync(path.join(project, ".nexus/transit/preset.yaml"), "utf8")) as { stages: { executor: { roster: { manifest: string } } | null }[] };
-    assert.equal(placed.stages[1].executor?.roster.manifest, rel);
+    const r = await cli(["preset", "install", pkg, "--project", project, "--no-install", "--set", `set=${set}`]);
+    assert.equal(r.code, 0, r.out + r.err);
+    const placed = parse(fs.readFileSync(path.join(project, ".nexus/transit/rosters/agent/roster.yaml"), "utf8")) as { members: { source: string }[] };
+    assert.equal(placed.members[0].source, `../../capsules/${set}/agent`);
+    assert.ok(fs.existsSync(path.join(project, ".nexus/transit", rel)), rel);
     const v = await cli(["preset", "verify", "--project", project, "--package", pkg]);
     assert.equal(v.code, 0, v.out + v.err);
   }
@@ -373,7 +401,7 @@ test("S6: nothing on disk changes, nothing of this machine is read or printed, a
         '  - { name: file, type: path, question: "File?", default_from: env:HOME, exists: file }\n' +
         '  - { name: set, type: text, question: "Set?", default: agent }\n',
     ),
-    "preset.yaml": preset(roster('{ manifest: "capsules/{{ param.set }}/murmur.yaml" }')),
+    "rosters/agent/roster.yaml": oneMember('"../../capsules/{{ param.set }}"'),
     "capsules/agent/murmur.yaml": `${PLAIN}capabilities:\n  filesystem: { read: ["{{ param.made }}", "{{ param.tools }}", "{{ param.file }}"] }\n`,
   });
   const work = freshDir("work");
@@ -413,8 +441,8 @@ test("S6: a path value that would name a capsule or its driver is refused, not p
   });
   const why = "parameter dir is a path, which belongs to one machine, and may not name a capsule or its driver";
   assert.deepEqual(await refusal(driver), [`capsules/agent/murmur.yaml: ${why}`]);
-  const version = makePackage({ "package.yaml": packageYaml(parameters), "preset.yaml": preset(roster('{ capsule: local/a, version: "{{ param.dir }}" }')) });
-  assert.deepEqual(await refusal(version), [`preset.yaml: ${why}`]);
+  const version = makePackage({ "package.yaml": packageYaml(parameters), "rosters/agent/roster.yaml": installedMember("local/a", '"{{ param.dir }}"') });
+  assert.deepEqual(await refusal(version), [`rosters/agent/roster.yaml: ${why}`]);
   const member = makePackage({
     "package.yaml": packageYaml(parameters),
     "preset.yaml": preset(roster("{ path: rosters/panel }")),
@@ -425,14 +453,14 @@ test("S6: a path value that would name a capsule or its driver is refused, not p
 
 test("S6: a path value whose text is part of a name it does not give changes nothing", async () => {
   const pkg = makePackage({
-    // A package that binds a roster asks for the mur whose `mur run --roster` takes --workdir and --context.
-    "package.yaml": packageYaml(`requires: { mur: ">=${ROSTER_LEAD_FOLDER_MUR}" }\nparameters:\n  - { name: repo, type: path, question: "Repo?" }\n`),
+    "package.yaml": packageYaml(`parameters:\n  - { name: repo, type: path, question: "Repo?" }\n`),
     "preset.yaml": preset(
-      roster("{ capsule: local/worker, version: 0.1.0 }"),
+      roster("{ path: rosters/worker }"),
       roster("{ path: rosters/panel }"),
-      roster("{ manifest: capsules/agent/murmur.yaml }"),
+      roster("{ path: rosters/agent }"),
       'type: script\napply: "ls {{ param.repo }}"\nreverse: "true"',
     ),
+    "rosters/worker/roster.yaml": installedMember("local/worker", "0.1.0"),
     "rosters/panel/roster.yaml": '# {{ param.repo }}\nroster_version: 1\nmembers:\n  - { name: a, capsule: local/work, version: "0.1.0", entry: true }\n',
     "capsules/agent/murmur.yaml": `${PLAIN}artifacts:
   - { name: acme/worker-driver, runtime: driver, version: "1.0.0" }
@@ -447,13 +475,8 @@ inference: { transport: process }
   assert.deepEqual(manifests(JSON.parse(elsewhere) as PresetNeedsDocument), ["local/worker@0.1.0", "local/work@0.1.0", "capsules/agent/murmur.yaml"]);
   assert.equal(await printed("/work"), JSON.stringify(await needs(pkg)), "and no value is needed");
   const project = freshDir("project");
-  const mur = installMurStub({ murVersion: ROSTER_LEAD_FOLDER_MUR });
-  try {
-    const r = await cli(["preset", "install", pkg, "--project", project, "--no-install", "--set", "repo=/work"]);
-    assert.ok(fs.existsSync(path.join(project, ".nexus/transit/preset.yaml")), r.err);
-  } finally {
-    mur.restore();
-  }
+  const r = await cli(["preset", "install", pkg, "--project", project, "--no-install", "--set", "repo=/work"]);
+  assert.ok(fs.existsSync(path.join(project, ".nexus/transit/preset.yaml")), r.err);
 });
 
 test("S7: usage errors exit 2 with an empty stdout, and --help prints the usage", async () => {
@@ -516,7 +539,7 @@ test("S7: a preset that does not load is refused, naming the package's own file"
 
   // With a placeholder left, only a malformed roster that holds none is refused.
   const parameters = packageYaml(`parameters:\n${TEXT("secs")}`);
-  const loose = `${roster("{ manifest: capsules/agent/murmur.yaml }")}\ntimeout_secs: "{{ param.secs }}"`;
+  const loose = `${roster("{ path: rosters/agent }")}\ntimeout_secs: "{{ param.secs }}"`;
   assert.deepEqual((await needs(makePackage({ "package.yaml": parameters, "preset.yaml": preset(loose) }))).unresolved, []);
   const bad = await refusal(makePackage({ "package.yaml": parameters, "preset.yaml": preset(loose, roster("capsules/agent/murmur.yaml")) }));
   assert.equal(bad.length, 2);
@@ -527,31 +550,50 @@ test("S7: a preset that does not load is refused, naming the package's own file"
 });
 
 test("S7: a manifest the package does not hold, cannot parse, or keeps outside is refused", async () => {
-  const missing = makePackage({ "preset.yaml": preset(roster("{ manifest: capsules/gone/murmur.yaml }"), roster("{ path: rosters/gone }")) });
+  const missing = makePackage({ "preset.yaml": preset(roster("{ path: rosters/lost }"), roster("{ path: rosters/gone }")), ...capsuleRosters("lost") });
   assert.deepEqual(await refusal(missing), [
-    `stage "Work1": roster capsules/gone/murmur.yaml is not a file of the package ${missing}`,
+    "rosters/lost/roster.yaml: member lead: source ../../capsules/lost holds no murmur.yaml in the package (capsules/lost/murmur.yaml)",
     `stage "Work2": roster rosters/gone/roster.yaml is not a file of the package ${missing}`,
   ]);
   assert.match((await refusal(makePackage({ "capsules/agent/murmur.yaml": "a: [\n" })))[0], /^capsules\/agent\/murmur\.yaml does not parse as YAML: /);
   assert.deepEqual(await refusal(makePackage({ "capsules/agent/murmur.yaml": "- a\n" })), ["capsules/agent/murmur.yaml is not a capsule manifest: its top level is not a mapping"]);
-  const outside = makePackage({ "preset.yaml": preset(roster("{ manifest: ../other/murmur.yaml }")) });
+  const outside = makePackage({ "preset.yaml": preset(roster("{ path: ../other }")) });
   assert.deepEqual(await refusal(outside), [
-    `stage "Work1": roster ../other/murmur.yaml (${path.join(path.dirname(outside), "other/murmur.yaml")}) lies outside the package; ` +
+    `stage "Work1": roster ../other (${path.join(path.dirname(outside), "other")}) lies outside the package; ` +
+      "every file a preset names must be inside the package folder, or it would not travel with it",
+  ]);
+  const member = makePackage({ "rosters/agent/roster.yaml": oneMember("../../../other") });
+  assert.deepEqual(await refusal(member), [
+    "rosters/agent/roster.yaml: member lead: source ../../../other lies outside the package; " +
       "every file a preset names must be inside the package folder, or it would not travel with it",
   ]);
 });
 
 test("S7: a file conditional_files leaves out is refused with the sentence preset install prints", async () => {
   const pkg = makePackage({
-    "package.yaml": packageYaml(`parameters:\n${TEXT("set", ", default: b")}${TEXT("other")}conditional_files:\n  - path: capsules/agent/\n    when: { set: a, other: x }\n`),
+    "package.yaml": packageYaml(`parameters:\n${TEXT("set", ", default: b")}${TEXT("other")}conditional_files:\n  - path: rosters/agent/\n    when: { set: a, other: x }\n`),
   });
   const lines = await refusal(pkg);
   assert.equal(
     lines[0],
-    'the preset names capsules/agent/murmur.yaml (stage "Work1", roster), which package.yaml places only when set is a and other is x; ' +
+    'the preset names rosters/agent (stage "Work1", roster), which package.yaml places only when set is a and other is x; ' +
       "to place it give --set set=a --set other=x, or change the value that makes the preset name it",
   );
   const r = await cli(["preset", "install", pkg, "--project", freshDir("project"), "--no-install", "--set", "other=y"]);
+  assert.ok(r.err.includes(`nexus transit preset install: ${lines[0]}\n`), r.err);
+});
+
+test("d565e242: a roster member's folder conditional_files leaves out is refused the same way, by needs and by install", async () => {
+  const pkg = makePackage({
+    "package.yaml": packageYaml(`parameters:\n${TEXT("set", ", default: b")}conditional_files:\n  - path: capsules/agent/\n    when: { set: a }\n`),
+  });
+  const lines = await refusal(pkg);
+  assert.equal(
+    lines[0],
+    'the preset names capsules/agent/murmur.yaml (stage "Work1", roster), which package.yaml places only when set is a; ' +
+      "to place it give --set set=a, or change the value that makes the preset name it",
+  );
+  const r = await cli(["preset", "install", pkg, "--project", freshDir("project"), "--no-install"]);
   assert.ok(r.err.includes(`nexus transit preset install: ${lines[0]}\n`), r.err);
 });
 
@@ -566,7 +608,8 @@ test("S8: harness logins, one per process driver", async () => {
     http: manifest("murmur/driver-anthropic", "HOME", "http"),
   };
   const pkg = makePackage({
-    "preset.yaml": preset(...Object.keys(kinds).map((k) => roster(`{ manifest: capsules/${k}/murmur.yaml }`))),
+    "preset.yaml": preset(...Object.keys(kinds).map((k) => roster(`{ path: rosters/${k} }`))),
+    ...capsuleRosters(...Object.keys(kinds)),
     ...Object.fromEntries(Object.entries(kinds).map(([k, text]) => [`capsules/${k}/murmur.yaml`, text])),
   });
   const doc = await needs(pkg);
@@ -599,15 +642,17 @@ inference:
   assert.deepEqual(doc.unresolved, []);
 });
 
-test("S9: installed capsules and the members of a mur roster are listed once each", async () => {
+test("S9: installed members and the members of a mur roster are listed once each", async () => {
   const panel = fs.readFileSync(new URL("./fixtures/transit/presets/tracks/rosters/panel/roster.yaml", import.meta.url), "utf8");
   const pkg = makePackage({
     "preset.yaml": preset(
-      roster("{ capsule: local/judge, version: 0.10 }"),
+      roster("{ path: rosters/judge }"),
       roster("{ path: rosters/panel }"),
       roster("{ path: rosters/panel/roster.yaml }"),
-      roster("{ capsule: local/demo-worker, version: 0.1.0 }"),
+      roster("{ path: rosters/worker }"),
     ),
+    "rosters/judge/roster.yaml": installedMember("local/judge", "0.10"),
+    "rosters/worker/roster.yaml": installedMember("local/demo-worker", "0.1.0"),
     "rosters/panel/roster.yaml": panel,
   });
   const doc = await needs(pkg);

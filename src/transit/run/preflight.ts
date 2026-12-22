@@ -166,20 +166,15 @@ export function defaultProbes(opts: DefaultProbeOptions = {}): PreflightProbeFn 
       }
       case "credentials": {
         if (roster === null) return { ok: "unchecked", why: SCRIPT_CREDENTIALS_UNCHECKED };
-        if (roster.kind === "installed") {
-          return { ok: "unchecked", why: `${roster.capsule}@${roster.version} is an installed capsule, and transit reads a credential from a manifest file only` };
-        }
-        if (roster.kind === "roster") return rosterCredentials(roster.file, manifestCredentials);
-        return manifestCredentials(roster.manifest);
+        return rosterCredentials(roster.file, manifestCredentials);
       }
     }
   };
 }
 
 /**
- * `credentials` for a mur roster: each `source:` member's manifest is probed as a single
- * capsule's is. The first failure fails it; else it passes if any member was checked, and is
- * unchecked otherwise, naming each member it could not judge (an installed member's manifest
+ * `credentials` for a mur roster: each `source:` member's manifest is probed. The first
+ * failure fails it; else it passes if any member was checked, and is unchecked otherwise, naming each member it could not judge (an installed member's manifest
  * is inside its artifact).
  */
 export async function rosterCredentials(rosterFile: string, probeManifest: (manifest: string) => Promise<ProbeResult>): Promise<ProbeResult> {
@@ -222,18 +217,11 @@ export type PreflightOutcome =
 function preflightKey(probe: PreflightProbe, roster: RunnableRoster | null): string {
   if (probe !== "credentials") return probe;
   if (roster === null) return "credentials\n";
-  switch (roster.kind) {
-    case "manifest":
-      return `credentials\n${roster.manifest}`;
-    case "installed":
-      return `credentials\n${roster.capsule}@${roster.version}`;
-    case "roster":
-      try {
-        const members = readRoster(roster.file).members.map((m) => (m.form === "source" ? m.manifest : `${m.capsule}@${m.version}`));
-        return `credentials\n${members.join("\n")}`;
-      } catch {
-        return `credentials\n${roster.dir}`;
-      }
+  try {
+    const members = readRoster(roster.file).members.map((m) => (m.form === "source" ? m.manifest : `${m.capsule}@${m.version}`));
+    return `credentials\n${members.join("\n")}`;
+  } catch {
+    return `credentials\n${roster.dir}`;
   }
 }
 

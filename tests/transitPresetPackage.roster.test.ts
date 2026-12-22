@@ -155,8 +155,9 @@ test("rosterMurRequirement: one problem naming the first roster stage or track; 
   assert.deepEqual(rosterMurRequirement(pkg(">=0.17.9"), text), [REQUIREMENT]);
   assert.deepEqual(rosterMurRequirement(pkg(`>=${ROSTER_LEAD_FOLDER_MUR}`), text), []);
   assert.deepEqual(rosterMurRequirement(pkg(">=1.0.0"), text), []);
-  const single = text.replace("roster: { path: rosters/build }", "roster: { manifest: capsules/set1-process/build/murmur.yaml }");
-  assert.deepEqual(rosterMurRequirement(pkg(null), single), []);
+  const none = text.replace(/\nstages:\n[\s\S]*$/, "\nstages:\n  - name: Done\n    executor: null\n    advance_on: manual\n");
+  assert.ok(!none.includes("type: roster"));
+  assert.deepEqual(rosterMurRequirement(pkg(null), none), []);
   const track = text.replace(
     "    executor:\n      type: roster\n      roster: { path: rosters/build }\n      template: templates/briefing.md\n      stage_intent: \"Build it.\"\n",
     "    mode: branch\n    tracks:\n      - name: team\n        executor: { type: roster, roster: { path: rosters/build }, template: templates/briefing.md }\n",

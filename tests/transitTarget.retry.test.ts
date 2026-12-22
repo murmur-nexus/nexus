@@ -30,13 +30,7 @@ process.env.NEXUS_TRANSIT_MACHINE_FILE = MACHINE_FILE;
 const LIBRARY = path.join(TMP, "lib");
 writePackage(LIBRARY, "two", twoCapsulePackage("two"));
 writePackage(LIBRARY, "scoped", capsulePackage("scoped", ["acme/tool-x@0.1.0", "murmur/tool-read@0.3.0"]));
-// A manifest not named murmur.yaml: no install command can run for it.
-const odd = capsulePackage("odd", ["murmur/tool-read@0.3.0"]);
-odd["capsules/agent/agent.yaml"] = odd["capsules/agent/murmur.yaml"];
-delete odd["capsules/agent/murmur.yaml"];
-odd["preset.yaml"] = (odd["preset.yaml"] as string).replace("capsules/agent/murmur.yaml", "capsules/agent/agent.yaml");
-writePackage(LIBRARY, "odd", odd);
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   if (ORIGINAL_MACHINE === undefined) delete process.env.NEXUS_TRANSIT_MACHINE_FILE;
@@ -51,7 +45,9 @@ const E_REG_018 =
 
 const project = (board: string) => path.join(MACHINE_DIR, "boards", board);
 const capsuleDir = (board: string, name: string) => path.join(project(board), ".nexus", "transit", "capsules", name);
-const BUILD_LABEL = "manifest .nexus/transit/capsules/build/murmur.yaml";
+const rosterDir = (board: string, name: string) => path.join(project(board), ".nexus", "transit", "rosters", name);
+const BUILD_LABEL = "roster .nexus/transit/rosters/build";
+const BUILD_WHAT = "mur install --frozen in ../../capsules/build";
 const record = (board: string): TargetRecord => JSON.parse(fs.readFileSync(path.join(project(board), ".nexus", "transit", "board", "target.json"), "utf8"));
 
 /** An io whose installs fail in a Build folder while `state.failBuild`, and everywhere while `state.failAll` (with `state.stderr`). */
@@ -94,14 +90,14 @@ test("S1: a failed install is retried by the second run, which makes the board r
   assert.deepEqual(kinds(first.doc.handOver), [buildItem]);
   assert.deepEqual(first.doc.retried, []);
   assert.equal(calls.length, 2, "Plan and Build installed");
-  assert.deepEqual(record("r-1").unfinishedInstalls, [{ key: `manifest:${path.join(buildDir, "murmur.yaml")}`, label: BUILD_LABEL, status: "failed" }]);
+  assert.deepEqual(record("r-1").unfinishedInstalls, [{ key: `roster:${rosterDir("r-1", "build")}`, label: BUILD_LABEL, status: "failed" }]);
 
   state.failBuild = false;
   const second = await runTarget(argv, io);
   assert.equal(second.code, 0, second.out + second.err);
   assert.deepEqual(calls.slice(2), [[["mur", "install", "--frozen"], buildDir]], "only Build ran again");
-  assert.deepEqual(second.doc.changes, [`pinned the artifacts of ${BUILD_LABEL} (mur install --frozen) on retry`]);
-  assert.deepEqual(second.doc.retried, [{ step: "install", subject: BUILD_LABEL, what: "mur install --frozen", result: "done", detail: null }]);
+  assert.deepEqual(second.doc.changes, [`pinned the artifacts of ${BUILD_LABEL} (${BUILD_WHAT}) on retry`]);
+  assert.deepEqual(second.doc.retried, [{ step: "install", subject: BUILD_LABEL, what: BUILD_WHAT, result: "done", detail: null }]);
   assert.deepEqual(second.doc.handOver, []);
   assert.equal(second.doc.state, "ready");
   assert.deepEqual(record("r-1").unfinishedInstalls, []);
@@ -126,7 +122,7 @@ test("S2: an install that fails again keeps its hand-over item, and status shows
   const second = await runTarget(argv, io);
   assert.equal(second.code, 0, second.out + second.err);
   assert.deepEqual(calls.slice(2), [[["mur", "install", "--frozen"], capsuleDir("r-2", "build")]]);
-  assert.deepEqual(second.doc.retried, [{ step: "install", subject: BUILD_LABEL, what: "mur install --frozen", result: "failed", detail: E_REG_006 }]);
+  assert.deepEqual(second.doc.retried, [{ step: "install", subject: BUILD_LABEL, what: BUILD_WHAT, result: "failed", detail: E_REG_006 }]);
   assert.deepEqual(second.doc.changes, []);
   assert.equal(second.doc.state, "needs-person");
   assert.deepEqual(second.doc.handOver, first.doc.handOver);
@@ -187,7 +183,7 @@ test("S5: an install refused for a scope stays a scope item when retried, and fi
   state.stderr = E_REG_018;
   const argv = ["provision", "local", "--board", "r-5", "--preset", "scoped"];
   const scopeItem = { kind: "scope", code: "E-REG-018", subject: "acme", command: "mur config set -g registry.scopes.allow acme,murmur" };
-  const label = "manifest .nexus/transit/capsules/agent/murmur.yaml";
+  const label = "roster .nexus/transit/rosters/agent";
 
   const first = await runTarget(argv, io);
   assert.equal(first.code, 0, first.out + first.err);
@@ -208,29 +204,9 @@ test("S5: an install refused for a scope stays a scope item when retried, and fi
   const third = await runTarget(argv, io);
   assert.equal(third.code, 0, third.out + third.err);
   assert.equal(calls.length, 3);
-  assert.deepEqual(third.doc.retried, [{ step: "install", subject: label, what: "mur install", result: "done", detail: null }]);
-  assert.deepEqual(third.doc.changes, [`pinned the artifacts of ${label} (mur install) on retry`]);
+  assert.deepEqual(third.doc.retried, [{ step: "install", subject: label, what: "mur install in ../../capsules/agent", result: "done", detail: null }]);
+  assert.deepEqual(third.doc.changes, [`pinned the artifacts of ${label} (mur install in ../../capsules/agent) on retry`]);
   assert.equal(third.doc.state, "ready");
-});
-
-test("S6: a capsule no install command can run for is never run, and stays handed over", async () => {
-  const { io, calls } = ioWith();
-  const argv = ["provision", "local", "--board", "r-6", "--preset", "odd"];
-  const label = "manifest .nexus/transit/capsules/agent/agent.yaml";
-  const first = await runTarget(argv, io);
-  assert.equal(first.code, 0, first.out + first.err);
-  assert.equal(first.doc.state, "needs-person");
-  assert.deepEqual(kinds(first.doc.handOver), [{ kind: "install", code: null, subject: label, command: null }]);
-  assert.deepEqual(record("r-6").unfinishedInstalls!.map((u) => [u.label, u.status]), [[label, "to-do"]]);
-
-  const second = await runTarget(argv, io);
-  assert.equal(second.code, 0, second.out + second.err);
-  assert.equal(calls.length, 0, "no install ran on either run");
-  assert.deepEqual(second.doc.retried, []);
-  assert.deepEqual(second.doc.changes, []);
-  assert.equal(second.doc.state, "needs-person");
-  assert.deepEqual(second.doc.handOver, first.doc.handOver);
-  assert.deepEqual(record("r-6").unfinishedInstalls!.map((u) => u.status), ["to-do"]);
 });
 
 test("S7: a record without unfinishedInstalls is read from its last provision's install items", async () => {
@@ -268,7 +244,7 @@ test("S8: a first provision, status and teardown give retried: []", async () => 
 // ── unfinishedInstallsOf ───────────────────────────────────────────────────
 
 function capsule(name: string): BoundCapsule {
-  return { key: `manifest:/p/${name}/murmur.yaml`, kind: "manifest", label: `manifest ${name}/murmur.yaml`, path: `/p/${name}/murmur.yaml`, dir: `/p/${name}`, addresses: [] } as unknown as BoundCapsule;
+  return { key: `roster:/p/rosters/${name}`, kind: "roster", label: `roster rosters/${name}`, path: `/p/rosters/${name}`, dir: `/p/rosters/${name}`, addresses: [] };
 }
 
 function recordWith(extra: Partial<TargetRecord>): TargetRecord {
@@ -298,7 +274,7 @@ test("unfinishedInstallsOf: a recorded list, in capsule order, without capsules 
   const r = recordWith({
     unfinishedInstalls: [
       { key: b.key, label: b.label, status: "to-do" },
-      { key: "manifest:/gone/murmur.yaml", label: "manifest gone/murmur.yaml", status: "failed" },
+      { key: "roster:/p/rosters/gone", label: "roster rosters/gone", status: "failed" },
       { key: a.key, label: a.label, status: "failed" },
     ],
     lastProvision: { at: 0, readiness: null, handOver: [installItem(b.label, "x")] },
@@ -322,7 +298,7 @@ test("unfinishedInstallsOf: an older record's install items, failed with a comma
         installItem(b.label, null),
         { kind: "readiness", code: "E-RUN-008", subject: a.label, why: "w", command: "mur install", runOn: "h" },
         installItem(a.label, "cd /p/a && mur install --frozen"),
-        installItem("manifest gone/murmur.yaml", "x"),
+        installItem("roster rosters/gone", "x"),
       ],
     },
   });
@@ -335,17 +311,22 @@ test("unfinishedInstallsOf: an older record's install items, failed with a comma
 // ── pinCapsuleArtifacts ────────────────────────────────────────────────────
 
 test("pinCapsuleArtifacts: done, failed with codes and refused scopes, and to-do", async () => {
-  const dir = fs.mkdtempSync(path.join(TMP, "pin-"));
+  const top = fs.mkdtempSync(path.join(TMP, "pin-"));
+  const dir = path.join(top, "capsules", "x");
+  fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "murmur.yaml"), "name: x\n");
   fs.writeFileSync(path.join(dir, "murmur.lock"), "");
-  const c: BoundCapsule = { key: `manifest:${dir}/murmur.yaml`, kind: "manifest", label: "manifest x/murmur.yaml", path: path.join(dir, "murmur.yaml"), dir, addresses: [] } as unknown as BoundCapsule;
+  const roster = path.join(top, "rosters", "x");
+  fs.mkdirSync(roster, { recursive: true });
+  fs.writeFileSync(path.join(roster, "roster.yaml"), "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/x\n    entry: true\n");
+  const c: BoundCapsule = { key: `roster:${roster}`, kind: "roster", label: "roster rosters/x", path: roster, dir: roster, addresses: [] };
   const seen: [string[], string | undefined][] = [];
 
   const done = await pinCapsuleArtifacts(c, async (argv, cwd) => {
     seen.push([argv, cwd]);
     return { exit: 0, stdout: "", stderr: "" };
   });
-  assert.deepEqual(done, { key: c.key, label: c.label, what: "mur install --frozen", status: "done", detail: null, command: null, cwd: null, codes: [], refusedScopes: [], errorLine: null, exit: null });
+  assert.deepEqual(done, { key: c.key, label: c.label, what: "mur install --frozen in ../../capsules/x", status: "done", detail: null, command: null, cwd: null, codes: [], refusedScopes: [], errorLine: null, exit: null });
   assert.deepEqual(seen, [[["mur", "install", "--frozen"], dir]]);
 
   const failed = await pinCapsuleArtifacts(c, async () => ({ exit: 1, stdout: "", stderr: E_REG_018 }));
@@ -360,10 +341,12 @@ test("pinCapsuleArtifacts: done, failed with codes and refused scopes, and to-do
   assert.deepEqual(failed.refusedScopes, ["acme"]);
   assert.equal(failed.key, c.key);
 
-  const toDo = await pinCapsuleArtifacts({ ...c, dir: null } as unknown as BoundCapsule, async () => {
+  // A roster that does not read: no install command can run for it.
+  const gone = path.join(top, "rosters", "gone");
+  const toDo = await pinCapsuleArtifacts({ ...c, path: gone, dir: gone }, async () => {
     throw new Error("must not run");
   });
   assert.equal(toDo.status, "to-do");
-  assert.equal(toDo.detail, "mur install reads only a murmur.yaml, and this manifest has another name");
+  assert.match(toDo.detail!, new RegExp(`^${path.join(gone, "roster.yaml").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: it cannot be read`));
   assert.equal(toDo.command, null);
 });

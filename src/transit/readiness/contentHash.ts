@@ -52,18 +52,15 @@ export function presetContentDigest(preset: Preset, projectDir: string): PresetC
     const template = executor.template;
     if (template !== undefined && template !== null && typeof template.path === "string") add(template.path, () => sha256Hex(template.text));
     const roster = executor.roster;
-    if (roster.kind === "manifest") add(roster.manifest, () => fileHash(roster.manifest));
-    else if (roster.kind === "roster") {
-      add(roster.file, () => fileHash(roster.file));
-      // Each `source:` member's folder: what that member runs is its files, not only its manifest.
-      let read: RosterRead | null = null;
-      try {
-        read = readRoster(roster.file);
-      } catch {
-        // Unreadable: its roster.yaml alone, as read.
-      }
-      if (read !== null) for (const file of rosterSourceFiles(read)) add(file, () => fileHash(file));
+    add(roster.file, () => fileHash(roster.file));
+    // Each `source:` member's folder: what that member runs is its files, not only its manifest.
+    let read: RosterRead | null = null;
+    try {
+      read = readRoster(roster.file);
+    } catch {
+      // Unreadable: its roster.yaml alone, as read.
     }
+    if (read !== null) for (const file of rosterSourceFiles(read)) add(file, () => fileHash(file));
   }
   const files = [...byPath.entries()]
     .map(([p, h]) => ({ path: p, sha256: h }))

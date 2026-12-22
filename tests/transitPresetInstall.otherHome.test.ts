@@ -41,7 +41,7 @@ after(() => {
   }
 });
 
-const RUST_PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc");
+const RUST_PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 let counter = 0;
 
 function freshDir(name: string): string {
@@ -238,7 +238,7 @@ test("acceptance 2: a reinstall under another home with every path given succeed
   for (const v of Object.values(readMachineInstallRecord(transit(f.project))!.values)) assert.ok(String(v).startsWith(`${f.h2}/`), String(v));
 });
 
-test("acceptance 1 and 2 with the shipped runtime-rust-sdlc package", async () => {
+test("acceptance 1 and 2 with the shipped preset-runtime-rust-sdlc package", async () => {
   const root = freshDir("rust");
   const H1 = makeHome(root, "H1");
   const H2 = makeHome(root, "H2");

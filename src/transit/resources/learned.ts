@@ -176,7 +176,7 @@ export type LaunchMemorySource = "learned" | "learned-capped" | "auto" | "set" |
 export interface LaunchMemory {
   bytes: number;
   source: LaunchMemorySource;
-  /** The installed manifest. */
+  /** The installed manifest of the roster's lead. */
   manifest: string;
   /** `capabilities.resources.cgroup_memory_bytes` as the installed manifest declares it; null when it does not. */
   declaredBytes: number | null;

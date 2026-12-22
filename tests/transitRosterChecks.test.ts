@@ -51,7 +51,7 @@ const SOURCE_ROSTER = write(
   "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/merger\n    entry: true\n  - name: peer\n    capsule: local/peer\n    version: 0.1.0\n",
 );
 const ONE_ROSTER = write("rosters/one/roster.yaml", "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/merger\n    entry: true\n");
-const INSTALLED_LEAD = write(
+write(
   "rosters/installed/roster.yaml",
   "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/lead\n    version: 0.1.0\n    entry: true\n  - name: helper\n    source: ../../capsules/merger\n",
 );
@@ -94,7 +94,7 @@ test("S9: the report-kinds check reads a source: lead's kinds; an installed lead
   const { preset } = await load(presetText([team("Plan", "rosters/merge", ["plan", "risk"]), team("Other", "rosters/installed", ["risk"])]));
   assert.deepEqual(checkReportKinds(preset), {
     gaps: [{ manifest: MERGER_MANIFEST, kind: "risk", addresses: [{ stage: "Plan", track: null }], why: { kind: "listed", kinds: ["plan"] } }],
-    unchecked: [{ form: "roster", capsule: path.dirname(INSTALLED_LEAD), addresses: [{ stage: "Other", track: null }] }],
+    unchecked: [{ form: "installed", capsule: "local/lead@0.1.0", addresses: [{ stage: "Other", track: null }] }],
   });
 });
 
@@ -140,10 +140,12 @@ test("S9: a one member source: roster gets the suggestions of its manifest; two 
     vcpus: null,
     limits: LIMITS,
   });
-  const direct = suggestionLines(input({ kind: "manifest", manifest: MERGER_MANIFEST }));
   const oneMember = suggestionLines(input({ kind: "roster", dir: path.dirname(ONE_ROSTER), file: ONE_ROSTER }));
-  assert.deepEqual(oneMember, direct);
-  assert.ok(direct.some((l) => l.includes("capsules/merger/murmur.yaml")), direct.join("\n"));
+  assert.deepEqual(oneMember.slice(1), [
+    "  Build  measured in 1 run: peak 3.2 GB, 1.2 cores",
+    "    memory  4608 MiB, based on 1 run (now 2 GiB, reached by a run): set capabilities.resources.cgroup_memory_bytes: 4831838208 in capsules/merger/murmur.yaml; no --set applies it: no package",
+    "    cpu  2.0 cores, based on 1 run (now 1.5 cores): set capabilities.resources.cgroup_cpu_percent: 200 in capsules/merger/murmur.yaml; no --set applies it: no package",
+  ]);
 
   const two = suggestionLines(input({ kind: "roster", dir: path.dirname(SOURCE_ROSTER), file: SOURCE_ROSTER }));
   assert.deepEqual(two.slice(2), [

@@ -1,4 +1,4 @@
-// 492536ab: on a runtime-rust-sdlc board no criterion passes without running what it claims. A criterion that needs a program
+// 492536ab: on a preset-runtime-rust-sdlc board no criterion passes without running what it claims. A criterion that needs a program
 // no capsule has is kind `ci` and names the CI check that runs it and a line its log prints: Route refuses one it cannot hold
 // to account, Ship merges and the card leaves Ship only when that check passed on the head commit and shows the line, and the
 // pull request lists what the capsules did not run. Plan's and Verify's installed instructions say so, and the two steered
@@ -224,11 +224,12 @@ describe("Route's view of a ci criterion", { concurrency: 4 }, () => {
 
 /** The texts wrap, so a fact is matched with every run of white space as one space. */
 const flat = (text: string): string => text.replace(/\s+/g, " ");
-const installed = (name: string): string => flat(fs.readFileSync(path.join(boards.true, ".nexus", "transit", "capsules", "instructions", name), "utf8"));
+/** An installed capsule's instructions.md, of set1-process: check-manifests.sh proves the two sets' copies the same. */
+const installed = (role: string): string => flat(fs.readFileSync(path.join(boards.true, ".nexus", "transit", "capsules", "set1-process", role, "instructions.md"), "utf8"));
 
 describe("the installed instructions", () => {
   test("Plan writes a behaviour it cannot run as ci or host, never as a search of its source", async () => {
-    const planner = installed("planner.md");
+    const planner = installed("planner");
     assert.match(planner, /`ci` \(a behaviour that needs a program no capsule has[^)]*proved by a named check of the pull request's CI: Ship waits for that check, and the card does not finish without it\)/);
     assert.match(planner, /`` ci: check `<name>` shows `<text>` ``[^.]*the job's name as GitHub shows it[^.]*\./);
     assert.match(planner, /a line that job's log prints only when this test ran and passed/);
@@ -244,7 +245,7 @@ describe("the installed instructions", () => {
   });
 
   test("Verify neither runs nor stands in for a ci criterion, and rejects a source search for behaviour", async () => {
-    const verifier = installed("verifier.md");
+    const verifier = installed("verifier");
     assert.match(verifier, /Do not run it and do not stand in for it: no search of the source, no reading of the test\. Its outcome is CI, and its trunk and this-change cells say `not run here: check <name>`/);
     assert.match(verifier, /When you can run it with your own programs, it is not a `ci` criterion: reject, `Track: Plan`/);
     assert.match(verifier, /whose `how to observe` only reads or searches source cannot pass[^.]*\. Mark it FAIL and reject, `Track: Plan`, saying it must be run: by you, by CI \(kind `ci`\) or by a person \(kind `host`\)/);
@@ -268,8 +269,8 @@ describe("the installed instructions", () => {
   });
 
   test("Build builds for a ci criterion and hears of its failure; Review hands none over", () => {
-    assert.match(installed("builder.md"), /Criteria of kind `ci` run in the pull request's CI, not here: build the code and the test for them anyway\. When that check fails, its log comes back to you as `\.transit\/ci-failure\.log`/);
-    assert.match(installed("reviewer.md"), /A criterion of kind `ci` is not handed over: a check of the pull request's CI proves it, and Ship waits for that check before the merge/);
+    assert.match(installed("builder"), /Criteria of kind `ci` run in the pull request's CI, not here: build the code and the test for them anyway\. When that check fails, its log comes back to you as `\.transit\/ci-failure\.log`/);
+    assert.match(installed("reviewer"), /A criterion of kind `ci` is not handed over: a check of the pull request's CI proves it, and Ship waits for that check before the merge/);
   });
 });
 
@@ -292,7 +293,7 @@ test("the steered cards: a ci criterion goes on to Observe, a source search goes
       github_repo: "example/tally",
       trunk: "main",
     };
-    const copy = path.join(freshDir("nexus-ci-criteria-pkg-"), "runtime-rust-sdlc");
+    const copy = path.join(freshDir("nexus-ci-criteria-pkg-"), "preset-runtime-rust-sdlc");
     fs.cpSync(PACKAGE, copy, { recursive: true });
     const cards = path.join(copy, "proving", "cards");
     const keep = ["verify-ci-criterion.toml", "verify-rejects-source-search.toml"];

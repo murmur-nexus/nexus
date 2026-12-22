@@ -274,7 +274,7 @@ test("import reads only the preset's structure: a missing roster and template do
   const preset = writePreset(
     defaultPreset(project),
     `version: 2\nname: Unchecked references\nmode: transit\ncard_fields:\n  - { name: commit_type, type: select, options: [${COMMIT_TYPES}] }\n` +
-      "stages:\n  - name: Build\n    executor: { type: roster, roster: { manifest: nowhere.yaml }, template: missing.md }\n    advance_on: executor_success\n",
+      "stages:\n  - name: Build\n    executor: { type: roster, roster: { path: rosters/nowhere }, template: missing.md }\n    advance_on: executor_success\n",
   );
   const files = seedFieldCards(cardsDir(project));
   // The child's PATH holds only a mur that records being run.
@@ -440,11 +440,11 @@ test("a preset that fails to load prints each issue and exits 1", async () => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
     file,
-    "version: 2\nname: Broken\nmode: transit\nstages:\n  - name: Build\n    executor: { type: roster, roster: { manifest: nowhere.yaml }, template: missing.md }\n    advance_on: executor_success\n",
+    "version: 2\nname: Broken\nmode: transit\nstages:\n  - name: Build\n    executor: { type: roster, roster: { path: rosters/nowhere }, template: missing.md }\n    advance_on: executor_success\n",
   );
   const run = await inProcess(project, "tick");
   assert.equal(run.code, 1);
-  assert.match(run.err, new RegExp(`^${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:\\d+: stage "Build", executor\\.roster\\.manifest: no manifest file at`, "m"));
+  assert.match(run.err, new RegExp(`^${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:\\d+: stage "Build", executor\\.roster\\.path: no file or directory at`, "m"));
   assert.match(run.err, /stage "Build", executor\.template: no template file at/);
   assert.match(run.err, /the preset .* did not load/);
   assert.equal(fs.existsSync(path.join(project, ".nexus", "transit", "board")), false);
@@ -465,7 +465,8 @@ async function card(io: { interactive?: boolean }, cwd: string, ...args: string[
 }
 
 /** A project with card 1 in Build: running (its run launched, not ended) or stalled (its run ended with exit 1). */
-async function cardProject(state: "running" | "stalled"): Promise<{ project: RunProject; launcher: FakeLauncher; sessionId: string }> {
+/** One card at Build whose run is a team (ADR 0022): `formationId`, and its lead's session `leadSessionId`. */
+async function cardProject(state: "running" | "stalled"): Promise<{ project: RunProject; launcher: FakeLauncher; formationId: string; leadSessionId: string }> {
   const project = makeRunProject({ stages: [{ name: "Build" }, { name: "Check" }] });
   const board = await openBoard({ projectDir: project.dir });
   const preset = await loadTestPreset(project.presetFile);
@@ -482,7 +483,7 @@ async function cardProject(state: "running" | "stalled"): Promise<{ project: Run
   } finally {
     await board.close();
   }
-  return { project, launcher, sessionId: launcher.launches[0].runId.sessionId! };
+  return { project, launcher, formationId: launcher.launches[0].runId.formationId!, leadSessionId: launcher.launches[0].reportSessionId };
 }
 
 test("transit --help lists show, attach and resume with their flags", async () => {
@@ -508,32 +509,40 @@ test("show, attach and resume take exactly one card; resume takes no --member", 
   assert.deepEqual(fs.readdirSync(project), [], "nothing was created");
 });
 
-test("attach on a running card resolves its capsule, then needs a terminal and names show", async () => {
-  const { project, sessionId } = await cardProject("running");
+test("attach on a running card resolves its team's lead, then needs a terminal and names show", async () => {
+  const { project, formationId, leadSessionId } = await cardProject("running");
   const mur = installMurStub();
   try {
-    mur.setRunning([runningCapsule({ session_id: sessionId, records_dir: `/nowhere/${sessionId}` })]);
+    mur.setRunning([
+      runningCapsule({
+        session_id: leadSessionId,
+        records_dir: `/nowhere/${leadSessionId}`,
+        formation_id: formationId,
+        formation_member: "lead",
+        formation_entry: true,
+      }),
+    ]);
     const run = await card({ interactive: false }, project.dir, "attach", "1");
     assert.equal(run.code, 1, run.err);
     assert.equal(run.err.trim(), "nexus transit attach needs a terminal to show card 1's run; nexus transit show 1 prints it");
     assert.ok(mur.calls().some((argv) => argv[0] === "ps"), "mur ps was asked");
 
-    // A capsule mur does not list is the refusal, terminal or not.
+    // A team mur does not list is the refusal, terminal or not.
     mur.setRunning([]);
     const gone = await card({ interactive: false }, project.dir, "attach", "1");
     assert.equal(gone.code, 1);
-    assert.equal(gone.err.trim(), `card 1's run ${sessionId} is not listed by mur: it has ended, and the next tick routes its result`);
+    assert.equal(gone.err.trim(), `card 1's team ${formationId} is not running on this machine`);
   } finally {
     mur.restore();
   }
 });
 
-test("resume holds the card only while it resolves: a refusal leaves no hold, and a live chat elsewhere is refused first", async () => {
+test("resume takes no chat hold: it refuses a running card and a stopped team alike, and leaves another nexus's hold alone", async () => {
   const running = await cardProject("running");
   const holds = path.join(running.project.dir, ".nexus", "transit", "board", "chat-holds");
   const refused = await card({ interactive: true }, running.project.dir, "resume", "1");
   assert.equal(refused.code, 1);
-  assert.deepEqual(fs.existsSync(holds) ? fs.readdirSync(holds) : [], [], "the refusal released its hold");
+  assert.deepEqual(fs.existsSync(holds) ? fs.readdirSync(holds) : [], [], "the refusal took no hold");
 
   const stalled = await cardProject("stalled");
   const board = await openBoard({ projectDir: stalled.project.dir });
@@ -544,19 +553,15 @@ test("resume holds the card only while it resolves: a refusal leaves no hold, an
   const dir = path.join(stalled.project.dir, ".nexus", "transit", "board", "chat-holds");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${c.cardId}.json`), JSON.stringify(other));
-  const busy = await card({ interactive: true }, stalled.project.dir, "resume", "1");
-  assert.deepEqual(busy, {
-    code: 1,
-    out: "",
-    err: `card 1 is already in a chat in another nexus (pid ${process.ppid}); leave that chat first\n`,
-  });
+  const teamLine =
+    `card 1 ran as team ${stalled.formationId} at Build; mur run --roster takes no --resume, so there is no session to reopen. ` +
+    "nexus transit retry 1 continues the lead's conversation\n";
+  for (const interactive of [true, false]) {
+    const answer = await card({ interactive }, stalled.project.dir, "resume", "1");
+    assert.deepEqual(answer, { code: 1, out: "", err: teamLine });
+  }
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, `${c.cardId}.json`), "utf8")).pid, process.ppid, "the other chat's hold is untouched");
-
-  // That chat left: whatever this resume ends in without a terminal, it holds nothing after.
-  fs.rmSync(path.join(dir, `${c.cardId}.json`));
-  const noTerminal = await card({ interactive: false }, stalled.project.dir, "resume", "1");
-  assert.equal(noTerminal.code, 1);
-  assert.deepEqual(fs.readdirSync(dir), []);
+  assert.deepEqual(fs.readdirSync(dir), [`${c.cardId}.json`]);
 });
 
 test("resume on a running card and attach on a stopped one are refused before any screen", async () => {
@@ -569,7 +574,7 @@ test("resume on a running card and attach on a stopped one are refused before an
   assert.deepEqual(attach, {
     code: 1,
     out: "",
-    err: "card 1 is not running (stalled in Build); nexus transit show 1 says whether its last session can be resumed\n",
+    err: "card 1 is not running (stalled in Build); its team is not running, so there is nothing to attach to\n",
   });
 
   const resumeNoPreset = await card({ interactive: true }, stalled.project.dir, "resume", "1", "--preset", "elsewhere.yaml");
@@ -579,7 +584,7 @@ test("resume on a running card and attach on a stopped one are refused before an
   // Through the real entry point too: the child's own stdout would carry the alt screen.
   const child = await nexus(stalled.project.dir, "transit", "attach", "1");
   assert.equal(child.code, 1);
-  assert.equal(child.stderr, "card 1 is not running (stalled in Build); nexus transit show 1 says whether its last session can be resumed\n");
+  assert.equal(child.stderr, "card 1 is not running (stalled in Build); its team is not running, so there is nothing to attach to\n");
 
   const unknown = await card({ interactive: true }, stalled.project.dir, "attach", "42");
   assert.deepEqual(unknown, { code: 1, out: "", err: "nexus transit attach: no card 42 on the board\n" });

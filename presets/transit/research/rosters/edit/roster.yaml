@@ -1,0 +1,7 @@
+# Edit: one member, the lead. Its model and effort are the capsule's own (inference: in its murmur.yaml);
+# a member may set model, effort and thinking here to change them for this stage.
+roster_version: 1
+members:
+  - name: editor-agent
+    source: ../../capsules/editor-agent
+    entry: true

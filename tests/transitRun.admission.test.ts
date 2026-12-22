@@ -78,8 +78,7 @@ function waiting(report: TickReport, number: number): Extract<TickEntry, { kind:
 }
 
 function cardOf(launch: FakeLaunch): number {
-  const text = launch.kind === "single" ? launch.request.briefing : "";
-  return Number(/Card (\d+):/.exec(text)?.[1]);
+  return Number(/Card (\d+):/.exec(launch.briefing)?.[1]);
 }
 
 async function eventKinds(board: BoardService, cardId: string): Promise<string[]> {
@@ -326,15 +325,15 @@ test("(g) no constraints: the two-stage run is unchanged, and nothing waits", as
     assert.deepEqual(await s.engine.tick(), { entries: [], idle: true });
     assert.deepEqual(await eventKinds(s.board, s.ids[0]), [
       "capsule-starting",
-      "capsule-spawned",
+      "formation-start",
       "card-claimed",
-      "capsule-done",
+      "formation-stop",
       "card-reported",
       "card-advanced",
       "capsule-starting",
-      "capsule-spawned",
+      "formation-start",
       "card-claimed",
-      "capsule-done",
+      "formation-stop",
       "card-reported",
       "card-completed",
     ]);
@@ -432,7 +431,7 @@ test("(h2) a to_chosen exit admission refuses waits with its choice, and is prom
     });
     await s.engine.tick();
     const launched = s.launcher.launches[0];
-    const plan = path.join(launched.kind === "single" ? launched.request.workdir! : "", "plan.md");
+    const plan = path.join(launched.request.workdir!, "plan.md");
     fs.writeFileSync(plan, "Track: Ship.fix\n");
     store.write(launched.reportSessionId, { outcome: "success", summary: "Planned.", deliverables: [{ name: "plan", kind: "plan", uri: "plan.md" }] });
     s.launcher.end(0);
@@ -507,7 +506,7 @@ test("(j) requires: a Design run that attaches a specification advances into Wor
     await s.engine.tick();
     // The run writes the file its report attaches: a required kind whose file is gone is not held.
     const launched = s.launcher.launches[0];
-    fs.writeFileSync(path.join(launched.kind === "single" ? launched.request.workdir! : "", "spec.md"), "# Spec\n");
+    fs.writeFileSync(path.join(launched.request.workdir!, "spec.md"), "# Spec\n");
     store.write(launched.reportSessionId, {
       outcome: "success",
       summary: "Wrote the spec.",

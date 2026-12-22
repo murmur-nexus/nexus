@@ -46,11 +46,11 @@ test("run: a fan_out stage runs each track as its own run on the card's one work
   const calls = stub.runCalls();
   assert.equal(calls.length, 2);
   const workspace = path.join(p.workspaceRoot, card.cardId);
-  const byManifest = new Map(calls.map((argv) => [flagValue(argv, "--manifest"), argv]));
+  const byRoster = new Map(calls.map((argv) => [flagValue(argv, "--roster"), argv]));
   const contexts: string[] = [];
   for (const track of ["security", "style"]) {
-    const argv = byManifest.get(p.manifests[track]);
-    assert.ok(argv, `a run --manifest for ${track}`);
+    const argv = byRoster.get(p.rosters[track]);
+    assert.ok(argv, `a run --roster for ${track}`);
     const contextId = transitContextId(boardId, card.cardId, `Panel.${track}`);
     assert.equal(flagValue(argv, "--context"), contextId);
     assert.equal(flagValue(argv, "--workdir"), workspace);
@@ -58,15 +58,12 @@ test("run: a fan_out stage runs each track as its own run on the card's one work
   }
   assert.notEqual(contexts[0], contexts[1]);
 
-  const messages = stub.receivedMessages();
-  assert.equal(messages.length, 2);
-  assert.deepEqual(messages.map((m) => m.contextId).sort(), [...contexts].sort());
-  for (const m of messages) {
-    const track = m.contextId === contexts[0] ? "security" : "style";
-    assert.match(m.text, new RegExp(`Do the ${track} work\\.`));
-  }
+  assert.deepEqual(stub.receivedMessages(), [], "nothing goes over A2A");
+  const tasks = stub.receivedTasks();
+  assert.equal(tasks.length, 2);
+  assert.deepEqual(tasks.map((t) => /Do the (\w+) work\./.exec(t.task)?.[1]).sort(), ["security", "style"]);
 
-  assert.equal(run.out.match(/^dispatched +card 1 {2}Panel\.(security|style) {2}ses_/gm)?.length, 2, run.out);
+  assert.equal(run.out.match(/^dispatched +card 1 {2}Panel\.(security|style) {2}frm_/gm)?.length, 2, run.out);
   assert.match(run.out, /^joining +card 1 {2}Panel\.(security|style) {2}ended; waiting for (security|style)$/m);
   assert.match(run.out, /^joined +card 1 {2}Panel {2}join all: security success; style success$/m);
   assert.match(run.out, /^advanced +card 1 {2}Panel {2}to Merge$/m);

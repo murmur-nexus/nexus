@@ -38,7 +38,7 @@ import { failureLine } from "../failureLine.js";
 import { installPlan } from "../host/install.js";
 import { checkReportKinds, formatIssue, loadPreset, presetFileReferences, PresetLoadError, type Executor, type KindAddress, type Preset, type ReportKindCheck } from "../preset/index.js";
 import { boundCapsules, checkReadiness, formatDoctorText, shownPath, type BoundCapsule } from "../readiness/index.js";
-import { formatNotPlaced, leftOutReferenceProblems, type NamedReference, type NotPlaced } from "./conditional.js";
+import { formatNotPlaced, leftOutReferenceProblems, withRosterMembers, type NamedReference, type NotPlaced } from "./conditional.js";
 import { credentialSetCommand, credentialSourceLabel, resolveCredentials, type ResolvedCredential } from "./credentials.js";
 import { formatPlaceOutcome, INSTALL_RECORD, installSource, placePackageFiles, readInstallRecord, readMatchingMachineRecord, type InstallRecord, type PackageFile, type PlaceOutcome } from "./files.js";
 import { excludeMachineFiles, ignoredByGit, untrackLines, type MachineExclude } from "./machine.js";
@@ -251,7 +251,8 @@ async function checkRender(
     const named: NamedReference[] = presetFileReferences(rendered.bytes.toString("utf8"), { file: presetFile, baseDir: path.dirname(presetFile) })
       .filter((r) => inside(tmp, r.abs))
       .map((r) => ({ stage: r.stage, track: r.track, field: r.field, rel: path.relative(tmp, r.abs).split(path.sep).join("/") }));
-    const leftOut = leftOutReferenceProblems(named, notPlaced);
+    const texts = new Map(files.map((f) => [f.rel, f]));
+    const leftOut = leftOutReferenceProblems(withRosterMembers(named, (rel) => texts.get(rel)?.bytes.toString("utf8") ?? null), notPlaced);
     if (leftOut.length > 0) return leftOut;
     let preset: Preset;
     try {
@@ -267,8 +268,7 @@ async function checkRender(
       if (executor.type !== "roster") continue;
       const at = where(stage, track);
       const r = executor.roster;
-      if (r.kind === "roster" && !inside(tmp, r.dir)) problems.push(outsideProblem(at, "roster", r.dir, tmp, pkg.dir));
-      if (r.kind === "manifest" && !inside(tmp, r.manifest)) problems.push(outsideProblem(at, "roster", r.manifest, tmp, pkg.dir));
+      if (!inside(tmp, r.dir)) problems.push(outsideProblem(at, "roster", r.dir, tmp, pkg.dir));
       if (!inside(tmp, executor.template.path)) problems.push(outsideProblem(at, "template", executor.template.path, tmp, pkg.dir));
     }
     if (problems.length > 0) return problems;

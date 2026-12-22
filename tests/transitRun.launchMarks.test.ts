@@ -1,4 +1,4 @@
-// A run's launch marks: `capsule-starting` before the spawn, the ready event's
+// A run's launch marks: `capsule-starting` before the spawn, `formation-start`'s
 // `startedAt`/`readyAt`/`launchMs`, the end event's `endedAt`, the `dispatched`
 // line's stamps, and `show`'s timing read back from the board. The fake launcher
 // stands in for mur and shares the board's clock.
@@ -57,52 +57,53 @@ function find<K extends TickEntry["kind"]>(report: TickReport, kind: K): Extract
 
 const payload = (e: BoardEvent) => e.payload as Record<string, unknown>;
 
-test("S1: a capsule run writes capsule-starting, then its ready mark with the launch stamps, then the claim; its end is stamped", async () => {
+test("S1: a one member roster's run writes capsule-starting, then formation-start with the launch stamps, then the claim; its end is stamped", async () => {
   const s = await setup({ workspace: "none", stages: [{ name: "Build" }] }, [{ title: "Teach the dog to sit", stage: "Build" }]);
   try {
     const [card] = await s.board.listCards();
-    const manifest = path.join(s.dir, "capsule", "murmur.yaml");
+    const roster = path.join(s.dir, "rosters", "capsule");
     const t = await s.engine.tick();
     const dispatched = find(t, "dispatched");
 
     const events = await s.board.listEvents({ cardId: card.cardId });
-    assert.deepEqual(events.map((e) => e.kind), ["capsule-starting", "capsule-spawned", "card-claimed"]);
-    const [starting, spawned, claimed] = events;
-    assert.deepEqual(payload(starting), { track: "Build", fence: 1, visit: 1, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null, memoryLimit: { bytes: 4 * 1024 ** 3, source: "default" } });
-    const sessionId = s.launcher.launches[0].runId.sessionId!;
-    assert.deepEqual(payload(spawned), {
+    assert.deepEqual(events.map((e) => e.kind), ["capsule-starting", "formation-start", "card-claimed"]);
+    const [starting, start, claimed] = events;
+    // The member's model comes from its manifest's inference block; roster.yaml sets nothing.
+    const memberSettings = [{ name: "lead", entry: true, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null }];
+    const memoryLimit = { bytes: 4 * 1024 ** 3, source: "default" };
+    assert.deepEqual(payload(starting), { track: "Build", fence: 1, visit: 1, roster, members: 1, memberSettings, memoryLimit });
+    const formationId = s.launcher.launches[0].runId.formationId!;
+    assert.deepEqual(payload(start), {
       track: "Build",
       fence: 1,
-      sessionId,
-      manifest,
-      model: "stub",
-      modelFrom: "manifest",
-      effort: null,
-      effortFrom: null,
-      thinking: null,
-      thinkingFrom: null,
-      memoryLimit: { bytes: 4 * 1024 ** 3, source: "default" },
+      formationId,
+      roster,
+      members: 1,
+      memberSettings,
+      workspace: null,
+      contextId: dispatched.contextId,
+      memoryLimit,
       startedAt: T0,
       readyAt: T0 + LAUNCH_MS,
       launchMs: LAUNCH_MS,
       sessions: s.launcher.launches[0].sessions,
     });
-    const { startedAt, readyAt, launchMs } = payload(spawned) as { startedAt: number; readyAt: number; launchMs: number };
-    assert.ok(starting.at <= startedAt && startedAt <= readyAt && readyAt <= spawned.at, JSON.stringify({ starting: starting.at, startedAt, readyAt, spawned: spawned.at }));
+    const { startedAt, readyAt, launchMs } = payload(start) as { startedAt: number; readyAt: number; launchMs: number };
+    assert.ok(starting.at <= startedAt && startedAt <= readyAt && readyAt <= start.at, JSON.stringify({ starting: starting.at, startedAt, readyAt, start: start.at }));
     assert.equal(launchMs, 420);
-    assert.equal(claimed.at, spawned.at, "the ready mark stays in the claim's transaction");
+    assert.equal(claimed.at, start.at, "the ready mark stays in the claim's transaction");
 
     assert.equal(dispatched.startedAt, startedAt);
     assert.equal(dispatched.launchMs, 420);
     assert.ok(formatEntry(dispatched).includes(`  started ${utcMillis(startedAt)}  launch 0.42s  fence 1`), formatEntry(dispatched));
-    assert.match(formatEntry(dispatched), new RegExp(`^dispatched card 1  Build  ${sessionId}  started \\d\\d:\\d\\d:\\d\\d\\.\\d{3} UTC  launch 0\\.42s  fence 1  `));
+    assert.match(formatEntry(dispatched), new RegExp(`^dispatched card 1  Build  ${formationId}  started \\d\\d:\\d\\d:\\d\\d\\.\\d{3} UTC  launch 0\\.42s  fence 1  `));
 
     const endedAt = T0 + 300_000;
     s.clock.set(endedAt + 1_000);
     s.launcher.end(0, { endedAt });
     await s.engine.tick();
-    const done = (await s.board.listEvents({ cardId: card.cardId })).find((e) => e.kind === "capsule-done")!;
-    assert.equal(payload(done).endedAt, endedAt);
+    const stop = (await s.board.listEvents({ cardId: card.cardId })).find((e) => e.kind === "formation-stop")!;
+    assert.equal(payload(stop).endedAt, endedAt);
 
     // show reads the run's timing back from the board.
     const runs = await cardRuns(s.board, (await s.board.getCard(card.cardId))!);
@@ -162,7 +163,7 @@ test("S3: a launch that fails leaves capsule-starting and the stall, and no read
     // stallClaimed records what went wrong as an `error` event, then the stall, in one write.
     assert.deepEqual(events.map((e) => e.kind), ["capsule-starting", "error", "card-stalled"]);
     assert.match(String(payload(events[1]).message), /^the run did not start: boom/);
-    assert.equal(events.some((e) => e.kind === "capsule-spawned" || e.kind === "card-claimed"), false);
+    assert.equal(events.some((e) => e.kind === "formation-start" || e.kind === "card-claimed"), false);
   } finally {
     await s.board.close();
   }

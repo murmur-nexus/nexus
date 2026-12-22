@@ -21,7 +21,7 @@ const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-preset-
 const ORIGINAL_HOME = process.env.HOME;
 process.env.HOME = path.join(TMP, "home");
 fs.mkdirSync(process.env.HOME);
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   process.env.HOME = ORIGINAL_HOME;
@@ -65,7 +65,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: capsules/agent/murmur.yaml }
+      roster: { path: rosters/agent }
       template: templates/briefing.md
     advance_on: executor_success
   - name: Done
@@ -98,6 +98,7 @@ parameters:
 ${extraParameters}credentials:
   - name: github
     default: GITHUB_TOKEN
+requires: { mur: ">=0.18.0" }
 `;
 }
 
@@ -106,6 +107,7 @@ function demoFiles(): Record<string, FileSpec> {
   return {
     "package.yaml": packageYaml(),
     "preset.yaml": PRESET,
+    "rosters/agent/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/agent\n    entry: true\n",
     "capsules/agent/murmur.yaml": MANIFEST,
     "capsules/agent/murmur.lock": "lock_version: 3\nartifacts: []\n",
     "templates/briefing.md": "# Briefing\n\n{{ card }}\n\nRepository: {{ param.repo }}\n",
@@ -119,6 +121,7 @@ const RECORDED = [
   "capsules/agent/murmur.lock",
   "capsules/agent/murmur.yaml",
   "preset.yaml",
+  "rosters/agent/roster.yaml",
   "scripts/go.sh",
   "scripts/lib.sh",
   "templates/briefing.md",
@@ -284,11 +287,11 @@ test("V2: an edited, a deleted and a symlinked recorded file and a new file: cha
   assert.deepEqual(rowsOf(rows, "changed"), ["scripts/go.sh", "templates/briefing.md"]);
   assert.deepEqual(rowsOf(rows, "missing"), ["scripts/lib.sh"]);
   assert.deepEqual(rowsOf(rows, "extra"), ["notes.md"]);
-  assert.deepEqual(rowsOf(rows, "same"), ["capsules/agent/murmur.lock", "capsules/agent/murmur.yaml", "preset.yaml", "templates/other.md"]);
+  assert.deepEqual(rowsOf(rows, "same"), ["capsules/agent/murmur.lock", "capsules/agent/murmur.yaml", "preset.yaml", "rosters/agent/roster.yaml", "templates/other.md"]);
   // Order: same, changed, missing, extra.
   assert.deepEqual(
     rows.map(([w]) => w),
-    ["same", "same", "same", "same", "changed", "changed", "missing", "extra"],
+    ["same", "same", "same", "same", "same", "changed", "changed", "missing", "extra"],
   );
   assert.equal(lastLine(r.out), "differs: 2 changed, 1 missing, 1 extra");
 });
@@ -545,7 +548,7 @@ test("V9: --package on an edited copy: differs, missing, not in package; the ori
   assert.match(r.out, /^ {2}not in package scripts\/lib\.sh$/m);
   assert.deepEqual(
     p.map(([w]) => w),
-    ["same", "same", "same", "same", "same", "differs", "missing", "not in package"],
+    ["same", "same", "same", "same", "same", "same", "differs", "missing", "not in package"],
   );
   assert.equal(lastLine(r.out), "differs: against the package 1 differs, 1 missing, 1 not in package");
 
@@ -567,7 +570,7 @@ test("V10: --package renders with the recorded values and credential variables; 
   assert.deepEqual(section(other.out, /^files$/), RECORDED.map((p) => ["same", p]));
   const p = section(other.out, /^package /);
   assert.deepEqual(rowsOf(p, "differs"), ["capsules/agent/murmur.yaml", "scripts/go.sh", "templates/briefing.md"]);
-  assert.deepEqual(rowsOf(p, "same"), ["capsules/agent/murmur.lock", "preset.yaml", "scripts/lib.sh", "templates/other.md"]);
+  assert.deepEqual(rowsOf(p, "same"), ["capsules/agent/murmur.lock", "preset.yaml", "rosters/agent/roster.yaml", "scripts/lib.sh", "templates/other.md"]);
 });
 
 test("V11: a --package that does not read or render, or no record, exits 3 with no file section", async () => {
@@ -653,7 +656,7 @@ test("V12: verify agrees with what a reinstall would do, for every recorded path
     }
   }
   assert.equal(seen, actions2.size, "every install line has a verify verdict");
-  assert.deepEqual(pdoc.package.same, ["preset.yaml"]);
+  assert.deepEqual(pdoc.package.same, ["preset.yaml", "rosters/agent/roster.yaml"]);
   assert.equal(actions2.get("templates/other.md"), "refreshed");
   assert.equal(actions2.get("templates/added.md"), "wrote");
   assert.equal(actions2.get("scripts/lib.sh"), "left");

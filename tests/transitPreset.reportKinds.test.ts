@@ -1,5 +1,5 @@
 // c1a4b55f: what a manifest's tool-report accepts (manifestReportKinds) and which produced
-// kinds a preset's bound capsules cannot file (checkReportKinds), as pure readers.
+// kinds the leads of a preset's rosters cannot file (checkReportKinds), as pure readers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -39,7 +39,7 @@ test("manifestReportKinds: unreadable, no tool-report, open, listed and invalid"
   );
 });
 
-test("checkReportKinds: gaps merged by manifest and kind, in first-address then produces order; installed and roster capsules unchecked", async () => {
+test("checkReportKinds: gaps merged by manifest and kind, in first-address then produces order; a roster whose lead is installed is unchecked", async () => {
   const dir = path.join(TMP, "preset");
   const files: Record<string, string> = {
     "preset.yaml": `version: 2
@@ -54,22 +54,22 @@ stages:
     executor: null
     advance_on: manual
   - name: Plan
-    executor: { type: roster, roster: { manifest: capsules/planner/murmur.yaml }, template: briefing.md }
+    executor: { type: roster, roster: { path: rosters/planner }, template: briefing.md }
     advance_on: executor_success
     produces: [plan, touch-list, risk]
   - name: Idle
-    executor: { type: roster, roster: { manifest: capsules/bot/murmur.yaml }, template: briefing.md }
+    executor: { type: roster, roster: { path: rosters/bot }, template: briefing.md }
     advance_on: executor_success
   - name: Ship
     mode: branch
     default_track: bot
     tracks:
       - name: bot
-        executor: { type: roster, roster: { manifest: capsules/bot/murmur.yaml }, template: briefing.md }
+        executor: { type: roster, roster: { path: rosters/bot }, template: briefing.md }
       - name: team
-        executor: { type: roster, roster: { capsule: demo/team, version: "0.1.0" }, template: briefing.md }
+        executor: { type: roster, roster: { path: rosters/team }, template: briefing.md }
       - name: crew
-        executor: { type: roster, roster: { capsule: demo/team, version: "0.1.0" }, template: briefing.md }
+        executor: { type: roster, roster: { path: rosters/team }, template: briefing.md }
       - name: roster
         executor: { type: roster, roster: { path: teams/crew }, template: briefing.md }
       - name: script
@@ -77,11 +77,11 @@ stages:
     advance_on: executor_success
     produces: [change]
   - name: Replan
-    executor: { type: roster, roster: { manifest: capsules/planner/murmur.yaml }, template: briefing.md }
+    executor: { type: roster, roster: { path: rosters/planner }, template: briefing.md }
     advance_on: executor_success
     produces: [touch-list]
   - name: Open
-    executor: { type: roster, roster: { manifest: capsules/open/murmur.yaml }, template: briefing.md }
+    executor: { type: roster, roster: { path: rosters/open }, template: briefing.md }
     advance_on: executor_success
     produces: [risk]
   - name: Done
@@ -91,6 +91,10 @@ stages:
     "capsules/planner/murmur.yaml": report("    config:\n      deliverables:\n        kinds: [plan]\n"),
     "capsules/bot/murmur.yaml": "name: bot\nartifacts: []\n",
     "capsules/open/murmur.yaml": report(""),
+    "rosters/planner/roster.yaml": "roster_version: 1\nmembers:\n  - name: planner\n    source: ../../capsules/planner\n    entry: true\n",
+    "rosters/bot/roster.yaml": "roster_version: 1\nmembers:\n  - name: bot\n    source: ../../capsules/bot\n    entry: true\n",
+    "rosters/open/roster.yaml": "roster_version: 1\nmembers:\n  - name: open\n    source: ../../capsules/open\n    entry: true\n",
+    "rosters/team/roster.yaml": "roster_version: 1\nmembers:\n  - name: team\n    capsule: demo/team\n    version: \"0.1.0\"\n    entry: true\n",
     "teams/crew/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    capsule: demo/lead\n    version: \"0.1.0\"\n    entry: true\n",
     "briefing.md": "{{ card }}\n",
   };
@@ -116,7 +120,7 @@ stages:
           { stage: "Ship", track: "crew" },
         ],
       },
-      { form: "roster", capsule: path.join(dir, "teams", "crew"), addresses: [{ stage: "Ship", track: "roster" }] },
+      { form: "installed", capsule: "demo/lead@0.1.0", addresses: [{ stage: "Ship", track: "roster" }] },
     ],
   });
 });
