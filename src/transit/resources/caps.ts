@@ -36,8 +36,8 @@ export const INSTALLED_CAPS_NOTE =
 /** Why a roster member is counted at mur's defaults. */
 const MEMBER_DEFAULTS_WHY = "an installed member's manifest is not readable here (mur prints no installed capsule's manifest), nor is a source: member's that does not read";
 
-export const ROSTER_CAPS_NOTE =
-  "a roster's member manifests are not readable here (mur prints no installed capsule's manifest); mur's defaults per member";
+/** Why a roster is counted at mur's defaults, one per capsule the stage reserves: its roster.yaml cannot be read. */
+export const ROSTER_CAPS_NOTE = "the roster.yaml could not be read, so its members are not known; mur's defaults per member";
 
 function sha256Of(file: string): string | null {
   try {

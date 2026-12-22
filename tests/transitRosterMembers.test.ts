@@ -123,7 +123,7 @@ function member(over: Partial<RosterMember> & Pick<RosterMember, "name">): Roste
   } as RosterMember;
 }
 
-test("S7: a roster model drops the manifest's effort and thinking; a roster effort is the roster's", () => {
+test("S7: a roster model keeps the manifest's effort and thinking; a roster effort is the roster's", () => {
   const read = () => MANIFEST;
   assert.deepEqual(memberSettings(member({ name: "lead", entry: true, overrides: { model: "m-roster", effort: "high", thinking: null } }), read), {
     name: "lead",
@@ -132,8 +132,22 @@ test("S7: a roster model drops the manifest's effort and thinking; a roster effo
     modelFrom: "roster",
     effort: "high",
     effortFrom: "roster",
-    thinking: null,
-    thinkingFrom: null,
+    thinking: "enabled",
+    thinkingFrom: "manifest",
+  });
+});
+
+test("a roster model alone keeps the manifest's effort and thinking", () => {
+  const settings = memberSettings(member({ name: "lead", overrides: { model: "m-roster", effort: null, thinking: null } }), () => MANIFEST);
+  assert.deepEqual(settings, {
+    name: "lead",
+    entry: false,
+    model: "m-roster",
+    modelFrom: "roster",
+    effort: "low",
+    effortFrom: "manifest",
+    thinking: "enabled",
+    thinkingFrom: "manifest",
   });
 });
 

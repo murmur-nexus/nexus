@@ -87,7 +87,8 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
       `${TS}  formation-start  Build · fence 1 · frm_1 · 2 members · roster /p/roster · launch 0.42s`,
     ],
     [
-      // Each member's settings (b0563b32), the entry member first, whatever order they were recorded in.
+      // Each member's settings (b0563b32), the entry member first, whatever order they were recorded in. The lead
+      // is S7's: roster.yaml sets model and effort, and its manifest's thinking stays.
       ev("formation-start", {
         track: "Build",
         fence: 1,
@@ -98,10 +99,10 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
         contextId: "ctx_1",
         memberSettings: [
           { name: "reviewer", entry: false, model: null, modelFrom: null, effort: null, effortFrom: null, thinking: null, thinkingFrom: null },
-          { name: "lead", entry: true, model: "m-roster", modelFrom: "roster", effort: "high", effortFrom: "roster", thinking: null, thinkingFrom: null },
+          { name: "lead", entry: true, model: "m-roster", modelFrom: "roster", effort: "high", effortFrom: "roster", thinking: "enabled", thinkingFrom: "manifest" },
         ],
       }),
-      `${TS}  formation-start  Build · fence 1 · frm_1 · 2 members · roster /p/roster · lead: model m-roster (roster), effort high (roster) · reviewer: model set by its capsule`,
+      `${TS}  formation-start  Build · fence 1 · frm_1 · 2 members · roster /p/roster · lead: model m-roster (roster), effort high (roster), thinking enabled (manifest) · reviewer: model set by its capsule`,
     ],
   ],
   "formation-stop": [

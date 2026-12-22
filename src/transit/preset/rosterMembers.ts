@@ -9,7 +9,7 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { errorMessage } from "../../util.js";
-import { launchInference, type SettingFrom } from "../run/runModel.js";
+import type { SettingFrom } from "../run/runModel.js";
 import { manifestInferenceSettings } from "./manifest.js";
 import { parsePresetText } from "./parse.js";
 import { isEffortWord, isModelId, THINKING_SETTINGS, type ThinkingSetting } from "./types.js";
@@ -172,10 +172,12 @@ export interface MemberSettings {
 }
 
 /**
- * The member's model, effort and thinking: roster.yaml's own (`roster`), else a `source:`
- * member's manifest `inference:` values (`manifest`). A roster `model` drops the manifest's
- * `effort` and `thinking`, as mur does. An installed member's manifest is inside its
- * artifact, so what roster.yaml leaves unset stays null. Never throws.
+ * The member's model, effort and thinking, by mur's member rule, key by key: roster.yaml's
+ * value (`roster`) when the member sets that key, else a `source:` member's manifest
+ * `inference:` value (`manifest`), else null. Each key in roster.yaml replaces only that key
+ * of the manifest, so a member that sets only `model` still runs its manifest's `effort` and
+ * `thinking`. An installed member's manifest is inside its artifact, so what roster.yaml
+ * leaves unset stays null; so does it for an unreadable manifest. Never throws.
  */
 export function memberSettings(member: RosterMember, readManifest: (file: string) => string = (f) => readFileSync(f, "utf8")): MemberSettings {
   let manifest = { model: null as string | null, effort: null as string | null, thinking: null as string | null };
@@ -186,18 +188,12 @@ export function memberSettings(member: RosterMember, readManifest: (file: string
       // Unreadable: mur refuses it at launch; nothing is known here.
     }
   }
-  const run = launchInference(member.overrides, manifest);
-  const from = (f: SettingFrom | null): SettingFrom | null => (f === "preset" ? "roster" : f);
-  return {
-    name: member.name,
-    entry: member.entry,
-    model: run.model,
-    modelFrom: from(run.modelFrom),
-    effort: run.effort,
-    effortFrom: from(run.effortFrom),
-    thinking: run.thinking,
-    thinkingFrom: from(run.thinkingFrom),
-  };
+  const pick = (roster: string | null, own: string | null): [string | null, SettingFrom | null] =>
+    roster !== null ? [roster, "roster"] : own !== null ? [own, "manifest"] : [null, null];
+  const [model, modelFrom] = pick(member.overrides.model, manifest.model);
+  const [effort, effortFrom] = pick(member.overrides.effort, manifest.effort);
+  const [thinking, thinkingFrom] = pick(member.overrides.thinking, manifest.thinking);
+  return { name: member.name, entry: member.entry, model, modelFrom, effort, effortFrom, thinking, thinkingFrom };
 }
 
 /** Folder names a member folder's files are not taken from, at any depth: mur's own state, a work folder, git. */
