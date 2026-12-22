@@ -1,4 +1,4 @@
-// 26c10781: runtime-rust-sdlc ships, checks, merges, closes and observes pull requests with no `gh` and no git login for
+// 26c10781: preset-runtime-rust-sdlc ships, checks, merges, closes and observes pull requests with no `gh` and no git login for
 // GitHub on the host: its scripts run murmur/tool-github in the script capsule capsules/github. S7 is in
 // transitPresets.rustSdlc.githubChecks.test.ts, S8 and S9 in .githubPreflight: together they come too near the time limit
 // for a file.
@@ -14,7 +14,7 @@ import type { GithubState } from "./support/murToolGithub.js";
 import { CO_AUTHOR, ORIGIN, PACKAGE, TITLE, bash, boards, checkRun, commit, git, moveTrunk, passed, world, write, type Ran, type World } from "./support/rustSdlcGithub.js";
 
 // Each test has its own folders and waits on processes, so they run side by side.
-describe("runtime-rust-sdlc without gh", { concurrency: 8 }, () => {
+describe("preset-runtime-rust-sdlc without gh", { concurrency: 8 }, () => {
 test("S1: a card's pull request is opened, its CI failure goes back to Build with the log, and the fix merges on the same pull request", async () => {
   const w = world("s1");
   let r = await w.ship();

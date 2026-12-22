@@ -79,24 +79,24 @@ before(async () => {
           track: null,
           host: HOST,
           verdict: "refused",
-          capsule: "manifest review/murmur.yaml",
+          capsule: "roster rosters/review",
           errors: [finding(MISSING_ARTIFACT_FINDING), finding(WIT_LEVEL_FINDING)],
           warnings: 0,
           reason: null,
         },
-        { address: "Fan.fe", stage: "Fan", track: "fe", host: HOST, verdict: "ready", capsule: "manifest fe/murmur.yaml", errors: [], warnings: 0, reason: null },
+        { address: "Fan.fe", stage: "Fan", track: "fe", host: HOST, verdict: "ready", capsule: "roster rosters/fe", errors: [], warnings: 0, reason: null },
         {
           address: "Fan.be",
           stage: "Fan",
           track: "be",
           host: "host-b",
           verdict: "unchecked",
-          capsule: "manifest be/murmur.yaml",
+          capsule: "roster rosters/be",
           errors: [],
           warnings: 0,
           reason: "mur doctor --json did not finish in 60 s",
         },
-        { address: "Build", stage: "Build", track: null, host: HOST, verdict: "ready", capsule: "manifest build/murmur.yaml", errors: [], warnings: 0, reason: null },
+        { address: "Build", stage: "Build", track: null, host: HOST, verdict: "ready", capsule: "roster rosters/build", errors: [], warnings: 0, reason: null },
       ],
       DAEMON,
     );
@@ -167,7 +167,7 @@ test("a running card: its address and since when", async () => {
 test("a card held by a refused stage: the capsule, host, first error with its fix, and how many more", async () => {
   const lines = await text(cards.refused);
   assert.equal(lines[0], `card ${cards.refused.number}  Review  idle  Refused`);
-  assert.match(lines[1], new RegExp(`^held at Review: manifest review/murmur\\.yaml is refused on ${HOST} \\(checked ${MINUTE}\\)$`));
+  assert.match(lines[1], new RegExp(`^held at Review: roster rosters/review is refused on ${HOST} \\(checked ${MINUTE}\\)$`));
   assert.deepEqual(lines.slice(2), [
     `    ${MISSING_ARTIFACT_FINDING.code}: ${MISSING_ARTIFACT_FINDING.message}`,
     `    Fix: ${MISSING_ARTIFACT_FINDING.fix}`,
@@ -177,7 +177,7 @@ test("a card held by a refused stage: the capsule, host, first error with its fi
   assert.equal(r.kind, "unready");
   const [h] = r.holds as Record<string, unknown>[];
   assert.equal(h.address, "Review");
-  assert.equal(h.capsule, "manifest review/murmur.yaml");
+  assert.equal(h.capsule, "roster rosters/review");
   assert.equal(h.host, HOST);
   assert.equal(h.verdict, "refused");
   assert.equal(typeof h.checkedAt, "number");
@@ -187,7 +187,7 @@ test("a card held by a refused stage: the capsule, host, first error with its fi
 
 test("a fan-out card: only its unready track is named, with the host that recorded it and the reason", async () => {
   const lines = await text(cards.unchecked);
-  assert.match(lines[1], new RegExp(`^held at Fan\\.be: manifest be/murmur\\.yaml is unchecked on host-b \\(checked ${MINUTE}\\)$`));
+  assert.match(lines[1], new RegExp(`^held at Fan\\.be: roster rosters/be is unchecked on host-b \\(checked ${MINUTE}\\)$`));
   assert.deepEqual(lines.slice(2), ["    mur doctor --json did not finish in 60 s"]);
   const r = await reason(cards.unchecked);
   assert.deepEqual((r.holds as { address: string }[]).map((h) => h.address), ["Fan.be"]);

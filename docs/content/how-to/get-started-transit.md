@@ -78,6 +78,25 @@ context:
 Both stages of the board run this one capsule. What each stage asks of it comes from the briefing
 in Step 3.
 
+A stage runs a team, named in a roster folder. This board's team has one member, the poet. Create
+a `poems/.nexus/transit/rosters/poet/roster.yaml` file:
+
+```yaml
+roster_version: 1
+members:
+  - name: poet
+    source: ../../capsules/poet
+    entry: true
+```
+
+| Key | What it does here |
+|---|---|
+| `source` | The member's capsule folder, relative to the roster folder |
+| `entry: true` | The member that gets the briefing and files the report. A roster has exactly one |
+
+A member may also set `model`, `effort` and `thinking`, which override the manifest's
+`inference` for that stage.
+
 ## Step 2 — install the capsule's artifacts
 
 From `poems/.nexus/transit/capsules/poet/`:
@@ -177,7 +196,7 @@ stages:
   - name: Draft
     executor:
       type: roster
-      roster: { manifest: capsules/poet/murmur.yaml }
+      roster: { path: rosters/poet }
       template: briefing.md
       stage_intent: |
         Write the poem the card's brief asks for to draft.md and attach it as kind draft.
@@ -188,7 +207,7 @@ stages:
   - name: Review
     executor:
       type: roster
-      roster: { manifest: capsules/poet/murmur.yaml }
+      roster: { path: rosters/poet }
       template: briefing.md
       stage_intent: |
         Read draft.md and check it against the card's brief. Write review.md with your
@@ -213,7 +232,7 @@ The board is **Backlog** → **Draft** → **Review** → **Done**:
 | `card_fields` | The fields a card may carry. Here, `brief` |
 | `deliverable_kinds` | The kinds of file stages may attach |
 | `executor: null` | The stage runs nothing. Backlog and Done are where cards rest |
-| `executor.roster.manifest` | The capsule the stage runs |
+| `executor.roster.path` | The roster folder the stage runs, as a team of one |
 | `executor.stage_intent` | What this stage asks of the capsule, placed into the briefing |
 | `advance_on: executor_success` | Move the card to the next stage when the capsule reports `success` |
 | `require_report: true` | A run that files no report fails, whatever its exit code |
@@ -279,18 +298,18 @@ nexus transit run
 ```
 
 ```text
-dispatched card 1  Draft  ses_01a1981b94e87152a953cb421e5e80b5  started 14:02:07.118 UTC  launch 0.42s  fence 1  deadline 300s (mur)  context ctx_f0852137d475fba6c937917a105d2696  workspace /tmp/nexus-transit-workspaces/poems-3540ed706d33/crd_019a5c3e8f0a7b2c9d4e5f6a7b8c9d0e
-ended      card 1  Draft  ses_01a1981b94e87152a953cb421e5e80b5 exit 0  reported success
+dispatched card 1  Draft  frm_01a1981b94e87152a953cb421e5e80b5  started 14:02:07.118 UTC  launch 0.42s  fence 1  deadline 300s (mur)  context ctx_f0852137d475fba6c937917a105d2696  workspace /tmp/nexus-transit-workspaces/poems-3540ed706d33/crd_019a5c3e8f0a7b2c9d4e5f6a7b8c9d0e
+ended      card 1  Draft  frm_01a1981b94e87152a953cb421e5e80b5 exit 0  reported success
 advanced   card 1  Draft  to Review
-dispatched card 1  Review  ses_01a1981bb3bf7062ac51a98ad6ab899e  started 14:02:31.904 UTC  launch 0.39s  fence 1  deadline 300s (mur)  context ctx_cac551ad1573c1e371547a10af7a0ec1  workspace /tmp/nexus-transit-workspaces/poems-3540ed706d33/crd_019a5c3e8f0a7b2c9d4e5f6a7b8c9d0e
-ended      card 1  Review  ses_01a1981bb3bf7062ac51a98ad6ab899e exit 0  reported success
+dispatched card 1  Review  frm_01a1981bb3bf7062ac51a98ad6ab899e  started 14:02:31.904 UTC  launch 0.39s  fence 1  deadline 300s (mur)  context ctx_cac551ad1573c1e371547a10af7a0ec1  workspace /tmp/nexus-transit-workspaces/poems-3540ed706d33/crd_019a5c3e8f0a7b2c9d4e5f6a7b8c9d0e
+ended      card 1  Review  frm_01a1981bb3bf7062ac51a98ad6ab899e exit 0  reported success
 advanced   card 1  Review  to Done
 quiet      2 dispatched, 2 advanced, 0 completed, 0 stalled
 ```
 
 | Line | Means |
 |---|---|
-| `dispatched` | Transit launched the stage's capsule for the card: its session, when the launch started (UTC) and how long `mur run` took to be ready, and the card's workspace |
+| `dispatched` | Transit launched the stage's team for the card with `mur run --roster`: the team's id, when the launch started (UTC) and how long `mur run` took to be ready, and the card's workspace |
 | `ended … reported success` | The capsule exited and its report says `success` |
 | `advanced` | The card moved to the next stage, where the next pass picks it up |
 | `quiet` | Nothing is running and nothing is left to do, so `run` exits |
@@ -384,11 +403,11 @@ brief = "Three lines about a harbour at dawn."
 The watcher imports it, and the daemon runs it through Draft and Review:
 
 ```text
-dispatched card 2  Draft  ses_01a197d28d0c7e219ba66b7106813d73  started 14:10:52.316 UTC  launch 0.44s  …
-ended      card 2  Draft  ses_01a197d28d0c7e219ba66b7106813d73 exit 0  reported success
+dispatched card 2  Draft  frm_01a197d28d0c7e219ba66b7106813d73  started 14:10:52.316 UTC  launch 0.44s  …
+ended      card 2  Draft  frm_01a197d28d0c7e219ba66b7106813d73 exit 0  reported success
 advanced   card 2  Draft  to Review
-dispatched card 2  Review  ses_01a197d2b3367b039462edacb956d43d  started 14:11:15.027 UTC  launch 0.41s  …
-ended      card 2  Review  ses_01a197d2b3367b039462edacb956d43d exit 0  reported success
+dispatched card 2  Review  frm_01a197d2b3367b039462edacb956d43d  started 14:11:15.027 UTC  launch 0.41s  …
+ended      card 2  Review  frm_01a197d2b3367b039462edacb956d43d exit 0  reported success
 advanced   card 2  Review  to Done
 ```
 
@@ -417,7 +436,7 @@ exits.
 | Feature / setting | How it works |
 |---|---|
 | Board | A project folder with `.nexus/transit/preset.yaml`. Paths in the preset resolve against its folder |
-| Stage capsule | A capsule manifest the preset names under `executor.roster.manifest`. It declares `murmur/tool-report` so it can report a verdict |
+| Stage capsule | A capsule manifest, the one member of a roster folder the preset names under `executor.roster.path`. It declares `murmur/tool-report` so it can report a verdict |
 | Briefing | The template under `executor.template`, filled with `{{ '{{card}}' }}`, `{{ '{{stage_intent}}' }}`, `{{ '{{notes}}' }}`, `{{ '{{deliverables}}' }}` and `{{ '{{workspace}}' }}` |
 | Card | A TOML file named `<id>.toml` in `.nexus/transit/cards/`, read by `nexus transit import` |
 | Moving a card | `nexus transit mv <card> <stage>` moves it by hand. A stage with `advance_on: executor_success` moves it on when the capsule reports `success` |

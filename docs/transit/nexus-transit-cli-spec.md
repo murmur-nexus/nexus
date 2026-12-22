@@ -524,7 +524,7 @@ capsule's manifest on its first run), `cards/`, a script stage's own scripts, an
 documents under `docs/`. The board's state is ignored: `board/` (content store and its lock,
 lease file, driver lock, chat holds, gc stamp), the per-card script logs under
 `scripts/crd_*/`, and the `murmur.nexus-launch.yaml`/`murmur.nexus-chat.yaml` manifests
-and `*.nexus-model-*.yaml` copies nexus writes beside a capsule's own. Opening a board writes `.nexus/transit/.gitignore`
+and the `*.nexus-model-*.yaml` copies a nexus before 0.6.0 wrote beside a capsule's own. Opening a board writes `.nexus/transit/.gitignore`
 listing that state when nothing is at that path, and never rewrites it. Older boards
 using the flat `.nexus/cards/<uuid>.toml` layout are read by the importer and migrated; that path
 is legacy, not an alternative.
@@ -1425,7 +1425,7 @@ nexus transit logs <card> --output [-f] [--limit n]  # the card's latest script 
 nexus transit history [<card>] [--limit n]   # the board's commits, or the card's, newest first
 nexus transit show <card> --at <commit>  # the card as that commit held it, read only
 nexus transit attach <card> [--member] [--track]  # watch a live capsule or member; s then y steers
-nexus transit resume <card> [--track]  # replay + continue a stopped card's single-capsule session
+nexus transit resume <card> [--track]  # refused on every model stage; points at retry (ADR 0022)
 
 nexus transit shell <card>             # a shell in the card's provisioned workspace
 
@@ -1663,7 +1663,7 @@ id, a number or a legacy id) and `--project <dir>`, and open the board without c
   stage    <stage> · <status>[ · running]
   chosen   <address> by <kind> "<name>" · from <address> · <YYYY-MM-DD HH:MM> UTC
   run      <address> · session <ses_…> · <state>         a live single capsule
-  run      <address> · session <ses_…> · stopped (nexus transit resume <n>)
+  run      <address> · session <ses_…> · stopped                a single capsule run a nexus before 0.6.0 started
   run      <address> · team <frm_…> · <live summary>     then one line per member, the lead first,
                                                           marked (lead); then ended members; then a note
   run      <address> · team <frm_…> · not running on this machine
@@ -1718,13 +1718,14 @@ id, a number or a legacy id) and `--project <dir>`, and open the board without c
   a team, it is the lead (the entry member), or `--member`, and Tab walks the team. The view is
   watch-only until `s` then `y`. Ctrl+C leaves, and the run carries on. Attach never stops,
   cancels or relaunches anything.
-- **`resume <card> [--track <name>] [--preset <file>]`** continues the card's **stopped**
-  single-capsule session through `nexus --resume`'s own resolution. It looks under the workspace
-  of the run's `card-claimed` event, or under the project when that workspace is null. A team is
-  refused, because `mur run --roster` refuses `--resume`. An `idle` card is refused too, because the
-  next tick may claim it. Resume is a conversation, not a move on the board: the card keeps its stage and
-  status. For a process-transport capsule it first links the run's harness
-  conversation into the chat's store, as §9.1 describes, and refuses when it cannot.
+- **`resume <card> [--track <name>] [--preset <file>]`** is refused on every model stage (ADR
+  0022): every model stage runs as a team, and `mur run --roster` refuses `--resume`. It prints
+  on stderr, exits 1 and writes nothing to the board:
+  `card <n> ran as team <frm_…> at <address>; mur run --roster takes no --resume, so there is no session to reopen. nexus transit retry <n> continues the lead's conversation`.
+  A single capsule session a nexus before 0.6.0 recorded gets
+  `card <n> ran session <ses_…> at <address>, and every model stage now runs as a team; mur run --roster takes no --resume, so there is no session to reopen. nexus transit retry <n> continues the lead's conversation`.
+  A running or idle card, a card with no run, several runs without `--track`, and a script stage
+  are refused as before. `show` never offers `resume`.
 - **`--track <name>`** picks one run when the card has several: `Stage.track`, or the bare track
   name. A fan-out card holds one live run per track at once (ADR 0017 b), and without `--track`
   attach could reach none of them.
@@ -1745,25 +1746,15 @@ A person reads the queue with `nexus transit needs` (and `status`, which opens w
 what the capsule concluded in `show`, and acts with `resume`, `retry`, `restart`, `mv`, `park` or `resolve`. What they read is the
 **task report** (§7A.1): the capsule's outcome, its own summary, and what it produced.
 
-**Resume.** `nexus transit resume` reopens a single-capsule run whose stage is run by a manifest. It finds the session exactly as
-`nexus --resume <session>` would: with `mur trace list`, its conversation read with
-`mur conversation show`, in the workspace the run was given (else the project directory). A capsule
-still serving the session is reattached to. A formation run, a run that never started, a running
-card, an installed or roster stage, and a removed workspace are refused with a line saying which.
-Each card has its own conversation at each stage address (the engine sends one context id per card
-and address), so the replay shows only that card's turns there. A run whose `card-claimed` event
-records another context — the one every card at the address shared before card 39107e5a — is
-refused with `card <n>'s session <ses> ran under conversation <ctx>, which every card at <address>
-shared, not under card <n>'s own conversation <own>; nexus transit retry <n> reruns the stage
-instead`, as `nexus transit resume` refuses it.
-
-A conversation the harness holds (`inference.transport: process`) continues from Claude Code's own
-store: the transit run filed it under the real `~/.claude/projects/<workspace slug>/`, and nexus's
-chat runs under the same real home in the same workspace, so the harness finds it with nothing
-linked. `nexus transit resume` and plain `nexus --resume` both continue it the same way.
-A conversation whose directory is not there fails `E-RUN-036` from `mur`, as it would for any run.
+**Resume** is refused on every model stage (ADR 0022; see the `resume` entry above): every model
+stage runs as a team, `mur run --roster` refuses `--resume`, and `nexus transit retry <n>`
+continues the lead's conversation, since the engine sends one context id per card and stage
+address as the lead's `--context`.
 
 ### 9.2 Attach and resume are different mechanisms
+
+Since ADR 0022 `nexus transit resume` refuses every model stage (§9.1), so the resume half of this
+section describes the mechanism a single capsule stage used before nexus 0.6.0.
 
 Both appear as "talk to the agent," but they are not the same thing, and conflating them will
 produce a confusing implementation:

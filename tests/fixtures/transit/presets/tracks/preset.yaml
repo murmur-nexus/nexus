@@ -18,7 +18,7 @@ stages:
   - name: Propose
     executor:
       type: roster
-      roster: { manifest: capsules/proposer/murmur.yaml }
+      roster: { path: rosters/proposer }
       template: templates/brief.md
       stage_intent: "Propose one change."
     advance_on: executor_success
@@ -30,7 +30,7 @@ stages:
   - name: Measure
     executor:
       type: roster
-      roster: { capsule: local/judge, version: 0.1.0 }
+      roster: { path: rosters/judge }
       template: templates/brief.md
       stage_intent: "Measure the proposal."
     advance_on: executor_success
@@ -46,7 +46,7 @@ stages:
       - name: keep
         executor:
           type: roster
-          roster: { manifest: capsules/proposer/murmur.yaml }
+          roster: { path: rosters/proposer }
           template: templates/brief.md
           stage_intent: "Keep the change."
         on_outcome:
@@ -54,7 +54,7 @@ stages:
       - name: revert
         executor:
           type: roster
-          roster: { manifest: capsules/proposer/murmur.yaml }
+          roster: { path: rosters/proposer }
           template: templates/brief.md
           stage_intent: "Revert the change."
         on_outcome:
@@ -74,7 +74,7 @@ stages:
       - name: style
         executor:
           type: roster
-          roster: { manifest: capsules/proposer/murmur.yaml }
+          roster: { path: rosters/proposer }
           template: templates/brief.md
           stage_intent: "Review the change for style."
     advance_on: executor_success

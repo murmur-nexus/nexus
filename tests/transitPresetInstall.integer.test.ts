@@ -30,7 +30,7 @@ fs.mkdirSync(MACHINE_DIR);
 const MACHINE_FILE = path.join(MACHINE_DIR, "machine.sqlite");
 const ORIGINAL_MACHINE = process.env.NEXUS_TRANSIT_MACHINE_FILE;
 process.env.NEXUS_TRANSIT_MACHINE_FILE = MACHINE_FILE;
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   process.env.HOME = ORIGINAL_HOME;
@@ -159,7 +159,7 @@ test("a package whose integer default lies outside min…max is refused when it 
   const project = freshDir("project");
   const r = await install(copy, project, ["--set", "cpu_percent=600"]);
   assert.equal(r.code, 1, `${r.out}\n${r.err}`);
-  assert.match(r.err, /package\.yaml line 9: parameters\[0\]\.default: cpu_percent's default 900 is above max 800/);
+  assert.match(r.err, /package\.yaml line 10: parameters\[0\]\.default: cpu_percent's default 900 is above max 800/);
   assert.equal(fs.existsSync(transit(project)), false);
 });
 

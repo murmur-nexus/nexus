@@ -70,16 +70,13 @@ const VERSION_TIMEOUT_MS = 5_000;
 /** Where nexus's users get a mur. */
 export const MUR_RELEASES = "https://github.com/murmur-nexus/murmur/releases";
 
-type Kind = "manifest" | "installed" | "roster";
-
-// In table order: the order needs are listed and checked in.
-const NEEDS: readonly { command: MurCommand; why: string; kinds: readonly Kind[] }[] = [
-  { command: "mur run --json", why: "to launch a capsule", kinds: ["manifest", "installed"] },
-  { command: "mur run --roster --json", why: "to launch a team", kinds: ["roster"] },
-  { command: "mur ps --json", why: "to find a launched capsule and to stop one", kinds: ["manifest", "installed", "roster"] },
-  { command: "mur token", why: "to reach a launched capsule's door", kinds: ["manifest", "installed", "roster"] },
+// In table order: the order needs are listed and checked in. Every capsule stage binds a roster.
+const NEEDS: readonly { command: MurCommand; why: string }[] = [
+  { command: "mur run --roster --json", why: "to launch a team" },
+  { command: "mur ps --json", why: "to find a launched capsule and to stop one" },
+  { command: "mur token", why: "to reach a launched capsule's door" },
   // Needed whatever require_report says: a concluded report decides whenever there is one.
-  { command: "mur run --explain-scope --json", why: "to find each run's task report", kinds: ["manifest", "installed", "roster"] },
+  { command: "mur run --explain-scope --json", why: "to find each run's task report" },
 ];
 
 interface CapsuleSpot extends PresetSpot {
@@ -106,8 +103,7 @@ export function transitMurCommands(preset: Preset): TransitMurNeed[] {
   const spots = capsuleSpots(preset);
   const needs: TransitMurNeed[] = [];
   for (const need of NEEDS) {
-    const addresses = spots.filter((s) => need.kinds.includes(s.executor.roster.kind)).map((s) => s.address);
-    const unique = [...new Set(addresses)];
+    const unique = [...new Set(spots.map((s) => s.address))];
     if (unique.length > 0) needs.push({ command: need.command, why: need.why, addresses: unique });
   }
   return needs;
@@ -281,7 +277,7 @@ export async function checkPresetMur(preset: Preset, opts: { rerun: string; deps
     throw err;
   }
 
-  const rosterAddresses = [...new Set(capsuleSpots(preset).filter((s) => s.executor.roster.kind === "roster").map((s) => s.address))];
+  const rosterAddresses = [...new Set(capsuleSpots(preset).map((s) => s.address))];
   if (rosterAddresses.length > 0) {
     const flags = (opts.deps?.rosterFlags ?? ((m: string) => rosterFlagsOf(m)))(mur);
     const refused = rosterFlagsRefusal(mur, flags, rosterAddresses, opts.rerun);

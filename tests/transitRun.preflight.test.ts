@@ -30,7 +30,7 @@ import { REFUSED_MISSING_ARTIFACT } from "./fixtures/murDoctorJson.js";
 import { fakeLauncher, type FakeLauncher } from "./support/fakeLauncher.js";
 import { installMurStub, type InstalledMurStub, type StubAnswer } from "./support/murStub.js";
 import { NO_REPORT_STORE } from "./support/reportStore.js";
-import { dmn, loadTestPreset, makeRunProject, seedCards, type StageSpec } from "./support/transitRun.js";
+import { dmn, loadTestPreset, makeRunProject, seedCards, writeSourceRoster, type StageSpec } from "./support/transitRun.js";
 
 interface Setup {
   board: BoardService;
@@ -175,10 +175,23 @@ test("a registry probe that fails all three attempts stalls the card", async () 
 
 const DIR = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-preflight-probes-")));
 
-function manifest(name: string, text: string): RunnableRoster {
-  const file = path.join(DIR, `${name}.yaml`);
-  fs.writeFileSync(file, text);
-  return { kind: "manifest", manifest: file };
+/** A roster folder's RunnableRoster. */
+function rosterAt(dir: string): RunnableRoster {
+  return { kind: "roster", dir, file: path.join(dir, "roster.yaml") };
+}
+
+/** The capsule folder `<DIR>/<name>` holding `text` as its murmur.yaml, bound by the one member roster `<DIR>/rosters/<name>`, whose member is `lead`. */
+function manifest(name: string, text: string): RunnableRoster & { manifest: string } {
+  const written = writeSourceRoster(DIR, name, name, text);
+  return { ...rosterAt(written.roster), manifest: written.manifest };
+}
+
+/** A one member roster at `<DIR>/rosters/<name>` whose member `lead` is the installed capsule `capsule@version`. */
+function installedRoster(name: string, capsule: string, version: string): RunnableRoster {
+  const dir = path.join(DIR, "rosters", name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "roster.yaml"), `roster_version: 1\nmembers:\n  - name: lead\n    capsule: ${capsule}\n    version: "${version}"\n    entry: true\n`);
+  return rosterAt(dir);
 }
 
 function home(name: string, config?: string): string {
@@ -199,7 +212,8 @@ const ANTHROPIC = manifest(
   "name: local/api\nversion: 0.1.0\nartifacts:\n  - name: murmur/driver-anthropic\n    runtime: driver\n    version: \"0.5.0\"\n  - name: murmur/tool-report\n    runtime: tool\ninference:\n  model: claude-haiku-4-5\n",
 );
 const UNKNOWN = manifest("unknown", "name: local/odd\nversion: 0.1.0\nartifacts:\n  - name: acme/driver-mystery\n    runtime: driver\ninference:\n  model: x\n");
-const ROSTER: RunnableRoster = { kind: "roster", dir: path.join(DIR, "panel"), file: path.join(DIR, "panel", "roster.yaml") };
+/** A roster folder that holds no roster.yaml. */
+const NO_ROSTER: RunnableRoster = rosterAt(path.join(DIR, "panel"));
 
 const neverConnect = async () => {
   throw new Error("no socket in this test");
@@ -208,10 +222,10 @@ const neverFetch = (async () => {
   throw new Error("no HTTP in this test");
 }) as typeof fetch;
 
-test("credentials: an anthropic manifest needs ANTHROPIC_API_KEY, from the config's credentials or the environment", async () => {
+test("credentials: a member on an anthropic manifest needs ANTHROPIC_API_KEY, from the config's credentials or the environment", async () => {
   const base = { connect: neverConnect, fetch: neverFetch };
   const none = await defaultProbes({ ...base, env: {}, home: home("api-none") })("credentials", ANTHROPIC);
-  assert.deepEqual(none, { ok: false, reason: "ANTHROPIC_API_KEY is set neither as credentials.ANTHROPIC_API_KEY in ~/.murmur/config.yaml nor in the environment" });
+  assert.deepEqual(none, { ok: false, reason: "member lead: ANTHROPIC_API_KEY is set neither as credentials.ANTHROPIC_API_KEY in ~/.murmur/config.yaml nor in the environment" });
   const blank = await defaultProbes({ ...base, env: { ANTHROPIC_API_KEY: "  " }, home: home("api-none") })("credentials", ANTHROPIC);
   assert.equal(blank.ok, false);
   assert.deepEqual(await defaultProbes({ ...base, env: { ANTHROPIC_API_KEY: "sk-test" }, home: home("api-none") })("credentials", ANTHROPIC), { ok: true });
@@ -219,14 +233,16 @@ test("credentials: an anthropic manifest needs ANTHROPIC_API_KEY, from the confi
   assert.deepEqual(await defaultProbes({ ...base, env: {}, home: configHome })("credentials", ANTHROPIC), { ok: true });
 });
 
-test("credentials: an unknown driver, an unreadable manifest and a roster are unchecked", async () => {
+test("credentials: a member on an unknown driver, a member whose manifest does not read and a roster.yaml that does not read are unchecked", async () => {
   const probes = defaultProbes({ connect: neverConnect, fetch: neverFetch, env: {}, home: home("unchecked") });
   const unknown = await probes("credentials", UNKNOWN);
-  assert.deepEqual(unknown, { ok: "unchecked", why: `${UNKNOWN.kind === "manifest" ? UNKNOWN.manifest : ""} declares no driver whose credential transit knows` });
-  const missing = await probes("credentials", { kind: "manifest", manifest: path.join(DIR, "missing.yaml") });
+  assert.deepEqual(unknown, { ok: "unchecked", why: `member lead: ${UNKNOWN.manifest} declares no driver whose credential transit knows` });
+  const gone = manifest("gone", PROCESS_TEXT);
+  fs.unlinkSync(gone.manifest);
+  const missing = await probes("credentials", gone);
   assert.equal(missing.ok, "unchecked");
-  assert.match(missing.ok === "unchecked" ? missing.why : "", /could not be read \(ENOENT\)/);
-  assert.equal((await probes("credentials", ROSTER)).ok, "unchecked");
+  assert.match(missing.ok === "unchecked" ? missing.why : "", /^member lead: the manifest .* could not be read \(ENOENT\)$/);
+  assert.equal((await probes("credentials", NO_ROSTER)).ok, "unchecked");
 });
 
 // On a process manifest the probe asks `mur doctor --json` about the driver's harness.
@@ -239,8 +255,6 @@ const MYSTERY = manifest(
   "name: local/judge\nversion: 0.1.0\nartifacts:\n  - name: acme/driver-mystery\n    runtime: driver\ninference:\n  transport: process\n  driver:\n    artifact: acme/driver-mystery\n",
 );
 const NO_DRIVER = manifest("no-driver", "name: local/bare\nversion: 0.1.0\ninference:\n  transport: process\n");
-
-const manifestOf = (r: RunnableRoster) => (r.kind === "manifest" ? r.manifest : "");
 
 /** A doctor refusal carrying one harness finding. */
 const refusal = (code: string, subject: string, message: string): StubAnswer => ({
@@ -259,29 +273,27 @@ const CODEX_REASON = "Codex (murmur/driver-codex-cli): not logged in as the user
 
 const probes = () => defaultProbes({ connect: neverConnect, fetch: neverFetch });
 
-test("credentials: a process manifest not named murmur.yaml is checked from a temporary copy, and passes when mur finds nothing wrong", async () => {
+test("credentials: a process member is checked by mur doctor --json in its own folder, and passes when mur finds nothing wrong", async () => {
   stub = installMurStub();
   assert.deepEqual(await probes()("credentials", PROCESS), { ok: true });
   const runs = stub.doctorRuns();
   assert.equal(runs.length, 1);
   assert.deepEqual(runs[0].args, ["doctor", "--json"]);
   assert.equal(runs[0].murmurYaml, PROCESS_TEXT);
-  assert.notEqual(runs[0].cwd, DIR);
-  assert.equal(fs.existsSync(runs[0].cwd), false, "the copy is removed");
+  assert.equal(runs[0].cwd, path.dirname(PROCESS.manifest));
+  assert.equal(fs.existsSync(PROCESS.manifest), true, "the member's own manifest stays");
 });
 
-test("credentials: a murmur.yaml is checked in its own folder, and a logged-out or missing harness fails", async () => {
-  const dir = path.join(DIR, "codex-own");
-  fs.mkdirSync(dir);
-  const file = path.join(dir, "murmur.yaml");
-  fs.writeFileSync(file, CODEX_TEXT);
+test("credentials: a logged-out or missing harness fails, naming the member", async () => {
+  const codex = manifest("codex-own", CODEX_TEXT);
+  const dir = path.dirname(codex.manifest);
   stub = installMurStub();
   stub.setDoctor(dir, CODEX_OUT);
-  const ask = () => probes()("credentials", { kind: "manifest", manifest: file });
-  assert.deepEqual(await ask(), { ok: false, reason: CODEX_REASON });
+  const ask = () => probes()("credentials", codex);
+  assert.deepEqual(await ask(), { ok: false, reason: `member lead: ${CODEX_REASON}` });
   assert.deepEqual(stub.doctorRuns().map((r) => r.cwd), [dir]);
   stub.setDoctor(dir, refusal("E-RUN-006", "codex", "harness binary 'codex', named by the process driver's describe(), was not found on this host"));
-  assert.deepEqual(await ask(), { ok: false, reason: "Codex (murmur/driver-codex-cli): `codex` is not installed, so there is no harness to drive" });
+  assert.deepEqual(await ask(), { ok: false, reason: "member lead: Codex (murmur/driver-codex-cli): `codex` is not installed, so there is no harness to drive" });
 });
 
 test("credentials: a refusal that is not about the harness never fails the probe", async () => {
@@ -293,31 +305,17 @@ test("credentials: a refusal that is not about the harness never fails the probe
 test("credentials: with no mur on the probe's PATH a process manifest is unchecked, not failed", async () => {
   stub = installMurStub();
   const r = await defaultProbes({ connect: neverConnect, fetch: neverFetch, env: { PATH: path.join(DIR, "nowhere") } })("credentials", PROCESS);
-  assert.deepEqual(r, { ok: "unchecked", why: `${manifestOf(PROCESS)}: the harness login is not checked: mur could not be run (ENOENT)` });
+  assert.deepEqual(r, { ok: "unchecked", why: `member lead: ${PROCESS.manifest}: the harness login is not checked: mur could not be run (ENOENT)` });
   assert.deepEqual(stub.doctorRuns(), []);
-});
-
-test("credentials: a process manifest whose copy cannot be made is unchecked", async () => {
-  stub = installMurStub();
-  const tmp = process.env.TMPDIR;
-  process.env.TMPDIR = path.join(DIR, "no-such-tmp");
-  try {
-    const r = await probes()("credentials", PROCESS);
-    assert.equal(r.ok, "unchecked");
-    assert.match(r.ok === "unchecked" ? r.why : "", /: the harness login is not checked: the folder mur doctor --json checks could not be made: ENOENT/);
-  } finally {
-    if (tmp === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = tmp;
-  }
 });
 
 test("credentials: a process manifest on an unknown driver, or naming none, is unchecked when mur says nothing about it", async () => {
   stub = installMurStub();
   assert.deepEqual(await probes()("credentials", MYSTERY), {
     ok: "unchecked",
-    why: `${manifestOf(MYSTERY)} declares acme/driver-mystery, a driver whose login transit does not know`,
+    why: `member lead: ${MYSTERY.manifest} declares acme/driver-mystery, a driver whose login transit does not know`,
   });
-  assert.deepEqual(await probes()("credentials", NO_DRIVER), { ok: "unchecked", why: `${manifestOf(NO_DRIVER)} names no driver, so no login is checked` });
+  assert.deepEqual(await probes()("credentials", NO_DRIVER), { ok: "unchecked", why: `member lead: ${NO_DRIVER.manifest} names no driver, so no login is checked` });
 });
 
 test("a credentials stage on a logged-out Codex manifest stalls its card after 3 attempts with the Codex login reason, launching nothing", async () => {
@@ -328,7 +326,7 @@ test("a credentials stage on a logged-out Codex manifest stalls its card after 3
     await s.engine.tick();
     const [card] = await s.board.listCards();
     assert.equal(card.status, "stalled");
-    assert.deepEqual((await s.board.needsHuman()).map((x) => x.reason), [`preflight credentials failed after 3 attempts: ${CODEX_REASON}`]);
+    assert.deepEqual((await s.board.needsHuman()).map((x) => x.reason), [`preflight credentials failed after 3 attempts: member lead: ${CODEX_REASON}`]);
     assert.equal(s.launcher.launches.length, 0);
     assert.deepEqual(s.calls, ["credentials", "credentials", "credentials"]);
     assert.equal(stub.doctorRuns().length, 3);
@@ -347,7 +345,7 @@ test("the engine's own probes ask its murBinary, not the mur on PATH", async () 
     const s = await setup({ name: "Verify", preflight: ["credentials"] }, 1, [], { manifest: CODEX_TEXT, murBinary: stub.bin });
     try {
       await s.engine.tick();
-      assert.deepEqual((await s.board.needsHuman()).map((x) => x.reason), [`preflight credentials failed after 3 attempts: ${CODEX_REASON}`]);
+      assert.deepEqual((await s.board.needsHuman()).map((x) => x.reason), [`preflight credentials failed after 3 attempts: member lead: ${CODEX_REASON}`]);
       assert.equal(stub.doctorRuns().length, 3);
       assert.equal(s.launcher.launches.length, 0);
     } finally {
@@ -358,7 +356,7 @@ test("the engine's own probes ask its murBinary, not the mur on PATH", async () 
   }
 });
 
-test("credentials on an installed capsule is unchecked and names it", async () => {
+test("credentials on a roster of an installed capsule is unchecked and names it; two rosters of the same capsule are probed once", async () => {
   const probes = defaultProbes({ connect: neverConnect, fetch: neverFetch, env: {}, home: home("installed") });
   const asked: (RunnableRoster | null)[] = [];
   const probe: PreflightProbeFn = (p, roster) => {
@@ -366,7 +364,7 @@ test("credentials on an installed capsule is unchecked and names it", async () =
     return probes(p, roster);
   };
   const cache: PreflightCache = new Map();
-  const judge: RunnableRoster = { kind: "installed", capsule: "local/judge", version: "0.1.0" };
+  const judge = installedRoster("judge", "local/judge", "0.1.0");
   const run = (roster: RunnableRoster) => runPreflight({ probes: ["credentials"], roster, probe, sleep: async () => {}, cache });
 
   const outcome = await run(judge);
@@ -374,13 +372,15 @@ test("credentials on an installed capsule is unchecked and names it", async () =
   const unchecked = outcome.ok === true ? outcome.unchecked : [];
   assert.equal(unchecked.length, 1);
   assert.equal(unchecked[0].probe, "credentials");
-  assert.ok(unchecked[0].why.includes("local/judge@0.1.0 is an installed capsule"), unchecked[0].why);
+  assert.ok(unchecked[0].why.includes("member lead is the installed capsule local/judge@0.1.0"), unchecked[0].why);
 
-  await run({ kind: "installed", capsule: "local/judge", version: "0.1.0" });
-  await run({ kind: "installed", capsule: "local/judge", version: "0.2.0" });
+  const sameJudge = installedRoster("same-judge", "local/judge", "0.1.0");
+  const nextJudge = installedRoster("next-judge", "local/judge", "0.2.0");
+  await run(sameJudge);
+  await run(nextJudge);
   assert.deepEqual(
-    asked.map((r) => (r?.kind === "installed" ? `${r.capsule}@${r.version}` : null)),
-    ["local/judge@0.1.0", "local/judge@0.2.0"],
+    asked.map((r) => r?.dir),
+    [judge.dir, nextJudge.dir],
   );
   assert.equal(cache.size, 2);
 });

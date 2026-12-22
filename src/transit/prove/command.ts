@@ -8,7 +8,7 @@ import { TRANSIT_USAGE, TRANSIT_USAGE_HINT } from "../usage.js";
 import type { TransitCliIo } from "../command.js";
 import { errorDocument, writeJson, type TransitErrorCode } from "../json.js";
 import { spawnInstallCommand, type PackageFile } from "../presetPackage/index.js";
-import { DOOR_SEND_TIMEOUT_MS, presetDigest, sdkReportReader, sdkRunLauncher } from "../run/index.js";
+import { presetDigest, sdkReportReader, sdkRunLauncher } from "../run/index.js";
 import { PROVE_DEFAULT_DEADLINE_SECS, PROVE_MAX_REPEAT } from "./canary.js";
 import { installLiveArtifacts, liveCapsules } from "./install.js";
 import { formatProvingReport, provingReportJson, type ReportPackage } from "./report.js";
@@ -140,7 +140,7 @@ export async function runProveCommand(args: readonly string[], io: TransitCliIo)
         cleanUp();
         throw err;
       }
-      if (installed.kind !== "installed") {
+      if (installed.kind !== "done") {
         const tail = cleanUp();
         if (installed.kind === "interrupted") return refuse("failed", ["nexus transit prove: interrupted while installing artifacts; nothing ran", tail], 130);
         return refuse("failed", [...installed.lines, `nexus transit prove: nothing ran; ${source.dir} was not written`, tail], 1);
@@ -162,7 +162,7 @@ export async function runProveCommand(args: readonly string[], io: TransitCliIo)
     keep: values.keep === true,
     io,
     nexusVersion,
-    liveLauncher: () => io.proveLauncher ?? sdkRunLauncher({ ...(io.clock === undefined ? {} : { clock: io.clock }), sendTimeoutMs: DOOR_SEND_TIMEOUT_MS }),
+    liveLauncher: () => io.proveLauncher ?? sdkRunLauncher({ ...(io.clock === undefined ? {} : { clock: io.clock }) }),
     liveReports: () => io.proveReports ?? sdkReportReader(),
     runCli: runTransitCli,
     note: (text) => line(io.stderr, text),

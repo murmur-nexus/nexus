@@ -57,7 +57,8 @@ export interface StubAnswer {
   sleepMs?: number;
   /**
    * Honoured only by `doctor` answers given with setDoctor. Given instead of this answer when
-   * the doctor process has `variable` set and the murmur.yaml in its folder names it, as mur
+   * the doctor process has `variable` set and the murmur.yaml in its folder, or for a roster folder
+   * a source: member's murmur.yaml, names it, as mur
    * passes a driver's login check only the variables the manifest allows. The variable's value
    * is written to none of the stub's files.
    */
@@ -665,7 +666,14 @@ if (args[0] === "--version") {
       };
     }
     const when = canned.whenEnv;
-    if (when !== undefined && process.env[when.variable] && murmurYaml !== null && murmurYaml.includes(when.variable)) canned = when.answer;
+    // A roster passes each source: member only the variables that member's manifest allows.
+    let allowing = murmurYaml;
+    if (allowing === null && rosterYaml !== null) {
+      allowing = [...rosterYaml.matchAll(/^\\s*-?\\s*source:\\s*"?([^"\\s#]+)"?/gm)]
+        .map((m) => { try { return fs.readFileSync(cwd + "/" + m[1] + "/murmur.yaml", "utf8"); } catch { return ""; } })
+        .join("\\n");
+    }
+    if (when !== undefined && process.env[when.variable] && allowing !== null && allowing.includes(when.variable)) canned = when.answer;
     if (canned.sleepMs) setTimeout(() => answer(canned), canned.sleepMs);
     else answer(canned);
   } else if (command === "trace list") {

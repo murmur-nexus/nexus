@@ -11,7 +11,7 @@ import { openBoard } from "../src/transit/board/index.js";
 import { defaultRunScript } from "../src/transit/intervene/context.js";
 import { createTickEngine } from "../src/transit/run/index.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
-import { assertAgrees, cli, machineWith, produce, setStageKeys, snapshot, stopCapsuleReporting } from "./support/intervene.js";
+import { assertAgrees, cli, produce, setStageKeys, snapshot } from "./support/intervene.js";
 import { NO_REPORT_STORE } from "./support/reportStore.js";
 import { dmn, loadTestPreset, makeRunProject, makeTracksProject, rosterExec, seedCards } from "./support/transitRun.js";
 
@@ -103,12 +103,14 @@ async function inFlightAtReview(stop: "ended" | "refused") {
   const engine = await createTickEngine({ reports: NO_REPORT_STORE, board: p.board, preset, projectDir: p.dir, launcher, daemonId: dmn(1) });
   const tick = await engine.tick();
   assert.ok(tick.entries.some((e) => e.kind === "dispatched"), JSON.stringify(tick.entries));
-  const sessionId = launcher.launches[0].runId.sessionId!;
+  const runId = launcher.launches[0].runId.formationId!;
   const asked: string[] = [];
-  const run = await cli(p.dir, ["mv", "2", "Work", "--yes"], {
-    interventions: { readMachine: async () => machineWith(sessionId), stopCapsule: stopCapsuleReporting(stop, asked) },
-  });
-  return { p, card, dep, launcher, engine, sessionId, run, asked };
+  const stopFormation = async (id: string) => {
+    asked.push(id);
+    return stop === "ended" ? { stopped: true, lines: [`stopped ${id}`] } : { stopped: false, lines: [`could not stop ${id}: mur stop exited 1`] };
+  };
+  const run = await cli(p.dir, ["mv", "2", "Work", "--yes"], { interventions: { stopFormation } });
+  return { p, card, dep, launcher, engine, runId, run, asked };
 }
 
 test("S14: a running card moved backward: its run is stopped and fenced out, authored fields stay, produced claims go", async () => {
@@ -116,11 +118,11 @@ test("S14: a running card moved backward: its run is stopped and fenced out, aut
   const { p, card, dep } = s;
   try {
     assert.equal(s.run.code, 0, s.run.err);
-    assert.match(s.run.out, new RegExp(`stop run ${s.sessionId} at Review, in flight since \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC`));
+    assert.match(s.run.out, new RegExp(`stop run ${s.runId} at Review, in flight since \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC`));
     assert.match(s.run.out, /remove deliverable "review-notes" \(doc, from Review\)/);
     assert.doesNotMatch(s.run.out, /remove deliverable "patch"/);
-    assert.match(s.run.out, new RegExp(`card 2 moved from Review to Work; it is idle there; run ${s.sessionId} was stopped, and nothing it returns is applied`));
-    assert.deepEqual(s.asked, [s.sessionId]);
+    assert.match(s.run.out, new RegExp(`card 2 moved from Review to Work; it is idle there; run ${s.runId} was stopped, and nothing it returns is applied`));
+    assert.deepEqual(s.asked, [s.runId]);
 
     const after = await p.board.getCard(card.cardId);
     assert.equal(after.stage, "Work");
@@ -158,7 +160,7 @@ test("S14: when the stop cannot be confirmed, the card stays where it is, stalle
   const { p, card } = s;
   try {
     assert.equal(s.run.code, 1, s.run.out + s.run.err);
-    assert.match(s.run.err, new RegExp(`nexus transit mv could not confirm that run ${s.sessionId} at Review ended: could not stop`));
+    assert.match(s.run.err, new RegExp(`nexus transit mv could not confirm that run ${s.runId} at Review ended: could not stop`));
     const after = await p.board.getCard(card.cardId);
     assert.equal(after.stage, "Review");
     assert.equal(after.status, "stalled", s.run.out + s.run.err);

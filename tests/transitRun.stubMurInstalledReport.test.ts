@@ -1,5 +1,5 @@
-// An installed capsule's tool report through the SDK and the stub mur: reported blocked, and
-// reported success.
+// The tool report of a roster whose one member is an installed capsule, through the SDK and the
+// stub mur: reported blocked, and reported success. The report is the entry member's.
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -7,8 +7,11 @@ import path from "node:path";
 import { openBoard } from "../src/transit/board/index.js";
 import { installMurStub, type InstalledMurStub } from "./support/murStub.js";
 import { reportFile } from "./support/reportStore.js";
-import { INSTALLED, INSTALLED_KEY, cardEvents, flagValue, installedProject, nexus, project, reportStoreDir } from "./support/stubMurRun.js";
+import { INSTALLED, INSTALLED_KEY, LEAD_SESSION, cardEvents, flagValue, installedProject, nexus, project, reportStoreDir } from "./support/stubMurRun.js";
 import { READY } from "./fixtures/murDoctorJson.js";
+
+/** The folder under `rosters/` of makeRunProject's one member roster of INSTALLED. */
+const INSTALLED_ROSTER = "installed-local-stub-agent-0-1-0";
 
 let stub: InstalledMurStub | null = null;
 afterEach(() => {
@@ -22,7 +25,8 @@ test("tick: an installed capsule reporting blocked stalls with its summary, read
   const card = p.cards[0];
   const hostPath = reportStoreDir();
   stub.setExplainScope(INSTALLED_KEY, { stateStores: [{ artifact: "local/tool-report", store: "stub-agent", host_path: hostPath }] });
-  stub.setRun(INSTALLED_KEY, { report: reportFile(null, { outcome: "blocked", summary: "waiting on credentials from ops" }) });
+  const rosterDir = path.join(p.dir, "rosters", INSTALLED_ROSTER);
+  stub.setRun(rosterDir, { sessionId: LEAD_SESSION, reportScope: INSTALLED_KEY, report: reportFile(null, { outcome: "blocked", summary: "waiting on credentials from ops" }) });
   const tick = await nexus(["tick", "--project", p.dir], p.dir);
   assert.equal(tick.code, 0, tick.out + tick.err);
 
@@ -32,17 +36,18 @@ test("tick: an installed capsule reporting blocked stalls with its summary, read
   for (const argv of explains) {
     assert.equal(flagValue(argv, "--capsule"), "local/stub-agent");
     assert.equal(flagValue(argv, "--capsule-version"), "0.1.0");
-    assert.equal(flagValue(argv, "--workdir"), workspace);
+    // A roster's lookup is in the roster's folder, the formation's project directory.
+    assert.equal(flagValue(argv, "--workdir"), rosterDir);
     assert.equal(flagValue(argv, "--manifest"), undefined);
   }
   assert.equal(flagValue(stub.runCalls()[0], "--workdir"), workspace);
-  const [message] = stub.receivedMessages();
-  assert.match(tick.out, new RegExp(`^ended +card 1  Build  ${message.sessionId} exit 0  reported blocked$`, "m"));
+  const [task] = stub.receivedTasks();
+  assert.match(tick.out, new RegExp(`^ended +card 1  Build  ${task.formationId} exit 0  reported blocked$`, "m"));
   assert.match(tick.out, /^stalled +card 1 {2}Build {2}waiting on credentials from ops$/m);
 
   const claimed = (await cardEvents(p.dir, card.cardId)).find((e) => e.kind === "card-claimed")!;
   const report = (claimed.payload as { report: { sessionId: string; stateDir: string | null; problem: string | null } }).report;
-  assert.deepEqual(report, { sessionId: message.sessionId, stateDir: hostPath, problem: null });
+  assert.deepEqual(report, { sessionId: LEAD_SESSION, stateDir: hostPath, problem: null });
   const board = await openBoard({ projectDir: p.dir });
   try {
     assert.equal((await board.getCard(card.cardId)).status, "stalled");
@@ -59,7 +64,8 @@ test("tick: an installed capsule reporting success completes the card with its d
   const p = await project({ stages: [{ name: "Build", roster: INSTALLED }] }, [{ title: "Write notes", stage: "Build" }]);
   const hostPath = reportStoreDir();
   stub.setExplainScope(INSTALLED_KEY, { stateStores: [{ artifact: "local/tool-report", store: "notes", host_path: hostPath }] });
-  stub.setRun(INSTALLED_KEY, {
+  stub.setRun(path.join(p.dir, "rosters", INSTALLED_ROSTER), {
+    reportScope: INSTALLED_KEY,
     report: reportFile(null, { outcome: "success", summary: "Notes written.", deliverables: [{ name: "notes", kind: "notes", uri: "notes.md" }] }),
   });
   const tick = await nexus(["tick", "--project", p.dir], p.dir);

@@ -418,7 +418,7 @@ test("a reverse script gets the identity's variables, through runReverseScript a
 
 function briefingOf(launcher: FakeLauncher): string {
   const launch = launcher.launches[0]!;
-  return launch.kind === "single" ? launch.request.briefing : fs.readFileSync(launch.request.briefingFile, "utf8");
+  return launch.briefing;
 }
 
 test("{{commit_identity}} renders the configured, the plain and the off text", async () => {

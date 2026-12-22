@@ -1,0 +1,5 @@
+roster_version: 1
+members:
+  - name: murmur-coder
+    source: ../../capsules/murmur-coder
+    entry: true

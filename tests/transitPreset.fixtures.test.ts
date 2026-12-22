@@ -96,7 +96,7 @@ test("seven-stages: the document chain and the Review to Work loop load, and mur
     assert.ok(work.kind === "single" && work.executor.type === "roster", `${name} runs a roster`);
     assert.ok(work.executor.template.text.trim().length > 0, `${name}'s template text`);
     assert.equal(work.executor.template.path, path.join(FIXTURES, "seven-stages", "templates", `${name.toLowerCase()}.md`));
-    assert.equal(work.executor.roster.kind, "manifest");
+    assert.equal(work.executor.roster.dir, path.join(FIXTURES, "seven-stages", "rosters", "coding-agent"));
   }
   assert.deepEqual(s.calls(), [], "no mur was run");
 });
@@ -139,6 +139,7 @@ test("multi-member-workspace: a roster stage on a git-worktree board loads, and 
 test("tracks: branch and fan_out stages, their exits and join load, running no mur", async () => {
   const s = stub();
   const panelDir = path.join(FIXTURES, "tracks", "rosters", "panel");
+  const judgeDir = path.join(FIXTURES, "tracks", "rosters", "judge");
 
   const { preset, warnings } = await loadPreset(fixture("tracks"));
   assert.deepEqual(warnings, []);
@@ -147,7 +148,7 @@ test("tracks: branch and fan_out stages, their exits and join load, running no m
   assert.deepEqual(route(measure.onOutcome.success), { address: "Settle.keep", direction: "forward", written: "to" });
   assert.deepEqual(route(measure.onOutcome.rejected), { address: "Settle.revert", direction: "forward", written: "to" });
   assert.ok(measure.work.kind === "single" && measure.work.executor.type === "roster");
-  assert.deepEqual(measure.work.executor.roster, { kind: "installed", capsule: "local/judge", version: "0.1.0" });
+  assert.deepEqual(measure.work.executor.roster, { kind: "roster", dir: judgeDir, file: path.join(judgeDir, "roster.yaml") });
 
   const settle = stage(preset, "Settle");
   assert.ok(settle.work.kind === "tracks");

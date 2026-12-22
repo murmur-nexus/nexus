@@ -7,17 +7,24 @@ import type { NewEvent } from "./types.js";
 /** The canonical execution events of spec §8.3. */
 export const EXECUTION_EVENT_KINDS = [
   /**
-   * A team launched: `{ track, fence, formationId, roster, members, startedAt, readyAt, launchMs, sessions }`.
+   * A team launched: `{ track, fence, formationId, roster, members, memberSettings, workspace, contextId,
+   * launchCopy?, memoryLimit?, startedAt, readyAt, launchMs, sessions }`. `launchCopy` is the launch copy of
+   * the roster that ran, when the board raised its lead's memory limit (src/transit/run/launchRoster.ts).
    * `sessions` is the run's `RunSession` list (src/transit/run/launcher.ts): the entry member first, then
    * every other member, each `{ member, entry, sessionId, recordsDir, workdirRoot, capsule, version }`.
    * Events written before sessions were recorded have no `sessions` key.
    */
   "formation-start",
   "formation-stop",
-  /** Written under the run's fence just before transit spawns `mur run`: `{ track, fence, visit, manifest | capsule, version | roster, members }`. */
+  /**
+   * Written under the run's fence just before transit spawns `mur run --roster`:
+   * `{ track, fence, visit, roster, members, memberSettings, launchCopy?, memoryLimit? }`. Events written
+   * before ADR 0022 by a single capsule hold `manifest | capsule, version` in place of `roster`.
+   */
   "capsule-starting",
   /**
-   * A single capsule launched: `{ track, fence, sessionId, manifest | capsule, version, startedAt, readyAt, launchMs, sessions }`.
+   * A single capsule launched, before ADR 0022 (nothing writes it now; a board's history may hold it):
+   * `{ track, fence, sessionId, manifest | capsule, version, startedAt, readyAt, launchMs, sessions }`.
    * `sessions` holds its one `RunSession` (`member` null, `entry` true), whose `recordsDir` is where its
    * `trace.jsonl` is. Events written before sessions were recorded have no `sessions` key.
    */

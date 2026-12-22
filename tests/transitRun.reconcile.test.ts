@@ -1,6 +1,8 @@
 // Restart is reconciliation, not resumption (spec §7): a driver that comes back
 // with the same daemon id stops the runs its predecessor left in flight, then
-// stalls their cards, saying whether the stop ended the run.
+// stalls their cards, saying whether the stop ended the run. Every model stage runs
+// as a team (ADR 0022), stopped through `mur stop <frm_id>`; a lease holding a
+// single capsule's session, left by a nexus before it, is stopped through mur ps.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -44,9 +46,39 @@ async function dispatchedThenDropped(clock: ReturnType<typeof fakeClock>, titles
   const launcherA = fakeLauncher();
   const a = await createTickEngine({ reports: NO_REPORT_STORE, board, preset, projectDir: project.dir, launcher: launcherA, daemonId: dmn(7) });
   await a.tick();
-  const sessionIds = launcherA.launches.map((l) => l.runId.sessionId!);
+  const runIds = launcherA.launches.map((l) => l.runId.formationId!);
   // Engine A is dropped here: its runs are never reaped.
+  return { project, board, preset, card: cards[0], cards, runId: runIds[0], runIds };
+}
+
+/**
+ * Cards at Build whose leases dmn(7) holds with a single capsule's session as the run id: what
+ * a nexus before ADR 0022 left in flight. Seeded on the board, as no stage launches one now.
+ */
+async function sessionsThenDropped(clock: ReturnType<typeof fakeClock>, titles = ["In flight"]) {
+  const project = makeRunProject({ stages: [{ name: "Build" }, { name: "Check" }] });
+  const board = await openBoard({ projectDir: project.dir, clock });
+  const preset = await loadTestPreset(project.presetFile);
+  const cards = await seedCards(board, titles.map((title) => ({ title, stage: "Build" })));
+  const sessionIds: string[] = [];
+  for (const [i, card] of cards.entries()) {
+    const claim = await board.claim({ cardId: card.cardId, track: "Build", daemonId: dmn(7), ttlMs: 600_000, capsules: 1 });
+    assert.ok(claim.claimed);
+    const sessionId = `ses_${(i + 1).toString(16).padStart(32, "0")}`;
+    assert.ok((await board.recordRun(claim.run, { sessionId })).recorded);
+    sessionIds.push(sessionId);
+  }
   return { project, board, preset, card: cards[0], cards, sessionId: sessionIds[0], sessionIds };
+}
+
+/** A `stopFormation` whose `mur stop` stopped the team, or refused; `asked` records each id. */
+function stopFormationReporting(kind: "stopped" | "not-running" | "refused", asked: string[] = []) {
+  return async (formationId: string) => {
+    asked.push(formationId);
+    if (kind === "stopped") return { stopped: true, lines: [`stopped ${formationId}`] };
+    if (kind === "not-running") return { stopped: false, notRunning: true, lines: [`E-RUN-022: no member of ${formationId} is running`] };
+    return { stopped: false, lines: [`mur stop ${formationId} failed: boom`] };
+  };
 }
 
 async function restarted(
@@ -82,24 +114,21 @@ async function assertStalledAndReleased(board: BoardService, cardId: string, rea
 test("a restarted driver stops its predecessor's run, stalls the card, releases the lease, and never relaunches it", async () => {
   const clock = fakeClock(1_800_000_000_000);
   const setup = await dispatchedThenDropped(clock);
-  const { board, card, sessionId } = setup;
+  const { board, card, runId } = setup;
   const before = await board.getLease(card.cardId, "Build");
-  assert.equal(before?.sessionId, sessionId);
+  assert.equal(before?.formationId, runId);
 
   clock.advance(5000);
-  const { engine: b, launcher: launcherB } = await restarted(setup, {
-    readMachine: async () => machineWith(sessionId),
-    stopCapsule: stopCapsuleReporting("ended"),
-  });
+  const { engine: b, launcher: launcherB } = await restarted(setup, { stopFormation: stopFormationReporting("stopped") });
   const t = await b.tick();
   assert.equal(t.entries.length, 1);
   const entry = t.entries[0];
   assert.equal(entry.kind, "reconciled");
   if (entry.kind !== "reconciled") return;
   assert.equal(entry.cardId, card.cardId);
-  assert.equal(entry.runId, sessionId);
+  assert.equal(entry.runId, runId);
   assert.equal(entry.fence, 1);
-  for (const part of ["restarted", sessionId, "transit stopped it", "not resumed"]) assert.ok(entry.reason.includes(part), entry.reason);
+  for (const part of ["restarted", runId, "transit stopped it", "not resumed"]) assert.ok(entry.reason.includes(part), entry.reason);
 
   const now = await board.getCard(card.cardId);
   assert.equal(now.status, "stalled");
@@ -109,7 +138,7 @@ test("a restarted driver stops its predecessor's run, stalls the card, releases 
   assert.equal(stalled[0].needsHuman, true);
   assert.match((stalled[0].payload as { reason: string }).reason, /restarted.*not resumed/);
   const transitions = await board.listTransitions(card.cardId);
-  assert.deepEqual(transitions.map((tr) => [tr.fromStage, tr.toStage, tr.outcome, tr.sessionId]), [["Build", "Build", "stalled", sessionId]]);
+  assert.deepEqual(transitions.map((tr) => [tr.fromStage, tr.toStage, tr.outcome, tr.formationId]), [["Build", "Build", "stalled", runId]]);
 
   const lease = await board.getLease(card.cardId, "Build");
   assert.equal(lease?.daemonId, null);
@@ -143,9 +172,40 @@ test("control: another daemon id reconciles nothing, stops nothing, and the card
   await board.close();
 });
 
-test("S1: reconcile stops the orphaned capsule before it stalls the card, and says transit stopped it", async () => {
+test("S1: reconcile stops the orphaned team before it stalls the card, and says transit stopped it", async () => {
   const clock = fakeClock(1_800_000_000_000);
   const setup = await dispatchedThenDropped(clock);
+  const { board, card, runId } = setup;
+  clock.advance(5000);
+  const asked: string[] = [];
+  const statusAtStop: string[] = [];
+  const stopped = stopFormationReporting("stopped", asked);
+  const { engine: b, launcher } = await restarted(setup, {
+    stopFormation: async (id: string) => {
+      statusAtStop.push((await board.getCard(card.cardId)).status);
+      return stopped(id);
+    },
+  });
+  const t = await b.tick();
+  assert.deepEqual(asked, [runId]);
+  assert.equal(statusAtStop.length, 1);
+  assert.notEqual(statusAtStop[0], "stalled", "the run is stopped before the stall is written");
+
+  const reason = `the transit driver restarted while run ${runId} was in flight (fence 1); transit stopped it, and it was not resumed.`;
+  assert.equal(t.entries.length, 1);
+  assert.deepEqual(t.entries[0], { kind: "reconciled", cardId: card.cardId, number: card.number, stage: "Build", runId, fence: 1, reason, stop: "stopped", stalled: true });
+  await assertStalledAndReleased(board, card.cardId, reason);
+  const transitions = await board.listTransitions(card.cardId);
+  assert.deepEqual(transitions.map((tr) => tr.formationId), [runId]);
+
+  for (let i = 0; i < 3; i++) await b.tick();
+  assert.equal(launcher.launches.length, 0);
+  await board.close();
+});
+
+test("S1: a lease left holding a single capsule's session is stopped through mur ps before the card stalls", async () => {
+  const clock = fakeClock(1_800_000_000_000);
+  const setup = await sessionsThenDropped(clock);
   const { board, card, sessionId } = setup;
   clock.advance(5000);
   const asked: string[] = [];
@@ -158,20 +218,28 @@ test("S1: reconcile stops the orphaned capsule before it stalls the card, and sa
       return ended(r);
     },
   });
+  b.stopDispatching();
   const t = await b.tick();
   assert.deepEqual(asked, [sessionId]);
   assert.equal(statusAtStop.length, 1);
   assert.notEqual(statusAtStop[0], "stalled", "the run is stopped before the stall is written");
-
   const reason = `the transit driver restarted while run ${sessionId} was in flight (fence 1); transit stopped it, and it was not resumed.`;
-  assert.equal(t.entries.length, 1);
-  assert.deepEqual(t.entries[0], { kind: "reconciled", cardId: card.cardId, number: card.number, stage: "Build", runId: sessionId, fence: 1, reason, stop: "stopped", stalled: true });
+  assert.deepEqual(t.entries, [{ kind: "reconciled", cardId: card.cardId, number: card.number, stage: "Build", runId: sessionId, fence: 1, reason, stop: "stopped", stalled: true }]);
   await assertStalledAndReleased(board, card.cardId, reason);
-  const transitions = await board.listTransitions(card.cardId);
-  assert.deepEqual(transitions.map((tr) => tr.sessionId), [sessionId]);
-
-  for (let i = 0; i < 3; i++) await b.tick();
+  assert.deepEqual((await board.listTransitions(card.cardId)).map((tr) => tr.sessionId), [sessionId]);
   assert.equal(launcher.launches.length, 0);
+  await board.close();
+});
+
+test("S2: control, already ended: mur stop says no member of the team is running", async () => {
+  const clock = fakeClock(1_800_000_000_000);
+  const setup = await dispatchedThenDropped(clock);
+  const { board, card, runId } = setup;
+  const { engine: b } = await restarted(setup, { stopFormation: stopFormationReporting("not-running") });
+  const [entry] = reconciledOf((await b.tick()).entries);
+  assert.equal(entry.stop, "already-ended");
+  assert.equal(entry.reason, `the transit driver restarted while run ${runId} was in flight (fence 1); it had already ended, and it was not resumed.`);
+  await assertStalledAndReleased(board, card.cardId, entry.reason);
   await board.close();
 });
 
@@ -179,9 +247,9 @@ for (const [name, machine, stopCapsule] of [
   ["mur no longer lists the session", () => machineWith(), undefined],
   ["the process was already gone", (ses: string) => machineWith(ses), stopCapsuleReporting("already-gone")],
 ] as const) {
-  test(`S2: control, already ended: ${name}`, async () => {
+  test(`S2: control, already ended, a single capsule's session: ${name}`, async () => {
     const clock = fakeClock(1_800_000_000_000);
-    const setup = await dispatchedThenDropped(clock);
+    const setup = await sessionsThenDropped(clock);
     const { board, card, sessionId } = setup;
     const { engine: b } = await restarted(setup, {
       readMachine: async () => machine(sessionId),
@@ -194,6 +262,22 @@ for (const [name, machine, stopCapsule] of [
     await board.close();
   });
 }
+
+test("S3: not stopped: mur stop refused the team; the card is still stalled and the tick resolves", async () => {
+  const clock = fakeClock(1_800_000_000_000);
+  const setup = await dispatchedThenDropped(clock);
+  const { board, card, runId } = setup;
+  const { engine: b } = await restarted(setup, { stopFormation: stopFormationReporting("refused") });
+  const [entry] = reconciledOf((await b.tick()).entries);
+  assert.equal(entry.stop, "not-stopped");
+  assert.equal(
+    entry.reason,
+    `the transit driver restarted while run ${runId} was in flight (fence 1); transit could not stop it (mur stop ${runId} failed: boom), and it was not resumed. ` +
+      `It may still be running: mur ps lists it, and mur stop ${runId} ends it.`,
+  );
+  await assertStalledAndReleased(board, card.cardId, entry.reason);
+  await board.close();
+});
 
 for (const [name, stops, said] of [
   [
@@ -221,11 +305,12 @@ for (const [name, stops, said] of [
     () => "door exploded",
   ],
 ] as const) {
-  test(`S3: not stopped: ${name}; the card is still stalled and the tick resolves`, async () => {
+  test(`S3: not stopped, a single capsule's session: ${name}; the card is still stalled and the tick resolves`, async () => {
     const clock = fakeClock(1_800_000_000_000);
-    const setup = await dispatchedThenDropped(clock);
+    const setup = await sessionsThenDropped(clock);
     const { board, card, sessionId } = setup;
     const { engine: b } = await restarted(setup, stops(sessionId));
+    b.stopDispatching();
     const [entry] = reconciledOf((await b.tick()).entries);
     assert.equal(entry.stop, "not-stopped");
     assert.equal(
@@ -299,13 +384,12 @@ for (const [name, stopAnswer, expected] of [
 test("S6: a stop that outlasts the reconcile lease still stalls the card, and nothing expires", async () => {
   const clock = fakeClock(1_800_000_000_000);
   const setup = await dispatchedThenDropped(clock);
-  const { board, card, sessionId } = setup;
-  const ended = stopCapsuleReporting("ended");
+  const { board, card } = setup;
+  const stopped = stopFormationReporting("stopped");
   const { engine: b } = await restarted(setup, {
-    readMachine: async () => machineWith(sessionId),
-    stopCapsule: async (r: CapsuleRecord) => {
+    stopFormation: async (id: string) => {
       clock.advance(RECONCILE_TTL_MS + 1);
-      return ended(r);
+      return stopped(id);
     },
   });
   b.stopDispatching();
@@ -318,9 +402,36 @@ test("S6: a stop that outlasts the reconcile lease still stalls the card, and no
   await board.close();
 });
 
-test("S7: several orphans are stopped with one mur ps, in lease order; another daemon's lease is untouched", async () => {
+test("S7: several orphans are stopped in lease order; another daemon's lease is untouched", async () => {
   const clock = fakeClock(1_800_000_000_000);
   const setup = await dispatchedThenDropped(clock, ["First", "Second"]);
+  const { board, cards, runIds } = setup;
+  assert.equal(runIds.length, 2);
+  const [other] = await seedCards(board, [{ title: "Someone else's", stage: "Build" }]);
+  const claim = await board.claim({ cardId: other.cardId, track: "Build", daemonId: dmn(8), ttlMs: 600_000, capsules: 1 });
+  assert.ok(claim.claimed);
+  const otherTeam = `frm_${"8".repeat(32)}`;
+  await board.recordRun(claim.run, { formationId: otherTeam });
+  const otherBefore = await board.getLease(other.cardId, "Build");
+
+  const asked: string[] = [];
+  const { engine: b } = await restarted(setup, { stopFormation: stopFormationReporting("stopped", asked) });
+  b.stopDispatching();
+  const reconciled = reconciledOf((await b.tick()).entries);
+  const leaseOrder = (await board.listLeases()).filter((l) => l.cardId !== other.cardId).map((l) => l.cardId);
+  assert.deepEqual(reconciled.map((e) => e.cardId), leaseOrder);
+  assert.deepEqual(new Set(leaseOrder), new Set(cards.map((c) => c.cardId)));
+  assert.deepEqual(reconciled.map((e) => e.stop), ["stopped", "stopped"]);
+  const byCard = new Map(cards.map((c, i) => [c.cardId, runIds[i]]));
+  assert.deepEqual(asked, leaseOrder.map((id) => byCard.get(id)));
+  assert.deepEqual(await board.getLease(other.cardId, "Build"), otherBefore);
+  assert.equal((await board.getCard(other.cardId)).running, true);
+  await board.close();
+});
+
+test("S7: several orphans holding single capsule sessions are stopped with one mur ps, in lease order", async () => {
+  const clock = fakeClock(1_800_000_000_000);
+  const setup = await sessionsThenDropped(clock, ["First", "Second"]);
   const { board, cards, sessionIds } = setup;
   assert.equal(sessionIds.length, 2);
   const [other] = await seedCards(board, [{ title: "Someone else's", stage: "Build" }]);

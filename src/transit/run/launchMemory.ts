@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { MACHINE_INSTALL_RECORD } from "../preset/machineValues.js";
+import { readRoster } from "../preset/rosterMembers.js";
 import { INSTALL_RECORD } from "../presetPackage/files.js";
 import { limitSource, type LimitSource } from "../presetPackage/limitParameters.js";
 import {
@@ -17,9 +18,11 @@ import {
   type RunRoster,
 } from "../resources/index.js";
 
-// The memory limit a capsule run launches with (src/transit/resources/learned.ts): the
+// The memory limit a roster's lead launches with (src/transit/resources/learned.ts): its
 // manifest's, or for an `auto` limit the one the board learned. Read at dispatch, for
-// admission and for the manifest copy the run launches with.
+// admission and for the launch copy of the roster the run launches with (launchRoster.ts).
+// Only a roster whose members are all `source:` members is raised: an installed member's
+// manifest is inside its artifact, where nothing reaches its limit.
 
 /** Why the learned limits were not read: the file and the reason. */
 export interface LearnedLimitsProblem {
@@ -43,23 +46,41 @@ export interface LaunchMemoryContext {
 }
 
 /**
- * The launch memory of a run of `roster` at `address`: null for an installed capsule or a
- * team, which are never raised. A learned file that does not read leaves the run at its
- * manifest's limit and comes back as `problem`. Never throws.
+ * The manifest of `roster`'s lead when every member of it is a `source:` member: the manifest
+ * whose limit a learned raise changes. Null when a member is installed, or roster.yaml does not
+ * read. Never throws.
+ */
+export function raisableLeadManifest(roster: RunRoster): string | null {
+  try {
+    const read = readRoster(roster.file);
+    if (read.members.some((m) => m.form !== "source")) return null;
+    return read.entry.form === "source" ? read.entry.manifest : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The launch memory of a run of `roster` at `address`: its lead's (`raisableLeadManifest`),
+ * keyed in the learned limits by `address` and the lead's capsule name, as a single capsule's
+ * run was before ADR 0022. Null for a roster with an installed member, which is never raised.
+ * A learned file that does not read leaves the run at its manifest's limit and comes back as
+ * `problem`. Never throws.
  */
 export function launchMemoryFor(
   roster: RunRoster,
   address: string,
   ctx: LaunchMemoryContext,
 ): { memory: LaunchMemory | null; problem: LearnedLimitsProblem | null } {
-  if (roster.kind !== "manifest") return { memory: null, problem: null };
-  const parameter = (ctx.limitSource ?? limitSource(ctx.transitDir, { library: ctx.library })).of(roster.manifest).memory;
+  const manifest = raisableLeadManifest(roster);
+  if (manifest === null) return { memory: null, problem: null };
+  const parameter = (ctx.limitSource ?? limitSource(ctx.transitDir, { library: ctx.library })).of(manifest).memory;
   const read = ctx.learned ?? readLearnedLimits(ctx.transitDir);
   const memory = launchMemoryOf({
-    manifest: roster.manifest,
+    manifest,
     address,
-    capsule: manifestCapsuleName(roster.manifest),
-    declaredBytes: declaredLimits(roster.manifest).memoryBytes,
+    capsule: manifestCapsuleName(manifest),
+    declaredBytes: declaredLimits(manifest).memoryBytes,
     parameter,
     learned: read.ok ? read.limits : null,
     hostMostBytes: ctx.facts === null ? null : hostMostMemoryBytes(ctx.facts, ctx.limits),
@@ -101,7 +122,7 @@ export class LaunchMemoryResolver {
 
   /** As `launchMemoryFor`; `problem` is set only the first time a given unreadable file is met. */
   resolve(roster: RunRoster, address: string, facts: HostFacts | null, limits: HostLimits): { memory: LaunchMemory | null; problem: LearnedLimitsProblem | null } {
-    if (roster.kind !== "manifest") return { memory: null, problem: null };
+    if (raisableLeadManifest(roster) === null) return { memory: null, problem: null };
     let source: LimitSource;
     try {
       source = this.limitSource();

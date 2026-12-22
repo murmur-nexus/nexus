@@ -18,11 +18,8 @@ export const MUR_DEFAULT_CGROUP_MEMORY_BYTES = 4 * 2 ** 30;
 /** Cores a capsule is expected to use when it declares no `cgroup_cpu_percent` (mur then writes no cpu.max). */
 export const DEFAULT_CORES_PER_CAPSULE = 1;
 
-/** The roster kinds a run can launch (src/transit/preset's `Roster`). */
-export type RunRoster =
-  | { kind: "manifest"; manifest: string }
-  | { kind: "installed"; capsule: string; version: string }
-  | { kind: "roster"; dir: string; file: string };
+/** The roster a run launches (src/transit/preset's `RosterRef`): every model stage binds a roster folder (ADR 0022). */
+export type RunRoster = { kind: "roster"; dir: string; file: string };
 
 export interface Caps {
   memoryBytes: number;
@@ -31,32 +28,45 @@ export interface Caps {
   note?: string;
 }
 
-export const INSTALLED_CAPS_NOTE =
-  "an installed capsule's manifest is not readable here (mur prints no installed capsule's manifest); mur's defaults";
 /** Why a roster member is counted at mur's defaults. */
 const MEMBER_DEFAULTS_WHY = "an installed member's manifest is not readable here (mur prints no installed capsule's manifest), nor is a source: member's that does not read";
 
 /** Why a roster is counted at mur's defaults, one per capsule the stage reserves: its roster.yaml cannot be read. */
 export const ROSTER_CAPS_NOTE = "the roster.yaml could not be read, so its members are not known; mur's defaults per member";
 
-function sha256Of(file: string): string | null {
-  try {
-    return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-  } catch {
-    return null;
-  }
-}
-
 /**
- * The key a run's profile is kept under, beside its stage address:
- * `manifest:<sha256 of the manifest file>`, `installed:<capsule>@<version>`,
- * or `roster:<sha256 of roster.yaml>`. An unreadable file keys as
- * `manifest:unreadable` or `roster:unreadable`.
+ * The key a run's profile is kept under, beside its stage address: `roster:<sha256>` over the
+ * roster.yaml's bytes and then each `source:` member's murmur.yaml, in roster order, so a change to
+ * a member's manifest (its declared limits, say) starts a new profile as a change to the roster
+ * does; `roster:unreadable` when the roster.yaml does not read. An installed member counts by its
+ * `capsule`/`version`, which are in the roster.yaml. Profiles kept under `manifest:` or
+ * `installed:` keys, by runs of a single capsule before ADR 0022, stay on the board and match no
+ * run now.
  */
 export function capsuleKeyOf(roster: RunRoster): string {
-  if (roster.kind === "installed") return `installed:${roster.capsule}@${roster.version}`;
-  if (roster.kind === "manifest") return `manifest:${sha256Of(roster.manifest) ?? "unreadable"}`;
-  return `roster:${sha256Of(roster.file) ?? "unreadable"}`;
+  let text: Buffer;
+  try {
+    text = fs.readFileSync(roster.file);
+  } catch {
+    return "roster:unreadable";
+  }
+  const hash = createHash("sha256").update(text);
+  let members: RosterMember[] = [];
+  try {
+    members = readRoster(roster.file).members;
+  } catch {
+    // A roster.yaml that reads but does not parse keys by its bytes alone.
+  }
+  for (const m of members) {
+    if (m.form !== "source") continue;
+    hash.update("\0").update(m.name).update("\0");
+    try {
+      hash.update(fs.readFileSync(m.manifest));
+    } catch {
+      hash.update("unreadable");
+    }
+  }
+  return `roster:${hash.digest("hex")}`;
 }
 
 /** A manifest's `capabilities.resources` as written, `{}` when it has none; null when the file does not read or parse. */
@@ -91,39 +101,39 @@ export function declaredLimits(manifestFile: string): { memoryBytes: number | nu
 }
 
 /**
- * A run's caps: for a manifest, its `capabilities.resources.cgroup_memory_bytes`
- * (else mur's 4 GiB) and `cgroup_cpu_percent / 100` cores (else 1); for an
- * installed capsule those defaults; for a roster, the sum over its members, each
- * `source:` member as its manifest and each installed one at those defaults, or
- * `capsules` times the defaults when roster.yaml cannot be read.
+ * A run's caps: the sum over the roster's members, each `source:` member as its manifest
+ * declares (`manifestCaps`) and each installed one at mur's defaults, or `capsules` times the
+ * defaults when roster.yaml cannot be read.
  */
 export function capsOf(roster: RunRoster, capsules: number): Caps {
   const n = Math.max(1, capsules);
-  if (roster.kind === "installed") {
-    return { memoryBytes: MUR_DEFAULT_CGROUP_MEMORY_BYTES, cores: DEFAULT_CORES_PER_CAPSULE, note: INSTALLED_CAPS_NOTE };
+  let members: RosterMember[];
+  try {
+    members = readRoster(roster.file).members;
+  } catch {
+    return { memoryBytes: n * MUR_DEFAULT_CGROUP_MEMORY_BYTES, cores: n * DEFAULT_CORES_PER_CAPSULE, note: ROSTER_CAPS_NOTE };
   }
-  if (roster.kind === "roster") {
-    let members: RosterMember[];
-    try {
-      members = readRoster(roster.file).members;
-    } catch {
-      return { memoryBytes: n * MUR_DEFAULT_CGROUP_MEMORY_BYTES, cores: n * DEFAULT_CORES_PER_CAPSULE, note: ROSTER_CAPS_NOTE };
-    }
-    // The sum over members: a `source:` member's declared limits, read as for a manifest; mur's defaults for the rest.
-    let memoryBytes = 0;
-    let cores = 0;
-    const defaulted: string[] = [];
-    for (const member of members) {
-      const caps = member.form === "source" ? capsOf({ kind: "manifest", manifest: member.manifest }, 1) : null;
-      memoryBytes += caps?.memoryBytes ?? MUR_DEFAULT_CGROUP_MEMORY_BYTES;
-      cores += caps?.cores ?? DEFAULT_CORES_PER_CAPSULE;
-      if (caps === null || caps.note !== undefined) defaulted.push(member.name);
-    }
-    return defaulted.length === 0
-      ? { memoryBytes, cores }
-      : { memoryBytes, cores, note: `${defaulted.length === 1 ? "member" : "members"} ${defaulted.join(", ")} ${defaulted.length === 1 ? "uses" : "use"} mur's defaults: ${MEMBER_DEFAULTS_WHY}` };
+  // The sum over members: a `source:` member's declared limits; mur's defaults for the rest.
+  let memoryBytes = 0;
+  let cores = 0;
+  const defaulted: string[] = [];
+  for (const member of members) {
+    const caps = member.form === "source" ? manifestCaps(member.manifest) : null;
+    memoryBytes += caps?.memoryBytes ?? MUR_DEFAULT_CGROUP_MEMORY_BYTES;
+    cores += caps?.cores ?? DEFAULT_CORES_PER_CAPSULE;
+    if (caps === null || caps.note !== undefined) defaulted.push(member.name);
   }
-  const resources = resourcesOf(roster.manifest);
+  return defaulted.length === 0
+    ? { memoryBytes, cores }
+    : { memoryBytes, cores, note: `${defaulted.length === 1 ? "member" : "members"} ${defaulted.join(", ")} ${defaulted.length === 1 ? "uses" : "use"} mur's defaults: ${MEMBER_DEFAULTS_WHY}` };
+}
+
+/**
+ * One manifest's caps: its `capabilities.resources.cgroup_memory_bytes` (else mur's 4 GiB)
+ * and `cgroup_cpu_percent / 100` cores (else 1); mur's defaults, with a note, when it cannot be read.
+ */
+export function manifestCaps(manifestFile: string): Caps {
+  const resources = resourcesOf(manifestFile);
   if (resources === null) {
     return { memoryBytes: MUR_DEFAULT_CGROUP_MEMORY_BYTES, cores: DEFAULT_CORES_PER_CAPSULE, note: "the manifest could not be read; mur's defaults" };
   }

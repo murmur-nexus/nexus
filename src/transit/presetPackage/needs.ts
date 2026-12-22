@@ -15,7 +15,7 @@ import { declaredDriver, manifestLogin } from "../../harnessLogins.js";
 import { rosterTextMembers } from "../host/install.js";
 import { rosterWrittenMembers } from "../preset/rosterMembers.js";
 import { formatIssue, manifestArtifactPins, presetFileReferences, presetRosterUses, type PresetIssue } from "../preset/index.js";
-import { covers, entryState, leftOutReferenceProblems, type NotPlaced } from "./conditional.js";
+import { covers, entryState, leftOutReferenceProblems, withRosterMembers, type NotPlaced } from "./conditional.js";
 import { resolveCredentials } from "./credentials.js";
 import type { InstallRecord, PackageFile } from "./files.js";
 import { CREDENTIAL_VARIABLE, type PackageParameter, type PackageRequires, type PresetPackage } from "./manifest.js";
@@ -95,10 +95,6 @@ function strings(value: unknown, seen: Set<object> = new Set()): string[] {
   return Object.values(value).flatMap((v) => strings(v, seen));
 }
 
-/** What stands at the YAML path `at` of `doc`; undefined when nothing does. */
-function valueAt(doc: unknown, at: readonly (string | number)[]): unknown {
-  return at.reduce<unknown>((v, key) => (typeof v === "object" && v !== null ? (v as Record<string | number, unknown>)[key] : undefined), doc);
-}
 
 /** The names of the parameter placeholders in the string values of `values`. */
 function placeholdersIn(...values: unknown[]): string[] {
@@ -271,7 +267,8 @@ export function presetNeeds(
     if (state !== "leftOut") continue;
     leftOut.push({ path: entry.path, when: { ...entry.when }, files: listed.files.filter((f) => covers(entry.path, f.rel)).length });
   }
-  const leftOutProblems = leftOutReferenceProblems(references.map((r) => ({ stage: r.stage, track: r.track, field: r.field, rel: relOf(r.abs) })), leftOut);
+  const named = references.map((r) => ({ stage: r.stage, track: r.track, field: r.field, rel: relOf(r.abs) }));
+  const leftOutProblems = leftOutReferenceProblems(withRosterMembers(named, (rel) => files.get(rel)?.bytes.toString("utf8") ?? null), leftOut);
   if (leftOutProblems.length > 0) return refused(leftOutProblems);
   // With a placeholder left in the file, an issue may come from it and go once it has a value.
   if (issues.length > 0 && parameterPlaceholders(files.get(pkg.preset)!.bytes).length === 0) return broken(issues);
@@ -307,19 +304,13 @@ export function presetNeeds(
     problems.push(...pathProblem(rel, isMapping(written) ? placeholdersIn(written.capsule, written.version) : []));
     if (!capsules.some((c) => c.installed === installed)) capsules.push({ manifest: null, installed, driver: null });
   };
-  const presetOpen: unknown = parse(pathsOpen.get(pkg.preset)!, { logLevel: "error" });
-  for (const { stage, track, at, reference } of bound) {
+  for (const { stage, track, reference } of bound) {
     const ref = reference!;
-    if (ref.form === "installed") {
-      addInstalled(pkg.preset, ref.capsule, ref.version, valueAt(presetOpen, [...at, "executor", "roster"]));
-      continue;
-    }
     // A roster is named by its folder or by the roster.yaml in it.
     const named = relOf(ref.abs);
-    const rel = ref.form === "manifest" || path.posix.basename(named) === "roster.yaml" ? named : path.posix.join(named, "roster.yaml");
+    const rel = path.posix.basename(named) === "roster.yaml" ? named : path.posix.join(named, "roster.yaml");
     const file = files.get(rel);
     if (file === undefined) problems.push(`${referenceWhere(stage, track)}: roster ${rel} is not a file of the package ${pkg.dir}`);
-    else if (ref.form === "manifest") addManifest(rel);
     else {
       // The members' forms are read with a stand-in for each parameter with no value, so the file
       // reads whatever those choose; which member a parameter chooses is read from it as written.

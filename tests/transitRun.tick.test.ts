@@ -66,7 +66,7 @@ function find<K extends TickEntry["kind"]>(report: TickReport, kind: K, number?:
 }
 
 function briefingOf(launch: FakeLaunch): string {
-  return launch.kind === "single" ? launch.request.briefing : fs.readFileSync(launch.request.briefingFile, "utf8");
+  return launch.briefing;
 }
 
 function cardOf(launch: FakeLaunch): number {
@@ -129,7 +129,7 @@ test("two cards through Build and Check under max_concurrent_capsules: 1, furthe
 
   assert.equal(maxLive, 1);
   assert.deepEqual(
-    s.launcher.launches.map((l) => [cardOf(l), l.kind === "single" ? l.request.contextId : null]),
+    s.launcher.launches.map((l) => [cardOf(l), l.request.contextId]),
     [
       [1, ctx(c1, "Build")],
       [1, ctx(c1, "Check")],
@@ -141,8 +141,8 @@ test("two cards through Build and Check under max_concurrent_capsules: 1, furthe
   // Each card has its own conversation at a stage, never another card's.
   assert.notEqual(ctx(c1, "Build"), ctx(c2, "Build"));
   const order = [
-    "capsule-starting", "capsule-spawned", "card-claimed", "capsule-done", "card-reported", "card-advanced",
-    "capsule-starting", "capsule-spawned", "card-claimed", "capsule-done", "card-reported", "card-completed",
+    "capsule-starting", "formation-start", "card-claimed", "formation-stop", "card-reported", "card-advanced",
+    "capsule-starting", "formation-start", "card-claimed", "formation-stop", "card-reported", "card-completed",
   ];
   assert.deepEqual(await cardEvents(s.board, c1.cardId), order);
   assert.deepEqual(await cardEvents(s.board, c2.cardId), order);
@@ -152,37 +152,41 @@ test("two cards through Build and Check under max_concurrent_capsules: 1, furthe
     transitions.map((t) => [t.fromStage, t.toStage, t.outcome, t.actor]),
     [["Build", "Check", "advanced", dmn(1)]],
   );
-  assert.equal(transitions[0].sessionId, s.launcher.launches[0].runId.sessionId);
+  assert.equal(transitions[0].formationId, s.launcher.launches[0].runId.formationId);
   const reports = await s.board.listReports(c1.cardId);
   assert.deepEqual(reports.map((r) => [r.stage, r.outcome]), [["Build", "success"], ["Check", "success"]]);
 
   // The workspace is the card's, in the provider's root, and the briefing names it.
-  const single = s.launcher.launches[0];
-  assert.equal(single.kind, "single");
-  assert.equal(single.kind === "single" && single.request.workdir, path.join(s.workspaceRoot, c1.cardId));
-  assert.match(briefingOf(single), new RegExp(`Workspace: ${path.join(s.workspaceRoot, c1.cardId)}`));
+  const launch = s.launcher.launches[0];
+  const workspace = path.join(s.workspaceRoot, c1.cardId);
+  assert.equal(launch.request.workdir, workspace);
+  assert.equal(launch.request.rosterDir, path.join(s.dir, "rosters", "capsule"));
+  assert.match(briefingOf(launch), new RegExp(`Workspace: ${workspace}`));
   const [starting, spawned, claimed, done] = await s.board.listEvents({ cardId: c1.cardId });
-  const manifest = path.join(s.dir, "capsule", "murmur.yaml");
-  assert.deepEqual(starting.payload, { track: "Build", fence: 1, visit: 1, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null, memoryLimit: { bytes: 4 * 1024 ** 3, source: "default" } });
+  const roster = path.join(s.dir, "rosters", "capsule");
+  const memberSettings = [{ name: "lead", entry: true, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null }];
+  const memoryLimit = { bytes: 4 * 1024 ** 3, source: "default" };
+  const formationId = launch.runId.formationId;
+  assert.deepEqual(starting.payload, { track: "Build", fence: 1, visit: 1, roster, members: 1, memberSettings, memoryLimit });
   const { startedAt, readyAt, launchMs, ...ready } = spawned.payload as Record<string, number>;
-  assert.deepEqual(ready, { track: "Build", fence: 1, sessionId: single.runId.sessionId, manifest, model: "stub", modelFrom: "manifest", effort: null, effortFrom: null, thinking: null, thinkingFrom: null, memoryLimit: { bytes: 4 * 1024 ** 3, source: "default" }, sessions: single.sessions });
+  assert.deepEqual(ready, { track: "Build", fence: 1, formationId, roster, members: 1, memberSettings, workspace, contextId: ctx(c1, "Build"), memoryLimit, sessions: launch.sessions });
   assert.equal(launchMs, readyAt - startedAt);
   const { endedAt, ...ended } = done.payload as Record<string, unknown>;
   assert.equal(typeof endedAt, "number");
-  assert.deepEqual(ended, { track: "Build", fence: 1, sessionId: single.runId.sessionId, exitCode: 0, signal: null, stoppedByTransit: null, memoryLimit: { bytes: 4 * 1024 ** 3, source: "default", reached: null } });
+  assert.deepEqual(ended, { track: "Build", fence: 1, formationId, exitCode: 0, signal: null, stoppedByTransit: null, memoryLimit: { ...memoryLimit, reached: null } });
   assert.ok([spawned, claimed, done].every((e) => !e.needsHuman && e.reason === null));
   assert.deepEqual(claimed.payload, {
     track: "Build",
     fence: 1,
     visit: 1,
     daemonId: dmn(1),
-    sessionId: single.runId.sessionId,
-    taskId: "tsk_fake0",
+    formationId,
+    taskId: null,
     contextId: ctx(c1, "Build"),
     deadlineSecs: 300,
     deadlineEnforcedBy: "mur",
-    workspace: path.join(s.workspaceRoot, c1.cardId),
-    report: { sessionId: single.runId.sessionId, stateDir: null, problem: "no report store in this test" },
+    workspace,
+    report: { sessionId: launch.reportSessionId, stateDir: null, problem: "no report store in this test" },
   });
   await s.board.close();
 });
@@ -221,7 +225,7 @@ test("a failed run stalls its card with the reason; a sibling advances; the stal
     signal: null,
     firstError: "error[E-RUN-040]: the task failed",
     stoppedByTransit: null,
-    report: { state: "no-store", sessionId: s.launcher.launches[0].runId.sessionId, path: null, problem: "no report store in this test" },
+    report: { state: "no-store", sessionId: s.launcher.launches[0].reportSessionId, path: null, problem: "no report store in this test" },
     progress: null,
     postConditions: null,
     dropped: [],
@@ -580,7 +584,7 @@ test("the claim's TTL is the deadline plus 60 s; a dropped driver's lease expire
       track: "Build",
       fence: 1,
       daemonId: dmn(1),
-      runId: s.launcher.launches[0].runId.sessionId,
+      runId: s.launcher.launches[0].runId.formationId,
       effect: "stalled",
       status: "stalled",
     },

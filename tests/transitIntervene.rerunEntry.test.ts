@@ -12,7 +12,7 @@ import { openBoard, type BoardService, type StoredCard } from "../src/transit/bo
 import { transitContextId } from "../src/transit/run/contextId.js";
 import { createWorkspaceProvider, type WorkspaceContext, type WorkspaceHandle, type WorkspaceProviderSpec } from "../src/transit/workspace/index.js";
 import { createTickEngine } from "../src/transit/run/index.js";
-import { cli, machineWith, patchPreset, plantClaim, plantEntry, produce, snapshot, stopCapsuleReporting } from "./support/intervene.js";
+import { cli, patchPreset, plantClaim, plantEntry, produce, snapshot } from "./support/intervene.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
 import { NO_REPORT_STORE, PASSING_PREFLIGHT } from "./support/reportStore.js";
 import { dmn, loadTestPreset } from "./support/transitRun.js";
@@ -395,11 +395,12 @@ test("a live run: the dispatch records the entry, and the rerun resets to it onc
     });
     await engine.tick();
     assert.equal(launcher.launches.length, 1);
-    const sessionId = launcher.launches[0].runId.sessionId!;
+    const runId = launcher.launches[0].runId.formationId!;
+    assert.ok(runId.startsWith("frm_"));
     assert.notEqual(head(w), design);
 
     const run = await cli(w.p.dir, ["rerun", "1", "--yes"], {
-      interventions: { workspace: w.workspace, readMachine: async () => machineWith(sessionId), stopCapsule: stopCapsuleReporting("ended") },
+      interventions: { workspace: w.workspace, stopFormation: async (id: string) => ({ stopped: true, lines: [`stopped ${id}`] }) },
     });
     assert.equal(run.code, 0, run.err);
     assert.ok(

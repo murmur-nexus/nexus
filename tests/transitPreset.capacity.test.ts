@@ -13,12 +13,14 @@ after(() => rmSync(DIR, { recursive: true, force: true }));
 const FILE = path.join(DIR, "preset.yaml");
 mkdirSync(path.join(DIR, "capsule"));
 writeFileSync(path.join(DIR, "capsule", "murmur.yaml"), "name: local/fixture\nversion: 0.1.0\n");
+mkdirSync(path.join(DIR, "rosters", "fixture"), { recursive: true });
+writeFileSync(path.join(DIR, "rosters", "fixture", "roster.yaml"), "roster_version: 1\nmembers:\n  - name: fixture\n    source: ../../capsule\n    entry: true\n");
 writeFileSync(path.join(DIR, "brief.md"), "{{card}}\n{{stage_intent}}\n");
 
 function preset(top = "", work = "", done = ""): string {
   return (
     `version: 2\nname: "Capacity"\n${top}stages:\n` +
-    "  - name: Work\n    executor:\n      type: roster\n      roster: { manifest: capsule/murmur.yaml }\n" +
+    "  - name: Work\n    executor:\n      type: roster\n      roster: { path: rosters/fixture }\n" +
     `      template: brief.md\n      stage_intent: "Work."\n    advance_on: executor_success\n${work}` +
     '  - name: Ship\n    executor:\n      type: script\n      apply: "true"\n      reverse: "true"\n    advance_on: executor_success\n' +
     `  - name: Done\n    executor: null\n    advance_on: manual\n${done}`

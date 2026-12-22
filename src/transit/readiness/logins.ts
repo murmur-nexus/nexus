@@ -68,15 +68,12 @@ export function harnessGuidance(driver: string, login: HarnessLogin, problem: Ha
 }
 
 /**
- * Transit's own login findings for one bound capsule, given mur's: for a manifest, its
- * driver's; for a mur roster, each `source:` member's, each message prefixed
- * `member <name> (<manifest>): `. [] for an installed capsule and for a manifest or roster
- * that cannot be read (mur's doctor reports it). `projectDir` shortens a member's manifest path.
+ * Transit's own login findings for one bound roster, given mur's: each `source:` member's
+ * driver's, each message prefixed `member <name> (<manifest>): `. [] for an installed member
+ * and for a roster that cannot be read (mur's doctor reports it). `projectDir` shortens a
+ * member's manifest path.
  */
 export function loginFindings(capsule: BoundCapsule, findings: readonly DoctorFinding[], projectDir?: string): DoctorFinding[] {
-  if (capsule.path === null) return [];
-  if (capsule.kind === "manifest") return manifestLoginFindings(capsule.path, findings);
-  if (capsule.kind !== "roster") return [];
   let read;
   try {
     read = readRoster(path.join(capsule.path, "roster.yaml"));

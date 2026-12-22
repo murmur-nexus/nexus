@@ -22,13 +22,12 @@ function boardTrailer(draft: Pick<Preset, "commitIdentity">): string | null {
 }
 
 /**
- * For each readable manifest an executor binds (its own, or each `source:` member of its mur
- * roster) whose tool-github entry has
- * `allow_merge: true`: a warning when the board has a co-author line and the
+ * For each readable manifest of a `source:` member of an executor's roster whose tool-github
+ * entry has `allow_merge: true`: a warning when the board has a co-author line and the
  * entry sets no `merge_trailer`, or a different one; or when the board has
  * none and the entry still sets one. Each has `field: "commit_identity"`, the
  * stage, the track for a track's executor, and the line of the executor's
- * `roster.manifest` (or `roster.path`) when it can be found.
+ * `roster.path` when it can be found.
  */
 export function mergeTrailerWarnings(draft: Preset, pending: readonly PendingRoster[], sink: IssueSink): PresetIssue[] {
   const trailer = boardTrailer(draft);
@@ -36,19 +35,13 @@ export function mergeTrailerWarnings(draft: Preset, pending: readonly PendingRos
   for (const { scope, executor } of pending) {
     const roster = executor.roster;
     // A mur roster's `source:` members are checked as manifests, each warning at the roster's path.
+    if (roster.file === "") continue;
     let manifests: string[];
-    let at: string;
-    if (roster.kind === "manifest") {
-      manifests = [roster.manifest];
-      at = "manifest";
-    } else if (roster.kind === "roster" && roster.file !== "") {
-      try {
-        manifests = readRoster(roster.file).members.flatMap((m) => (m.form === "source" ? [m.manifest] : []));
-      } catch {
-        continue;
-      }
-      at = "path";
-    } else continue;
+    try {
+      manifests = readRoster(roster.file).members.flatMap((m) => (m.form === "source" ? [m.manifest] : []));
+    } catch {
+      continue;
+    }
     for (const manifest of new Set(manifests)) {
       let text: string;
       try {
@@ -72,7 +65,7 @@ export function mergeTrailerWarnings(draft: Preset, pending: readonly PendingRos
         message = `${manifest} still adds merge_trailer "${m}" when it merges through ${GITHUB_TOOL_ARTIFACT}, though commit_identity sets no co-author`;
       }
       if (message === null) continue;
-      const pos = sink.locate([...scope.base, "executor", "roster", at]);
+      const pos = sink.locate([...scope.base, "executor", "roster", "path"]);
       warnings.push({
         file: sink.file,
         ...(pos === undefined ? {} : { line: pos.line, column: pos.column }),

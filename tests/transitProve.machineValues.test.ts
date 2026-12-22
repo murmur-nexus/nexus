@@ -18,7 +18,7 @@ import { FOUR_STAGES, freshDir, makeProvePackage, removeMade, restoreTmp, useEmp
 const ORIGINAL_HOME = process.env.HOME;
 const HOME = freshDir("nexus-prove-machine-home-");
 process.env.HOME = HOME;
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   process.env.HOME = ORIGINAL_HOME;
@@ -58,11 +58,11 @@ stages:
     advance_on: manual
   - name: Draft
     workspace_provider: { type: tmpdir, config: { root: "{{ param.cache_dir }}/work" } }
-    executor: { type: roster, roster: { manifest: capsule/agent.yaml }, template: templates/brief.md, stage_intent: "Draft it." }
+    executor: { type: roster, roster: { path: rosters/agent }, template: templates/brief.md, stage_intent: "Draft it." }
     advance_on: executor_success
     produces: [doc]
   - name: Review
-    executor: { type: roster, roster: { manifest: capsule/agent.yaml }, template: templates/brief.md, stage_intent: "Review it." }
+    executor: { type: roster, roster: { path: rosters/agent }, template: templates/brief.md, stage_intent: "Review it." }
     advance_on: executor_success
     on_outcome: { rejected: { return_to: Draft } }
   - name: Done
@@ -77,6 +77,8 @@ async function installBoard(): Promise<string> {
     presetText: PRESET_TEXT,
     package: { name: "provemachine", parameters: [{ name: "cache_dir", type: "path", question: "Where is the cache?", default: "~/.cache/pm", create: true }] },
   });
+  // Its stages bind a roster, which preset install takes only from a package that requires a newer mur.
+  fs.appendFileSync(path.join(pkg.dir, "package.yaml"), 'requires: { mur: ">=0.18.0" }\n');
   const project = freshDir("nexus-prove-machine-project-");
   const stdout = new PassThrough();
   const stderr = new PassThrough();

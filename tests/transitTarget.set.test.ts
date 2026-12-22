@@ -31,9 +31,13 @@ const ORIGINAL_MACHINE = process.env.NEXUS_TRANSIT_MACHINE_FILE;
 process.env.NEXUS_TRANSIT_MACHINE_FILE = MACHINE_FILE;
 const LIBRARY = path.join(TMP, "lib");
 writePackage(LIBRARY, "transport", transportPackage());
-writePackage(LIBRARY, "transportcaps", transportCapsulePackage());
+// The roster names the capsule the transport picks; the preset file holds the transport too (in
+// Work's intent), so a change of the setting is a change of the preset file the daemon takes up.
+const transportCaps = transportCapsulePackage();
+transportCaps["preset.yaml"] = (transportCaps["preset.yaml"] as string).replace('stage_intent: "Do the work."', 'stage_intent: "Do the work over {{ param.transport }}."');
+writePackage(LIBRARY, "transportcaps", transportCaps);
 writePackage(LIBRARY, "demo", demoPackage());
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   if (ORIGINAL_MACHINE === undefined) delete process.env.NEXUS_TRANSIT_MACHINE_FILE;
@@ -253,7 +257,7 @@ test("S6: the capsules of the new setting are pinned and checked; a failed pin i
 
   failIn.add("set2-http");
   const first = await ok(set, io);
-  const label = "manifest .nexus/transit/capsules/set2-http/murmur.yaml";
+  const label = "roster .nexus/transit/rosters/work";
   assert.deepEqual(calls.splice(0), ["set2-http"]);
   assert.equal(first.state, "needs-person");
   assert.deepEqual(first.handOver.map((h: HandOverItem) => [h.kind, h.code, h.subject]), [["install", "E-REG-006", label]]);
@@ -263,8 +267,8 @@ test("S6: the capsules of the new setting are pinned and checked; a failed pin i
   failIn.clear();
   const second = await ok(set, io);
   assert.deepEqual(calls.splice(0), ["set2-http"]);
-  assert.deepEqual(second.retried, [{ step: "install", subject: label, what: "mur install --frozen", result: "done", detail: null }]);
-  assert.deepEqual(second.changes, [`pinned the artifacts of ${label} (mur install --frozen) on retry`]);
+  assert.deepEqual(second.retried, [{ step: "install", subject: label, what: "mur install --frozen in ../../capsules/set2-http", result: "done", detail: null }]);
+  assert.deepEqual(second.changes, [`pinned the artifacts of ${label} (mur install --frozen in ../../capsules/set2-http) on retry`]);
   assert.equal(second.state, "ready");
   assert.deepEqual((await ok(set, io)).changes, []);
   assert.deepEqual(calls, [], "nothing unfinished, nothing installed");
@@ -273,7 +277,7 @@ test("S6: the capsules of the new setting are pinned and checked; a failed pin i
   stub.setDoctor("*", { exit: 1, stdout: `${REFUSED_MISSING_ARTIFACT}\n` });
   try {
     const back = await ok(["set", "local", "--board", "s6", "--set", "transport=set1-process"], io);
-    assert.ok(back.changes.includes("pinned the artifacts of manifest .nexus/transit/capsules/set1-process/murmur.yaml (mur install --frozen)"), JSON.stringify(back.changes));
+    assert.ok(back.changes.includes("pinned the artifacts of roster .nexus/transit/rosters/work (mur install --frozen in ../../capsules/set1-process)"), JSON.stringify(back.changes));
     assert.deepEqual(back.retried, []);
     assert.equal(back.readiness.verdict, "refused");
     assert.ok(back.readiness.failed.length > 0);

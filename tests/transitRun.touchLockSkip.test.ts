@@ -73,7 +73,7 @@ async function world(seeds: Seed[]): Promise<World> {
   };
   const endRuns = (title: string, exitCode = 0) => {
     launcher.launches.forEach((l, i) => {
-      if (!l.ended && l.kind === "single" && l.request.briefing.includes(title)) launcher.end(i, { exitCode });
+      if (!l.ended && l.briefing.includes(title)) launcher.end(i, { exitCode });
     });
   };
   const where = async (i: number) => {
@@ -100,7 +100,7 @@ function bypassed(log: readonly TickEntry[], number: number): Extract<TickEntry,
 
 /** How many runs were launched for the card titled `title` (its briefing names it). */
 function launchesFor(w: World, title: string): number {
-  return w.launcher.launches.filter((l) => l.kind === "single" && l.request.briefing.includes(title)).length;
+  return w.launcher.launches.filter((l) => l.briefing.includes(title)).length;
 }
 
 test("(a) skip all: a card skipping every span stage passes a holder with no touch-lock wait and runs nothing there", async () => {

@@ -28,7 +28,7 @@ const ORIGINAL_HOME = process.env.HOME;
 process.env.HOME = path.join(TMP, "home");
 fs.mkdirSync(process.env.HOME);
 const LIBRARY = path.join(TMP, "lib");
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 after(() => {
   stub.restore();
   if (ORIGINAL_MACHINE === undefined) delete process.env.NEXUS_TRANSIT_MACHINE_FILE;
@@ -40,16 +40,17 @@ after(() => {
 
 const manifest = (name: string) =>
   `name: local/${name}\nversion: "0.1.0"\nruntime: capsule\ninference:\n  model: stub\nartifacts:\n  - name: murmur/tool-read\n    runtime: tool\n    version: "0.6.0"\n`;
+const roster = (capsule: string) => `roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/${capsule}\n    entry: true\n`;
 const stage = (name: string, capsule: string, intent: string) => `  - name: ${name}
     executor:
       type: roster
-      roster: { manifest: capsules/${capsule}/murmur.yaml }
+      roster: { path: rosters/${capsule} }
       template: templates/brief.md
       stage_intent: "${intent}"
     advance_on: executor_success
 `;
 const PACKAGE = writePackage(LIBRARY, "twostep", {
-  "package.yaml": 'format: 1\nname: twostep\nversion: "0.1.0"\n',
+  "package.yaml": 'format: 1\nname: twostep\nversion: "0.1.0"\nrequires: { mur: ">=0.18.0" }\n',
   "preset.yaml": `version: 2
 name: "twostep"
 mode: transit
@@ -62,6 +63,8 @@ ${stage("Plan", "planner", "Plan.")}${stage("Work", "worker", "Work.")}  - name:
     executor: null
     advance_on: manual
 `,
+  "rosters/planner/roster.yaml": roster("planner"),
+  "rosters/worker/roster.yaml": roster("worker"),
   "capsules/planner/murmur.yaml": manifest("planner"),
   "capsules/planner/murmur.lock": "lock\n",
   "capsules/worker/murmur.yaml": manifest("worker"),
@@ -75,8 +78,8 @@ const E_REG_006_LINE =
   "error[E-REG-006]: could not look up murmur/tool-read@0.6.0: github:murmur-nexus/murmur-artifacts did not answer — HTTP 502";
 const S1_RUN: PresetInstallRunResult = { exit: 1, stdout: "", stderr: `Resolving murmur/tool-read@0.6.0\n${E_REG_006_LINE}\n  hint: retry later\n${SUMMARY}` };
 const S3_RUN: PresetInstallRunResult = { exit: 1, stdout: "", stderr: SUMMARY };
-const WORKER = "manifest .nexus/transit/capsules/worker/murmur.yaml";
-const PLANNER = "manifest .nexus/transit/capsules/planner/murmur.yaml";
+const WORKER = "roster .nexus/transit/rosters/worker";
+const PLANNER = "roster .nexus/transit/rosters/planner";
 const S2_WHY = `pinning the artifacts of ${WORKER}: mur install --frozen failed: ${E_REG_006_LINE}`;
 
 /** The planner passes with a summary line; the worker gives `worker`. */
@@ -115,7 +118,7 @@ test("S1: the item gives mur's error line, not the summary after it, and the ste
   assert.ok(item.why.includes(E_REG_006_LINE), item.why);
   assert.equal(item.code, "E-REG-006");
   assert.equal(item.subject, WORKER);
-  assert.ok(r.doc.changes.includes(`pinned the artifacts of ${PLANNER} (mur install --frozen)`), JSON.stringify(r.doc.changes));
+  assert.ok(r.doc.changes.includes(`pinned the artifacts of ${PLANNER} (mur install --frozen in ../../capsules/planner)`), JSON.stringify(r.doc.changes));
   assert.ok(!r.doc.changes.some((c: string) => c.startsWith("pinned") && c.includes("worker")), JSON.stringify(r.doc.changes));
 });
 
@@ -176,14 +179,14 @@ test("S7: preset install's failed line carries the same chosen line", async () =
   assert.equal(r.code, 1, r.out + r.err);
   assert.match(
     r.out,
-    /^ {2}failed +manifest \.nexus\/transit\/capsules\/worker\/murmur\.yaml: mur install --frozen: error\[E-REG-006\]: could not look up murmur\/tool-read@0\.6\.0: github:murmur-nexus\/murmur-artifacts did not answer — HTTP 502$/m,
+    /^ {2}failed +roster \.nexus\/transit\/rosters\/worker: mur install --frozen in \.\.\/\.\.\/capsules\/worker: error\[E-REG-006\]: could not look up murmur\/tool-read@0\.6\.0: github:murmur-nexus\/murmur-artifacts did not answer — HTTP 502$/m,
     r.out + r.err,
   );
-  assert.match(r.out, /^ {2}done +manifest \.nexus\/transit\/capsules\/planner\/murmur\.yaml: mur install --frozen$/m);
+  assert.match(r.out, /^ {2}done +roster \.nexus\/transit\/rosters\/planner: mur install --frozen in \.\.\/\.\.\/capsules\/planner$/m);
 
   const none = await presetInstall(S3_RUN, "pi-3");
   assert.equal(none.code, 1, none.out + none.err);
-  assert.match(none.out, /^ {2}failed +manifest \.nexus\/transit\/capsules\/worker\/murmur\.yaml: mur install --frozen: it exited 1 and printed no error line$/m);
+  assert.match(none.out, /^ {2}failed +roster \.nexus\/transit\/rosters\/worker: mur install --frozen in \.\.\/\.\.\/capsules\/worker: it exited 1 and printed no error line$/m);
 });
 
 test("S8: the clone gives git's fatal line, url redacted, or says git printed none", async () => {

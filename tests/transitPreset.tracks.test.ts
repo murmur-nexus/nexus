@@ -176,7 +176,7 @@ test("on_outcome on a track of a fan_out stage", async () => {
 
 test("on_outcome on a script track", async () => {
   const roster =
-    "        executor:\n          type: roster\n          roster: { manifest: capsules/proposer/murmur.yaml }\n" +
+    "        executor:\n          type: roster\n          roster: { path: rosters/proposer }\n" +
     '          template: templates/brief.md\n          stage_intent: "Keep the change."\n';
   const all = await issues(edit([roster, '        executor: { type: script, apply: "git push", reverse: "git revert HEAD" }\n']));
   assert.equal(all.length, 1, JSON.stringify(all));
@@ -185,7 +185,7 @@ test("on_outcome on a script track", async () => {
 
 test("a stage with one track", async () => {
   const style =
-    "      - name: style\n        executor:\n          type: roster\n          roster: { manifest: capsules/proposer/murmur.yaml }\n" +
+    "      - name: style\n        executor:\n          type: roster\n          roster: { path: rosters/proposer }\n" +
     '          template: templates/brief.md\n          stage_intent: "Review the change for style."\n';
   const issue = await issueOn(edit([style, ""]), { stage: "Panel", field: "tracks" });
   assert.equal(issue.message, "a stage with one track is a stage; drop tracks: and give it an executor");

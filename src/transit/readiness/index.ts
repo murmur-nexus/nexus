@@ -20,7 +20,6 @@ export {
   boundCapsules,
   inDoctorFolder,
   manifestSubject,
-  probeRosterYaml,
   shownPath,
   type BoundCapsule,
   type CapsuleAddress,

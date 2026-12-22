@@ -41,7 +41,7 @@ outcome = "success"
 test("--live --deadline 1 stops a judge that never ends: its canary is inconclusive with the deadline problem, exit 1, nothing left", async (t) => {
   const tmp = useEmptyTmp();
   const fake = fakeLauncher();
-  const launcher: RunLauncher = { launchSingle: (req) => fake.launchSingle(req), launchFormation: (req) => fake.launchFormation(req) };
+  const launcher: RunLauncher = { launchFormation: (req) => fake.launchFormation(req) };
   const fx = makeProveFixture({
     stages: FOUR_STAGES,
     cards: {

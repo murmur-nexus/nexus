@@ -1,6 +1,6 @@
-// Projects and readiness reports for the readiness tests: stages whose manifests each
-// live in their own folder as murmur.yaml, as a real board's capsules do, and a
-// `checked` report built from a preset with the verdicts a test names.
+// Projects and readiness reports for the readiness tests: stages that each bind a one member
+// roster (`rosters/<folder>`) whose member is a capsule folder holding murmur.yaml, as a real
+// board's are, and a `checked` report built from a preset with the verdicts a test names.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -8,15 +8,15 @@ import path from "node:path";
 import type { Preset } from "../../src/transit/preset/index.js";
 import { boundCapsules, type AddressReadiness, type DoctorFinding, type ReadinessReport } from "../../src/transit/readiness/index.js";
 import { MISSING_ARTIFACT_FINDING } from "../fixtures/murDoctorJson.js";
-import { makeTracksProject, type TracksProject } from "./transitRun.js";
+import { makeTracksProject, sourceRosterYaml, type TracksProject } from "./transitRun.js";
 
 export const HOST = "host-a";
 
-/** A roster stage on `folder/murmur.yaml`, written verbatim as preset YAML. */
+/** A roster stage on the one member roster `rosters/<folder>` (member `folder/`), written verbatim as preset YAML. */
 export function manifestStage(name: string, folder: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     name,
-    executor: { type: "roster", roster: { manifest: `../../${folder}/murmur.yaml` }, template: "../../templates/brief.md", stage_intent: `Do the ${name} work.` },
+    executor: { type: "roster", roster: { path: `../../rosters/${folder}` }, template: "../../templates/brief.md", stage_intent: `Do the ${name} work.` },
     advance_on: "executor_success",
     ...extra,
   };
@@ -25,19 +25,29 @@ export function manifestStage(name: string, folder: string, extra: Record<string
 export interface ReadinessProject extends TracksProject {
   /** Each capsule folder by name, absolute. */
   folders: Record<string, string>;
+  /** Each one member roster folder (`rosters/<folder>`) by name, real and absolute: what readiness checks. */
+  rosterDirs: Record<string, string>;
 }
 
-/** A project whose stages are written verbatim, with a `<folder>/murmur.yaml` agent manifest for each of `folders`. */
+/**
+ * A project whose stages are written verbatim, with a `<folder>/murmur.yaml` agent manifest for
+ * each of `folders` and the one member roster `rosters/<folder>` that binds it.
+ */
 export function makeReadinessProject(folders: string[], stages: Record<string, unknown>[]): ReadinessProject {
   const project = makeTracksProject({ manifests: [], stages, workspace: "none" });
   const out: Record<string, string> = {};
+  const rosterDirs: Record<string, string> = {};
   for (const folder of folders) {
     const dir = path.join(project.dir, folder);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "murmur.yaml"), `name: local/${folder}\nversion: 0.1.0\ninference:\n  model: stub\n`);
     out[folder] = fs.realpathSync(dir);
+    const rosterDir = path.join(project.dir, "rosters", folder);
+    fs.mkdirSync(rosterDir, { recursive: true });
+    fs.writeFileSync(path.join(rosterDir, "roster.yaml"), sourceRosterYaml(`../../${folder}`));
+    rosterDirs[folder] = fs.realpathSync(rosterDir);
   }
-  return { ...project, folders: out };
+  return { ...project, folders: out, rosterDirs };
 }
 
 /** Build and Review, each on its own murmur.yaml folder, then Done. */

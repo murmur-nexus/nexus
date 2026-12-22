@@ -6,9 +6,11 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 
 import { parse } from "yaml";
 
+import { readRoster } from "../src/transit/preset/rosterMembers.js";
 import { LEARNED_LIMITS_FILE, capsuleKeyOf, type RunRoster } from "../src/transit/resources/index.js";
 import { demandFor } from "../src/transit/run/index.js";
 import { launchMemoryFor } from "../src/transit/run/launchMemory.js";
@@ -42,18 +44,25 @@ async function starting(d: RaiseDriver): Promise<Record<string, unknown>[]> {
   return (await d.board.listEvents({ cardId: d.cardId })).filter((e) => e.kind === "capsule-starting").map((e) => e.payload as Record<string, unknown>);
 }
 
+/** The roster of the installed Build stage, `rosters/build` under `.nexus/transit/`. */
+function buildRoster(project: string): RunRoster {
+  const dir = transitPath(project, "rosters", "build");
+  return { kind: "roster", dir, file: path.join(dir, "roster.yaml") };
+}
+
+/** The memory limit of the lead's manifest in the roster launch `i` ran: the launch copy's, when there is one. */
 function launchedMemory(d: RaiseDriver, i: number): unknown {
   const launch = d.launcher.launches[i]!;
-  assert.equal(launch.kind, "single");
-  const manifest = launch.kind === "single" ? launch.request.manifestPath! : "";
-  return (parse(fs.readFileSync(manifest, "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: unknown } } }).capabilities.resources.cgroup_memory_bytes;
+  const manifest = readRoster(path.join(launch.request.rosterDir, "roster.yaml")).entry;
+  assert.equal(manifest.form, "source");
+  return (parse(fs.readFileSync(manifest.form === "source" ? manifest.manifest : "", "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: unknown } } }).capabilities.resources.cgroup_memory_bytes;
 }
 
 test("A learns 4 GiB; its profile keeps one key; admission expects 4 GiB; copied into B on another host, B's first run starts at 4 GiB", async () => {
   const a = await project("a", 5);
   const d = await raiseDriver(a, { hostGiB: 32 });
   const manifestA = transitPath(a, ...BUILD_MANIFEST.split("/"));
-  const roster: RunRoster = { kind: "manifest", manifest: manifestA };
+  const roster = buildRoster(a);
   const keyBefore = capsuleKeyOf(roster);
   try {
     d.samples.set(pidOf(0), scopeSample(pidOf(0), 2e9, 1));
@@ -67,8 +76,9 @@ test("A learns 4 GiB; its profile keeps one key; admission expects 4 GiB; copied
     d.launcher.end(1, { exitCode: 0, endedAt: d.clock() });
     await d.engine.tick();
 
-    // Both rows, before and after the raise, are under the installed manifest's key.
-    assert.equal(capsuleKeyOf(roster), keyBefore, "the installed manifest was never written");
+    // Both rows, before and after the raise, are under the installed roster's key.
+    assert.equal(capsuleKeyOf(roster), keyBefore, "the installed roster was never written");
+    assert.equal(fs.readFileSync(manifestA, "utf8").includes(String(4 * GiB)), false, "the installed manifest was never written");
     const rows = await d.board.listRunProfiles({ address: "Build", capsuleKey: keyBefore });
     assert.equal(rows.length, 2);
     assert.deepEqual(new Set(rows.map((r) => r.capsuleKey)), new Set([keyBefore]));
@@ -91,7 +101,7 @@ test("A learns 4 GiB; its profile keeps one key; admission expects 4 GiB; copied
   const b = await project("b", 3);
   const manifestB = transitPath(b, ...BUILD_MANIFEST.split("/"));
   assert.equal((parse(fs.readFileSync(manifestB, "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: number } } }).capabilities.resources.cgroup_memory_bytes, GiB);
-  assert.notEqual(capsuleKeyOf({ kind: "manifest", manifest: manifestB }), keyBefore, "B's manifest differs from A's");
+  assert.notEqual(fs.readFileSync(manifestB, "utf8"), fs.readFileSync(manifestA, "utf8"), "B's manifest differs from A's");
   const text = fs.readFileSync(transitPath(a, LEARNED_LIMITS_FILE), "utf8");
   assert.doesNotMatch(text, new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "no path of A's");
   fs.copyFileSync(transitPath(a, LEARNED_LIMITS_FILE), transitPath(b, LEARNED_LIMITS_FILE));
@@ -99,7 +109,8 @@ test("A learns 4 GiB; its profile keeps one key; admission expects 4 GiB; copied
   try {
     await e.engine.tick();
     assert.deepEqual((await starting(e))[0]!.memoryLimit, { bytes: 4294967296, source: "learned" });
-    assert.equal(launchedMemory(e, 0), 4 * GiB, "the copy beside B's manifest holds it");
+    assert.equal(launchedMemory(e, 0), 4 * GiB, "the launch copy of B's roster holds it");
+    assert.notEqual(e.launcher.launches[0]!.request.rosterDir, buildRoster(b).dir, "B's run launched the copy");
     assert.equal((parse(fs.readFileSync(manifestB, "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: number } } }).capabilities.resources.cgroup_memory_bytes, GiB);
   } finally {
     await e.close();

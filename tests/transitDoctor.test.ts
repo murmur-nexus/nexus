@@ -36,8 +36,8 @@ function noBoard(p: ReadinessProject): void {
 function project(review: string, build = READY): ReadinessProject {
   const p = buildReviewProject();
   stub = installMurStub();
-  stub.setDoctor(p.folders.build, { exit: 0, stdout: build });
-  stub.setDoctor(p.folders.review, { exit: review === READY ? 0 : 1, stdout: review });
+  stub.setDoctor(p.rosterDirs.build, { exit: 0, stdout: build });
+  stub.setDoctor(p.rosterDirs.review, { exit: review === READY ? 0 : 1, stdout: review });
   return p;
 }
 
@@ -48,8 +48,8 @@ test("S3: doctor lists both stages, mur's error and Fix: under the refused one, 
   assert.equal(run.err, "");
   assert.deepEqual(run.out.split("\n"), [
     `host ${HOST}  mur ${stub!.bin}  (mur_version "nexus-stub")`,
-    "Build  ready  manifest build/murmur.yaml",
-    "Review  refused  manifest review/murmur.yaml",
+    "Build  ready  roster rosters/build",
+    "Review  refused  roster rosters/review",
     "    error E-RUN-008  murmur/tool-git@0.3.0 — missing",
     "      Fix: mur install murmur/tool-git@0.3.0",
     `1 ready, 1 refused, 0 unchecked of 2 capsule stages and tracks on ${HOST}`,
@@ -74,7 +74,7 @@ test("S3: --json prints exactly one document with mur's findings verbatim, and e
     address: "Build",
     stage: "Build",
     track: null,
-    capsule: { kind: "manifest", label: "manifest build/murmur.yaml", path: path.join(p.folders.build, "murmur.yaml"), dir: p.folders.build },
+    capsule: { kind: "roster", label: "roster rosters/build", path: p.rosterDirs.build, dir: p.rosterDirs.build },
     verdict: "ready",
     errors: [],
     warnings: [],
@@ -90,10 +90,10 @@ test("S3: with both ready, text and JSON say ready and exit 0; a warning prints 
   const run = await doctor("--project", p.dir);
   assert.equal(run.code, 0, run.err);
   assert.deepEqual(run.out.split("\n").slice(1), [
-    "Build  ready  manifest build/murmur.yaml",
+    "Build  ready  roster rosters/build",
     `    warning ${REGISTRY_WARNING_FINDING.code}  ${REGISTRY_WARNING_FINDING.message}`,
     `      Fix: ${REGISTRY_WARNING_FINDING.fix}`,
-    "Review  ready  manifest review/murmur.yaml",
+    "Review  ready  roster rosters/review",
     `2 ready, 0 refused, 0 unchecked of 2 capsule stages and tracks on ${HOST}`,
     "",
   ]);
@@ -109,7 +109,7 @@ test("an unchecked capsule prints its reason and exits 1", async () => {
   const p = project("Doctor says hello\n");
   const run = await doctor("--project", p.dir);
   assert.equal(run.code, 1);
-  assert.ok(run.out.includes("Review  unchecked  manifest review/murmur.yaml: mur doctor --json printed no JSON document\n"), run.out);
+  assert.ok(run.out.includes("Review  unchecked  roster rosters/review: mur doctor --json printed no JSON document\n"), run.out);
   assert.ok(run.out.includes(`1 ready, 0 refused, 1 unchecked of 2 capsule stages and tracks on ${HOST}`), run.out);
 });
 

@@ -1,6 +1,6 @@
 // 57fd6eb5: the ignore lines on docs/content/how-to/set-up-transit-in-a-repository.md do what the
 // page says. The three blocks below are the page's own, verbatim: change both together. Each block is
-// applied to a scratch repository at its starting point, runtime-rust-sdlc is installed into it, a card
+// applied to a scratch repository at its starting point, preset-runtime-rust-sdlc is installed into it, a card
 // file and run data are written, and git must then list the same process files in all three, with no
 // board state, card file, run data or machine file. A `!` line under .nexus/transit/ brings the
 // machine-local manifests back, which is the page's warning.
@@ -24,7 +24,7 @@ export const BLOCK_MURMUR = "/murmur.yaml\n/.nexus/transit/cards/\n/.nexus/trans
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PAGE = path.join(ROOT, "docs", "content", "how-to", "set-up-transit-in-a-repository.md");
-const PACKAGE = path.join(ROOT, "presets", "transit", "runtime-rust-sdlc");
+const PACKAGE = path.join(ROOT, "presets", "transit", "preset-runtime-rust-sdlc");
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-docs-transit-setup-")));
 const HOME = path.join(TMP, "home");
 fs.mkdirSync(path.join(HOME, ".rustup", "toolchains"), { recursive: true });
@@ -44,7 +44,7 @@ after(() => {
 });
 
 const CARD = "crd_0123456789abcdef0123456789abcdef";
-// runtime-rust-sdlc 0.26.0 places both manifest sets; with the CPU and memory limits on auto, worked out on each
+// preset-runtime-rust-sdlc places both manifest sets; with the CPU and memory limits on auto, worked out on each
 // machine, every capsule manifest of each set is a machine file, the shippers' too.
 const MACHINE_MANIFESTS = ["set1-process", "set2-http"].flatMap((set) =>
   ["builder", "planner", "reviewer", "shipper", "verifier"].map((c) => `.nexus/transit/capsules/${set}/${c}/murmur.yaml`),

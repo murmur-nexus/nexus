@@ -232,14 +232,14 @@ are the supported move: they follow this table and the checks below.
 | `board/content.doltlite.creating-<pid>-<hex>` and its `-lock` sidecar | A content file being created, before it is moved into place | stays |
 | `board/leases.sqlite`, with `leases.sqlite-wal` and `leases.sqlite-shm` while it is open | Leases and fences, subscribers and their delivery queues: tied to this host's daemon ids and loopback doors | stays |
 | `board/driver.lock` | The driver lock: pid and start token of a tick, run or daemon on this host | stays |
-| `board/chat-holds/` | One file per card a `nexus transit resume` chat holds open on this host (`<cardId>.json`: pid and start token); the tick claims no held card | stays |
+| `board/chat-holds/` | One file per card a `nexus transit resume` chat of a nexus before 0.6.0 holds open on this host (`<cardId>.json`: pid and start token); the tick claims no held card | stays |
 | `board/gc.json` | When this host last collected the content file's garbage; a missing stamp only makes a collection due | stays |
 | `board/moved-out.json` | Written by `nexus transit board backup --move` on the copy it moved out: that copy refuses every write until the file is deleted by hand | stays |
 | `board/.restore-<pid>-<hex>/` | A restore's content file before it is moved into place | stays |
 | `board/daemon.log` | Output of the daemon `nexus transit target provision` starts for a `local` target's board, and of the preset's `start_command` | stays |
 | `board/content.sqlite` | The content file of a board from before board history. nexus never reads or writes it: a board folder holding it opens, and `content.doltlite` is made beside it | stays |
 | `scripts/crd_*/` | Script stages' output logs | copy: a backup carries them as `scripts/<cardId>/` |
-| `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Manifests nexus writes beside a capsule's at each launch, the copy carrying a preset's `executor.model`, `effort` and `thinking` among them | stays |
+| `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Manifests a nexus before 0.6.0 wrote beside a capsule's at each launch, the copy carrying a preset's `executor.model`, `effort` and `thinking` among them; kept ignored so such files stay out of git | stays |
 | `.gitignore` | Written when absent; process | with the project |
 | `preset.yaml`, `templates/`, `capsules/`, `cards/`, `docs/`, `operators/`, and `scripts/` apart from `scripts/crd_*/` | The board's process (the preset, briefing templates, capsule manifests with their `murmur.lock`, script stages' own scripts) and cards' documents, committed with the project | with the project |
 | `~/.nexus/transit/machine.sqlite` | The machine file: this host's capsule count across boards (`$NEXUS_TRANSIT_MACHINE_FILE` when set) | stays |

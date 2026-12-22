@@ -119,7 +119,7 @@ test("status reports stages, what needs a person, spend, and the daemon and oper
 
 test("a refused capsule stage is in needsYou and leaves state alone", async () => {
   writePackage(LIBRARY, "agent", capsulePackage("agent", []));
-  const stub = installMurStub();
+  const stub = installMurStub({ murVersion: "99.0.0" });
   try {
     const provisioned = await runTarget(["provision", "local", "--board", "st-2", "--preset", "agent"], { ...io, presetInstall: { run: async () => ({ exit: 0, stdout: "", stderr: "" }) } });
     assert.equal(provisioned.code, 0, provisioned.out + provisioned.err);

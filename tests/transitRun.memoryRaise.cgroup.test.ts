@@ -1,8 +1,9 @@
 // f3316fa8 S1: the kernel really kills a run at its memory limit, and the board raises it.
 // A board installed from tests/fixtures/preset-packages/memory-raise on a host of 2 GiB with
 // the default 1 GiB reserve and 2 capsules: Build's `auto` limit is 512 MiB and the host's
-// ceiling 1 GiB. Its "capsule" is tests/support/memoryStandIn.mjs under
-// `systemd-run --user --scope -p MemoryMax=<the launch manifest's limit>`, whose command needs
+// ceiling 1 GiB. Build binds the one member roster rosters/build; its "team" is
+// tests/support/memoryStandIn.mjs under `systemd-run --user --scope -p MemoryMax=<the limit of the
+// launched roster's lead manifest>`, which the raised run reads from the launch copy (d565e242 S9), whose command needs
 // about 700 MiB. No mur and no model; the real cgroupReader samples the scope every 200 ms.
 // Skips, naming why, on a host without delegated user cgroups.
 import { after, test } from "node:test";
@@ -14,7 +15,8 @@ import path from "node:path";
 import { parse } from "yaml";
 
 import { cgroupReader, LEARNED_LIMITS_FILE, readLearnedLimits } from "../src/transit/resources/index.js";
-import type { LaunchedRun, RunEnd, RunLauncher, SingleLaunchRequest } from "../src/transit/run/index.js";
+import { readRoster } from "../src/transit/preset/rosterMembers.js";
+import type { FormationLaunchRequest, LaunchedRun, RunEnd, RunLauncher } from "../src/transit/run/index.js";
 import { hex32 } from "./support/fakeLauncher.js";
 import { GiB, MiB, entriesOf, installedProject, raiseDriver, stubMur, transitPath } from "./support/memoryRaise.js";
 import { makeReportStore, reportFile } from "./support/reportStore.js";
@@ -61,19 +63,26 @@ after(() => {
 
 /**
  * A RunLauncher that runs the stand-in under a transient user scope whose MemoryMax is the
- * `cgroup_memory_bytes` of the manifest it is given: what mur does with a manifest's limit.
- * The stand-in is detached, so it leads a process group its child joins.
+ * `cgroup_memory_bytes` of the roster's lead manifest: what mur does with a member's limit.
+ * `rosters` records each roster folder launched. The stand-in is detached, so it leads a
+ * process group its child joins.
  */
-function scopeLauncher(reports: { stateDir: string }): RunLauncher & { limits: number[] } {
+function scopeLauncher(reports: { stateDir: string }): RunLauncher & { limits: number[]; rosters: string[] } {
   const limits: number[] = [];
+  const rosters: string[] = [];
   let n = 0;
   return {
     limits,
-    async launchSingle(request: SingleLaunchRequest): Promise<LaunchedRun> {
-      const manifest = parse(fs.readFileSync(request.manifestPath!, "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: number } } };
+    rosters,
+    async launchFormation(request: FormationLaunchRequest): Promise<LaunchedRun> {
+      const lead = readRoster(path.join(request.rosterDir, "roster.yaml")).members.find((m) => m.entry);
+      assert.ok(lead !== undefined && lead.form === "source", "a source: lead");
+      const manifest = parse(fs.readFileSync(lead.manifest, "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: number } } };
       const bytes = manifest.capabilities.resources.cgroup_memory_bytes;
       limits.push(bytes);
-      const sessionId = `ses_${hex32(++n)}`;
+      rosters.push(request.rosterDir);
+      const formationId = `frm_${hex32(++n)}`;
+      const sessionId = `ses_${hex32(n)}`;
       const startedAt = Date.now();
       // OOMPolicy=continue: systemd's default for a scope stops the whole unit once the kernel
       // kills a process in it, which would end the stand-in before it reports the kill.
@@ -98,10 +107,10 @@ function scopeLauncher(reports: { stateDir: string }): RunLauncher & { limits: n
       );
       return {
         pid: child.pid ?? null,
-        runId: { sessionId },
-        sessions: [{ member: null, entry: true, sessionId, recordsDir: null, workdirRoot: request.workdir, capsule: "mr-builder", version: "0.1.0" }],
+        runId: { formationId },
+        sessions: [{ member: lead.name, entry: true, sessionId, recordsDir: null, workdirRoot: request.workdir ?? request.rosterDir, capsule: "mr-builder", version: "0.1.0" }],
         reportSessionId: sessionId,
-        taskId: `tsk_${n}`,
+        taskId: null,
         deadlineEnforcedBy: "transit",
         readiness: { startedAt, readyAt: startedAt },
         ended,
@@ -110,9 +119,6 @@ function scopeLauncher(reports: { stateDir: string }): RunLauncher & { limits: n
           await ended;
         },
       };
-    },
-    async launchFormation() {
-      throw new Error("no formation in this test");
     },
   };
 }
@@ -144,10 +150,12 @@ test("S1: the kernel kills Build's command at its 512 MiB auto limit; the board 
     assert.ok(raised, `no raise: ${JSON.stringify(second.entries, null, 2)}`);
     assert.deepEqual([raised.fromBytes, raised.toBytes, raised.rerun], [512 * MiB, GiB, true]);
     assert.equal(entriesOf(second, "dispatched").length, 1, "Build runs again in the same tick");
-    assert.deepEqual(launcher.limits, [512 * MiB, GiB], "at 1 GiB, from the copy beside the manifest");
+    assert.deepEqual(launcher.limits, [512 * MiB, GiB], "at 1 GiB, from the launch copy of the roster");
+    assert.equal(launcher.rosters[0], transitPath(dir, "rosters", "build"));
+    assert.match(path.basename(path.dirname(launcher.rosters[1]!)), /^nexus-roster-[0-9a-f]{24}$/);
 
     const events = await d.board.listEvents({ cardId: d.cardId });
-    const done = events.find((e) => e.kind === "capsule-done")!.payload as { memoryLimit: { bytes: number; source: string; reached: { by: string; oomKills: number; peakBytes: number | null } } };
+    const done = events.find((e) => e.kind === "formation-stop")!.payload as { memoryLimit: { bytes: number; source: string; reached: { by: string; oomKills: number; peakBytes: number | null } } };
     assert.equal(done.memoryLimit.bytes, 512 * MiB);
     assert.equal(done.memoryLimit.source, "auto");
     assert.ok(["cgroup", "both"].includes(done.memoryLimit.reached.by), JSON.stringify(done.memoryLimit));

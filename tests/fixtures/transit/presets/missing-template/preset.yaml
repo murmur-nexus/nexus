@@ -11,7 +11,7 @@ stages:
   - name: Design
     executor:
       type: roster
-      roster: { manifest: ../seven-stages/capsules/coding-agent/murmur.yaml }
+      roster: { path: rosters/coding-agent }
       stage_intent: "Cut one implementable slice from the source specification."
     advance_on: executor_success
 

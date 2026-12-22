@@ -1,4 +1,4 @@
-// 8ae0aeab: a runtime-rust-sdlc contract stays in the clone's ignored .transit/ and on the board, and no pushed commit holds one.
+// 8ae0aeab: a preset-runtime-rust-sdlc contract stays in the clone's ignored .transit/ and on the board, and no pushed commit holds one.
 // The real Route, Guard, Ship and Observe scripts run on the boards of rustSdlcGithub.ts, with a `cargo` that does nothing.
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -43,7 +43,7 @@ function contractWorld(name: string) {
   };
 }
 
-describe("runtime-rust-sdlc contracts", { concurrency: 8 }, () => {
+describe("preset-runtime-rust-sdlc contracts", { concurrency: 8 }, () => {
 test("a card goes from Plan to Observe, its pull request touches no contracts/ path, and the next Plan can read the contract", async () => {
   const w = contractWorld("contract-run");
   commit(w.clone, ".gitignore", "contracts/\n");
@@ -167,10 +167,12 @@ test("a project's own contracts/ folder, and a card that deletes the old contrac
 
 test("the instructions, the stage intents and the planner's grants name the contract where the scripts read it", () => {
   const read = (...p: string[]): string => fs.readFileSync(path.join(PACKAGE, ...p), "utf8");
-  for (const role of ["planner", "builder", "reviewer"]) assert.match(read("capsules", "instructions", `${role}.md`), /`\.transit\/contract\.md`/, role);
+  // Each capsule folder holds its instructions.md; check-manifests.sh proves the two sets' copies the same.
+  const instructions = (role: string): string[] => ["capsules", "set1-process", role, "instructions.md"];
+  for (const role of ["planner", "builder", "reviewer"]) assert.match(read(...instructions(role)), /`\.transit\/contract\.md`/, role);
   assert.match(read("preset.yaml"), /write \.transit\/contract\.md with the outcome criteria/);
-  for (const file of ["preset.yaml", ...["planner", "builder", "reviewer"].map((r) => path.join("capsules", "instructions", `${r}.md`))]) assert.doesNotMatch(read(file), /contracts\/<slug>|git add contracts/, file);
-  for (const heading of ["## Tests that keep", "## What you commit"]) assert.ok(read("capsules", "instructions", "planner.md").split("\n").includes(heading), heading);
+  for (const file of ["preset.yaml", ...["planner", "builder", "reviewer"].map((r) => path.join(...instructions(r)))]) assert.doesNotMatch(read(file), /contracts\/<slug>|git add contracts/, file);
+  for (const heading of ["## Tests that keep", "## What you commit"]) assert.ok(read(...instructions("planner")).split("\n").includes(heading), heading);
   for (const set of ["set1-process", "set2-http"]) {
     for (const role of fs.readdirSync(path.join(PACKAGE, "capsules", set))) {
       const manifest = parseYaml(read("capsules", set, role, "murmur.yaml").replaceAll(/"?\{\{ param\.(\w+) \}\}/g, (m, p) => (m.startsWith('"') ? `"/${p}` : `/${p}`))) as {

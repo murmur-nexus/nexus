@@ -68,25 +68,27 @@ export function checkReportKinds(preset: Preset): ReportKindCheck {
     if (executor.type !== "roster") return;
     const at: KindAddress = { stage: stage.name, track };
     const roster = executor.roster;
-    // A mur roster's report is its lead's: a `source:` lead's manifest is read as one bound directly.
+    // A roster's report is its lead's: a `source:` lead's manifest is read; an installed lead
+    // (its manifest is inside the artifact) or an unreadable roster is listed as unchecked.
     let lead: string | null = null;
-    if (roster.kind === "roster") {
-      try {
-        const entry = readRoster(roster.file).entry;
-        if (entry.form === "source") lead = entry.manifest;
-      } catch {
-        // Unreadable: listed as unchecked below.
-      }
+    let installed: string | null = null;
+    try {
+      const entry = readRoster(roster.file).entry;
+      if (entry.form === "source") lead = entry.manifest;
+      else installed = `${entry.capsule}@${entry.version}`;
+    } catch {
+      // Unreadable: listed as unchecked below.
     }
-    if (roster.kind === "installed" || (roster.kind === "roster" && lead === null)) {
-      const capsule = roster.kind === "installed" ? `${roster.capsule}@${roster.version}` : path.resolve(roster.dir);
-      const key = `${roster.kind}\0${capsule}`;
-      const entry = unchecked.get(key) ?? { form: roster.kind, capsule, addresses: [] };
+    if (lead === null) {
+      const form = installed === null ? "roster" : "installed";
+      const capsule = installed ?? path.resolve(roster.dir);
+      const key = `${form}\0${capsule}`;
+      const entry = unchecked.get(key) ?? { form, capsule, addresses: [] };
       entry.addresses.push(at);
       unchecked.set(key, entry);
       return;
     }
-    const manifest = path.resolve(lead ?? (roster as { manifest: string }).manifest);
+    const manifest = path.resolve(lead);
     const accepts = kindsOf(manifest);
     if (accepts.kind === "open" || accepts.kind === "unreadable") return;
     for (const kind of stage.produces) {

@@ -34,7 +34,7 @@ async function nexus(args: string[], extra: Partial<TransitCliIo> = {}): Promise
   return { code, out, err };
 }
 
-/** S1's project: Build and Review on their own murmur.yaml folders, a card at each, Review refused by the stub. */
+/** S1's project: Build and Review on their own one member rosters, a card at each, Review refused by the stub. */
 async function s1(): Promise<ReadinessProject> {
   const p = buildReviewProject();
   const board = await openBoard({ projectDir: p.dir });
@@ -44,27 +44,27 @@ async function s1(): Promise<ReadinessProject> {
   ]);
   await board.close();
   stub = installMurStub();
-  stub.setDoctor(p.folders.build, { exit: 0, stdout: READY });
-  stub.setDoctor(p.folders.review, { exit: 1, stdout: REFUSED_MISSING_ARTIFACT });
+  stub.setDoctor(p.rosterDirs.build, { exit: 0, stdout: READY });
+  stub.setDoctor(p.rosterDirs.review, { exit: 1, stdout: REFUSED_MISSING_ARTIFACT });
   return p;
 }
 
-const UNREADY_LINE = `unready    card 2  Review  manifest review/murmur.yaml is refused on ${HOST}: E-RUN-008 murmur/tool-git@0.3.0 — missing`;
+const UNREADY_LINE = `unready    card 2  Review  roster rosters/review is refused on ${HOST}: E-RUN-008 murmur/tool-git@0.3.0 — missing`;
 
 test("S1: a preset with one ready and one refused stage claims only the ready stage's cards", async () => {
   const p = await s1();
   const run = await nexus(["tick", "--project", p.dir]);
   assert.equal(run.code, 0, run.err);
   assert.ok(run.out.split("\n").includes(UNREADY_LINE), run.out);
-  assert.ok(run.out.includes(`unready    Review  manifest review/murmur.yaml is refused on ${HOST}: E-RUN-008 murmur/tool-git@0.3.0 — missing\n`), run.out);
-  assert.ok(run.err.includes("Review  refused  manifest review/murmur.yaml\n    error E-RUN-008  murmur/tool-git@0.3.0 — missing\n      Fix: mur install murmur/tool-git@0.3.0\n"), run.err);
+  assert.ok(run.out.includes(`unready    Review  roster rosters/review is refused on ${HOST}: E-RUN-008 murmur/tool-git@0.3.0 — missing\n`), run.out);
+  assert.ok(run.err.includes("Review  refused  roster rosters/review\n    error E-RUN-008  murmur/tool-git@0.3.0 — missing\n      Fix: mur install murmur/tool-git@0.3.0\n"), run.err);
   assert.match(run.out, /dispatched card 1 {2}Build /);
 
   const runs = stub!.runCalls();
   assert.equal(runs.length, 1, "only the Build card was launched");
-  assert.ok(runs[0].some((a) => a.includes(path.join("build", "murmur.yaml"))), runs[0].join(" "));
+  assert.ok(runs[0].some((a) => a === `--roster=${p.rosterDirs.build}`), runs[0].join(" "));
   const doctors = stub!.doctorRuns();
-  assert.deepEqual(doctors.map((d) => d.cwd).sort(), [p.folders.build, p.folders.review].sort());
+  assert.deepEqual(doctors.map((d) => d.cwd).sort(), [p.rosterDirs.build, p.rosterDirs.review].sort());
   assert.ok(doctors.every((d) => d.args.includes("--json")));
 
   const board = await openBoard({ projectDir: p.dir });
@@ -88,7 +88,7 @@ test("S2: why on a held card names the capsule and the first error, from the boa
   assert.equal(text.code, 0, text.err);
   const lines = text.out.split("\n");
   assert.equal(lines[0], "card 2  Review  idle  Review card");
-  assert.match(lines[1], new RegExp(`^held at Review: manifest review/murmur\\.yaml is refused on ${HOST} \\(checked \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC\\)$`));
+  assert.match(lines[1], new RegExp(`^held at Review: roster rosters/review is refused on ${HOST} \\(checked \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC\\)$`));
   assert.equal(lines[2], "    E-RUN-008: murmur/tool-git@0.3.0 — missing");
   assert.equal(lines[3], "    Fix: mur install murmur/tool-git@0.3.0");
   assert.equal(lines.length, 5);
@@ -123,11 +123,11 @@ test("S5: a verdict change goes to the board log once, with the host name", asyn
   const log = await nexus(["log", "--project", p.dir]);
   assert.equal(log.code, 0, log.err);
   const lines = log.out.trimEnd().split("\n");
-  const build = lines.findIndex((l) => / {2}board {2}stage-readiness {2}Build · ready on host-a · capsule manifest build\/murmur\.yaml {2}by dmn_/.test(l));
+  const build = lines.findIndex((l) => / {2}board {2}stage-readiness {2}Build · ready on host-a · capsule roster rosters\/build {2}by dmn_/.test(l));
   const review = lines.findIndex((l) =>
-    / {2}board {2}stage-readiness {2}Review · refused on host-a · capsule manifest review\/murmur\.yaml · E-RUN-008 murmur\/tool-git@0\.3\.0 — missing {2}by dmn_/.test(l),
+    / {2}board {2}stage-readiness {2}Review · refused on host-a · capsule roster rosters\/review · E-RUN-008 murmur\/tool-git@0\.3\.0 — missing {2}by dmn_/.test(l),
   );
-  const content = lines.findIndex((l) => / {2}board {2}preset-content-recorded {2}preset content [0-9a-f]{12} · on host-a · 4 files {2}by dmn_/.test(l));
+  const content = lines.findIndex((l) => / {2}board {2}preset-content-recorded {2}preset content [0-9a-f]{12} · on host-a · 6 files {2}by dmn_/.test(l));
   const claimed = lines.findIndex((l) => l.includes("card-claimed"));
   assert.ok(build >= 0 && review >= 0 && content >= 0, log.out);
   assert.ok(claimed > Math.max(build, review), "the verdicts come before the tick's dispatch events");
@@ -163,7 +163,7 @@ test("S5: a verdict change goes to the board log once, with the host name", asyn
   assert.equal(last.address, "Review");
   assert.equal(last.verdict, "ready");
   assert.equal(last.host, HOST);
-  assert.equal(last.capsule, "manifest review/murmur.yaml");
+  assert.equal(last.capsule, "roster rosters/review");
   assert.deepEqual(last.errors, []);
   assert.deepEqual((readiness[1].payload.errors as { code: string }[]).map((e) => e.code), ["E-RUN-008"]);
 });

@@ -38,7 +38,7 @@ const GiB = 2 ** 30;
 const T0 = 1_790_000_000_000;
 const EMPTY_LIBRARY = path.join(TMP, "library");
 fs.mkdirSync(EMPTY_LIBRARY);
-const SHIPPED = path.resolve(import.meta.dirname, "..", "presets", "transit", "runtime-rust-sdlc");
+const SHIPPED = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 
 const FIRST_LINE = "  a limit is the largest measured peak × 1.5, rounded up to the next 512 MiB or half a core; nothing is changed here";
 
@@ -66,13 +66,18 @@ function roster(ref: string, indent = "    "): string {
   return `${indent}executor:\n${indent}  type: roster\n${indent}  roster: ${ref}\n${indent}  template: templates/briefing.md\n`;
 }
 
+/** A roster.yaml with one `source:` member, the entry. */
+function oneMember(name: string, source: string): string {
+  return `roster_version: 1\nmembers:\n  - name: ${name}\n    source: ${source}\n    entry: true\n`;
+}
+
 const PRESET = `version: 2
 name: "Demo"
 stages:
   - name: Plan
-${roster("{ manifest: capsules/planner/murmur.yaml }")}    advance_on: executor_success
+${roster("{ path: rosters/planner }")}    advance_on: executor_success
   - name: Build
-${roster("{ manifest: capsules/builder/murmur.yaml }")}    advance_on: executor_success
+${roster("{ path: rosters/builder }")}    advance_on: executor_success
   - name: Check
     executor: { type: script, apply: "true", reverse: "true" }
     advance_on: executor_success
@@ -81,8 +86,8 @@ ${roster("{ manifest: capsules/builder/murmur.yaml }")}    advance_on: executor_
     default_track: standard
     tracks:
       - name: standard
-${roster("{ manifest: capsules/reviewer/murmur.yaml }", "        ")}      - name: careful
-${roster("{ manifest: capsules/reviewer/murmur.yaml }", "        ")}    advance_on: executor_success
+${roster("{ path: rosters/reviewer }", "        ")}      - name: careful
+${roster("{ path: rosters/reviewer }", "        ")}    advance_on: executor_success
   - name: Done
     executor: null
     advance_on: manual
@@ -93,7 +98,7 @@ function packageYaml(version = "0.1.0", limits: { memoryMax?: number; cpuMax?: n
   const role = (r: string) =>
     `  - { name: ${r}_memory_bytes, type: integer, min: 536870912, max: ${limits.memoryMax ?? 68719476736}, question: "Memory?", default: 2147483648 }\n` +
     `  - { name: ${r}_cpu_percent, type: integer, min: ${limits.cpuMin ?? 50}, max: ${limits.cpuMax ?? 6400}, question: "CPU?", default: 400 }\n`;
-  return `format: 1\nname: demo\nversion: "${version}"\nparameters:\n  - { name: label, type: text, question: "Label?", default: "64" }\n${["plan", "build", "review"].map(role).join("")}`;
+  return `format: 1\nname: demo\nversion: "${version}"\nrequires: { mur: ">=0.18.0" }\nparameters:\n  - { name: label, type: text, question: "Label?", default: "64" }\n${["plan", "build", "review"].map(role).join("")}`;
 }
 
 const limitsOf = (role: string) => ({ cgroup_memory_bytes: `{{ param.${role}_memory_bytes }}`, cgroup_cpu_percent: `{{ param.${role}_cpu_percent }}` });
@@ -106,6 +111,7 @@ function demoFiles(over: Record<string, string> = {}): Record<string, string> {
     "capsules/planner/murmur.yaml": manifest("planner", limitsOf("plan")),
     "capsules/builder/murmur.yaml": manifest("builder", limitsOf("build")),
     "capsules/reviewer/murmur.yaml": manifest("reviewer", limitsOf("review")),
+    ...Object.fromEntries(["planner", "builder", "reviewer"].map((r) => [`rosters/${r}/roster.yaml`, oneMember(r, `../../capsules/${r}`)])),
     ...over,
   };
 }
@@ -167,7 +173,7 @@ interface Row {
   unmeasured?: string;
 }
 
-/** Records `rows` at `address`, oldest first, for the capsule `ref` names there now. */
+/** Records `rows` at `address`, oldest first, for the roster `ref` names there now. */
 async function measure(project: string, address: string, ref: RunRoster, rows: Row[]): Promise<void> {
   const board = await openBoard({ projectDir: project });
   try {
@@ -194,7 +200,11 @@ async function measure(project: string, address: string, ref: RunRoster, rows: R
   }
 }
 
-const capsule = (project: string, role: string): RunRoster => ({ kind: "manifest", manifest: transit(project, "capsules", role, "murmur.yaml") });
+/** The one member roster that binds `capsules/<role>`, as a run of it is keyed. */
+function capsule(project: string, role: string): RunRoster {
+  const dir = transit(project, "rosters", role);
+  return { kind: "roster", dir, file: path.join(dir, "roster.yaml") };
+}
 
 /** The section's lines without its header, from a `capacity` that exits 0. */
 async function suggestions(project: string, io: Partial<TransitCliIo> = {}, args: string[] = []): Promise<string[]> {
@@ -436,13 +446,18 @@ test("no --set: a manifest the package does not hold, one outside .nexus/transit
   const project = await installed(pkg);
   const builder = transit(project, "capsules/builder/murmur.yaml");
 
-  const outside = path.join(project, "capsules", "own.yaml");
-  fs.mkdirSync(path.dirname(outside));
+  // A roster of the project's own whose member is outside .nexus/transit/.
+  const outside = path.join(project, "capsules", "own", "murmur.yaml");
+  fs.mkdirSync(path.dirname(outside), { recursive: true });
   fs.copyFileSync(builder, outside);
+  writeFiles(project, { "rosters/own/roster.yaml": oneMember("builder", "../../capsules/own") });
   const other = transit(project, "other.yaml");
-  fs.writeFileSync(other, PRESET.replace("capsules/builder/murmur.yaml", "../../capsules/own.yaml"));
+  fs.writeFileSync(other, PRESET.replace("{ path: rosters/builder }", "{ path: ../../rosters/own }"));
+  const own = path.join(project, "rosters", "own");
+  await measure(project, "Build", { kind: "roster", dir: own, file: path.join(own, "roster.yaml") }, [{}]);
+  assert.deepEqual(await buildLines(project, {}, ["--preset", other]), byHand("the package does not hold this manifest", "capsules/own/murmur.yaml"));
+
   await measure(project, "Build", capsule(project, "builder"), [{}]);
-  assert.deepEqual(await buildLines(project, {}, ["--preset", other]), byHand("the package does not hold this manifest", "capsules/own.yaml"));
 
   fs.renameSync(path.join(pkg, "capsules/builder/murmur.yaml"), path.join(pkg, "moved.yaml"));
   assert.deepEqual(await buildLines(project), byHand("the package does not hold this manifest"));
@@ -478,16 +493,17 @@ test("no --set: a literal, part of a value and a parameter that is no integer; a
   assert.ok(lines.at(-1)!.endsWith(" --set build_cpu_percent=450"));
 });
 
-test("an installed capsule and a team: the capsule's limits go into its own manifest, and a team's are each member's", async () => {
+test("an installed member and a team: the member's limits go into its own manifest, and a team's are each member's", async () => {
   const project = freshDir("app");
   writeFiles(transit(project), {
     "templates/briefing.md": "{{ card }}\n",
+    "rosters/agent/roster.yaml": "roster_version: 1\nmembers:\n  - { name: agent, capsule: local/agent, version: 1.2.0, entry: true }\n",
     "rosters/panel/roster.yaml":
       "roster_version: 1\nmembers:\n  - { name: lead, capsule: local/demo-lead, version: 0.1.0, entry: true }\n  - { name: worker, capsule: local/demo-worker, version: 0.1.0 }\n",
-    "preset.yaml": `version: 2\nname: "Demo"\nstages:\n  - name: Work\n${roster("{ capsule: local/agent, version: 1.2.0 }")}    advance_on: executor_success\n  - name: Again\n${roster("{ capsule: local/agent, version: 1.2.0 }")}    advance_on: executor_success\n  - name: Panel\n${roster("{ path: rosters/panel }")}    advance_on: executor_success\n`,
+    "preset.yaml": `version: 2\nname: "Demo"\nstages:\n  - name: Work\n${roster("{ path: rosters/agent }")}    advance_on: executor_success\n  - name: Again\n${roster("{ path: rosters/agent }")}    advance_on: executor_success\n  - name: Panel\n${roster("{ path: rosters/panel }")}    advance_on: executor_success\n`,
   });
   await makeBoard(project);
-  const agent: RunRoster = { kind: "installed", capsule: "local/agent", version: "1.2.0" };
+  const agent = capsule(project, "agent");
   const dir = transit(project, "rosters/panel");
   await measure(project, "Work", agent, [{}]);
   await measure(project, "Again", agent, [{ memory: 1e9, cores: 2000 }]);
@@ -536,7 +552,7 @@ test("a folder with a space is quoted, and the apply line still runs", async () 
   assert.equal(applied.code, 0, applied.err);
 });
 
-test("runtime-rust-sdlc: every capsule address has both settings, under either transport", async () => {
+test("preset-runtime-rust-sdlc: every capsule address has both settings, under either transport", async () => {
   const rustup = path.join(HOME, "rustup");
   fs.mkdirSync(path.join(rustup, "toolchains"), { recursive: true });
   const parameters = new Map(readPackage(SHIPPED).parameters.map((p) => [p.name, p]));

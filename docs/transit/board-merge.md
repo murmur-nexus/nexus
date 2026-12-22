@@ -110,7 +110,7 @@ These use the number:
 | Where | What happens when it changes |
 |---|---|
 | Numbers people typed, wrote down or put in chat, and commands such as `nexus transit mv 4` | They now mean the local card 4 |
-| `presets/transit/runtime-rust-sdlc/scripts/route.sh` | A split writes its children's numbers to `.nexus/transit-run/seals/<card id>.children` and looks them up by number later. After a renumber it watches the wrong cards. It also writes the field `parent=<number>` and the epic `card-<number>` |
+| `presets/transit/preset-runtime-rust-sdlc/scripts/route.sh` | A split writes its children's numbers to `.nexus/transit-run/seals/<card id>.children` and looks them up by number later. After a renumber it watches the wrong cards. It also writes the field `parent=<number>` and the epic `card-<number>` |
 | `observe.sh` in the same preset | Names its evidence folder by number |
 | `{{ card.number }}` in presets, `$number` in scripts, `NEXUS_TRANSIT_CARD_NUMBER`, and briefing titles | New runs get the new number. Text already written keeps the old one |
 | Board commit messages (`card 4 created`) and event payloads such as `card-deleted` | They cannot change. After a merge, two commits can both say `card 4 created` |
@@ -209,7 +209,7 @@ The order matters. Each step can fail, and running the whole thing again is alwa
   cursor (`src/transit/subscriptions/feed.ts`, `src/transit/notify.ts`). A merge adds box events that
   can be older than the cursor.
 - **A preset that stores card numbers watches the wrong card** after a renumber. `route.sh` in
-  `runtime-rust-sdlc` is one. See [question 3](#3-what-breaks-when-a-cards-number-changes).
+  `preset-runtime-rust-sdlc` is one. See [question 3](#3-what-breaks-when-a-cards-number-changes).
 - **`mcc` must change.** `mcc board send` runs `nexus transit target provision`, which makes a new
   board on the box. That board shares no history with the local one, so it cannot be merged. `mcc`
   must send a backup and restore it. `mcc board home` runs `nexus transit target teardown` first,

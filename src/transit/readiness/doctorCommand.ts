@@ -31,7 +31,7 @@ interface DoctorDocument {
     address: string;
     stage: string;
     track: string | null;
-    capsule: { kind: "manifest" | "roster" | "installed"; label: string; path: string | null; dir: string | null };
+    capsule: { kind: "roster"; label: string; path: string; dir: string };
     verdict: "ready" | "refused" | "unchecked";
     errors: unknown[];
     warnings: unknown[];

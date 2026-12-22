@@ -242,7 +242,7 @@ already carries the identity.
 | When origin cannot be read | Nothing is rewritten. The tick prints a `warning` line, once while the same reason repeats. The run's outcome and push are unchanged |
 
 A board that tells its stages apart by commit author, or compares commit hashes made inside a run
-with the branch afterwards, sets `commit_identity: false`. The shipped `runtime-rust-sdlc` preset
+with the branch afterwards, sets `commit_identity: false`. The shipped `preset-runtime-rust-sdlc` preset
 does.
 
 ### Script variables
@@ -440,11 +440,11 @@ workspace_provider: { type: git-clone, config: { depth: 50, fetch: true, start_p
 stages:
   - name: Plan
     rebase_on_start: true
-    executor: { type: roster, roster: { manifest: ../../capsules/plan.yaml }, template: plan.md }
+    executor: { type: roster, roster: { path: rosters/plan }, template: plan.md }
     advance_on: executor_success
   - name: Build
     rebase_on_start: true
-    executor: { type: roster, roster: { manifest: ../../capsules/build.yaml }, template: build.md }
+    executor: { type: roster, roster: { path: rosters/build }, template: build.md }
     advance_on: executor_success
   - name: Prove
     executor: { type: script, apply: "cargo test" }
@@ -812,7 +812,7 @@ stages:
   - name: Triage
     executor:
       type: roster
-      roster: { manifest: capsules/triage/murmur.yaml }
+      roster: { path: rosters/triage }
       template: templates/brief.md
       stage_intent: >
         Write plan.md ending with one line `Track: Build.standard` for common work or
@@ -830,12 +830,12 @@ stages:
     advance_on: executor_success
     tracks:
       - name: standard
-        executor: { type: roster, roster: { manifest: capsules/builder/murmur.yaml }, template: templates/brief.md }
+        executor: { type: roster, roster: { path: rosters/builder }, template: templates/brief.md }
       - name: frontier
-        executor: { type: roster, roster: { manifest: capsules/careful-builder/murmur.yaml }, template: templates/brief.md }
+        executor: { type: roster, roster: { path: rosters/careful-builder }, template: templates/brief.md }
 
   - name: Review
-    executor: { type: roster, roster: { manifest: capsules/reviewer/murmur.yaml }, template: templates/brief.md }
+    executor: { type: roster, roster: { path: rosters/reviewer }, template: templates/brief.md }
     advance_on: executor_success
     on_outcome:
       rejected: { return_to: Build, keep_track: true }   # back to the track that built it
@@ -925,7 +925,7 @@ stage a `rejected` exit with `return_to`, and have its `apply` exit 99:
 ```yaml
 stages:
   - name: Build
-    executor: { type: roster, roster: { manifest: capsules/builder/murmur.yaml }, template: templates/build.md }
+    executor: { type: roster, roster: { path: rosters/builder }, template: templates/build.md }
     advance_on: executor_success
     max_visits: 4
 
@@ -1052,7 +1052,7 @@ deliverable_kinds:
   - { name: code-plan }
 stages:
   - name: Build
-    executor: { type: roster, roster: { manifest: capsules/builder/murmur.yaml }, template: templates/build.md }
+    executor: { type: roster, roster: { path: rosters/builder }, template: templates/build.md }
     advance_on: executor_success
     requires: [code-plan]
     skip_if:
@@ -1099,7 +1099,7 @@ the report's `Track:` line. A skipped Build has no result, so the card enters th
 ```yaml
 stages:
   - name: Build
-    executor: { type: roster, roster: { manifest: capsules/builder/murmur.yaml }, template: templates/build.md }
+    executor: { type: roster, roster: { path: rosters/builder }, template: templates/build.md }
     advance_on: executor_success
     skip_if:
       fields: { kind: proof-gap }
@@ -1311,10 +1311,10 @@ sends the parent straight on to Observe, where it sits until every child is done
 ```yaml
 stages:
   - name: Plan
-    executor: { type: roster, roster: { manifest: capsules/plan/murmur.yaml }, template: templates/brief.md }
+    executor: { type: roster, roster: { path: rosters/plan }, template: templates/brief.md }
     advance_on: executor_success
   - name: Observe
-    executor: { type: roster, roster: { manifest: capsules/observe/murmur.yaml }, template: templates/brief.md }
+    executor: { type: roster, roster: { path: rosters/observe }, template: templates/brief.md }
     advance_on: executor_success
     deps_must_reach_terminal: true
   - name: Done
@@ -1459,7 +1459,7 @@ deliverable_kinds:
   - name: touch-list
 stages:
   - name: Plan
-    executor: { type: roster, roster: { manifest: capsules/plan/murmur.yaml }, template: templates/plan.md }
+    executor: { type: roster, roster: { path: rosters/plan }, template: templates/plan.md }
     advance_on: executor_success
     produces: [touch-list]
     touches_from: touch-list
@@ -1790,7 +1790,7 @@ restart; got "merge"`.
 
 | `type` | Keys |
 |---|---|
-| `roster` | `roster`: one of `{ manifest: <murmur.yaml> }`, `{ capsule: <name>, version: <version> }` or `{ path: <roster folder> }` (a [team](#a-team-stage)). `template`: the briefing template, required. `stage_intent`: text for `{{ '{{stage_intent}}' }}`. `timeout_secs`. `model`, `effort` and `thinking`: the model, reasoning effort and thinking its runs use, with `{ manifest }` only; see [Choosing the model, effort and thinking for a stage or track](#choosing-the-model-for-a-stage-or-track) |
+| `roster` | `roster`: `{ path: <roster folder> }`, the folder holding `roster.yaml`, or that file (a [team](#a-team-stage)). `template`: the briefing template, required. `stage_intent`: text for `{{ '{{stage_intent}}' }}`. `timeout_secs`. The model, effort and thinking are set in `roster.yaml`; see [Choosing the model, effort and thinking for a stage or track](#choosing-the-model-for-a-stage-or-track) |
 | `script` | `apply` and `reverse`: shell scripts run on the host in the card's workspace. `timeout_secs`. `apply` exiting 0 is a success; exiting 99 sends the card back on a stage that [routes its refusal](#sending-a-card-back-from-a-script-stage); any other end stalls the card |
 
 A script runs outside any capsule, with your environment and credentials, so a preset is trusted
@@ -1798,9 +1798,31 @@ like any code in the repository.
 
 ### A team stage { #a-team-stage }
 
-`roster: { path: <folder> }` runs the team that folder's `roster.yaml` declares, with
-`mur run --roster`. It runs as a single capsule does: in any workspace provider, with the card's
+Every model stage binds a roster folder. `roster: { path: <folder> }` runs the team that folder's
+`roster.yaml` declares, with `mur run --roster`: in any workspace provider, with the card's
 conversation, and with its verdict from the report of its lead, the member marked `entry: true`.
+
+A single capsule is a team of one, a `roster.yaml` with one member:
+
+```yaml
+# rosters/agent/roster.yaml
+roster_version: 1
+members:
+  - name: agent
+    source: ../../capsules/agent      # the capsule's folder, relative to this one
+    entry: true
+```
+
+An installed capsule is a member with `capsule:` and `version:` in place of `source:`. The forms
+that named a capsule on the executor are refused, each with the roster to write instead:
+
+| In `preset.yaml` | Refused with |
+|---|---|
+| `roster: { manifest: <murmur.yaml> }` | `roster: { manifest: … } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with one member, source: <that manifest's folder "<folder>", relative to the roster folder> and entry: true, and bind it by roster: { path: <roster folder> }` |
+| `roster: { capsule: <name>, version: <version> }` | `roster: { capsule, version } is removed (ADR 0022): every model stage binds a roster folder. Write a roster.yaml with one member that names capsule: <scope>/<name> and version: <exact version>, with entry: true, and bind it by roster: { path: <roster folder> }; a preset cannot use a published roster yet` |
+| `executor.model`, `executor.effort` or `executor.thinking`, on any executor | `executor.<key> is removed (ADR 0022): the capsule's manifest holds the default (inference.<key>), and a member overrides it in roster.yaml (members[].<key>)` |
+
+A team of several members:
 
 ```yaml
 # rosters/build/roster.yaml
@@ -1832,6 +1854,7 @@ members:
 | `executor.model`, `effort`, `thinking` | Refused: set them on the member in `roster.yaml` |
 | [`nexus transit retry`](cli.md) | Continues the lead's conversation when its manifest is `lifecycle.conversation: threaded` |
 | `nexus transit resume` | Refused: `mur run --roster` takes no `--resume` |
+| A [learned memory limit](cli.md#memory-limits-the-board-learns) | Applies to the lead's manifest, when every member is a `source:` member. Only a kill of the lead raises its limit: a peer killed at its own limit raises nothing. The run launches a copy of the roster under the system temp folder; nothing in the project is written. A roster with an installed member gets no raise |
 | `nexus transit logs` | `formation-start` and `capsule-starting` show each member's model, effort and thinking, and where each came from: `roster`, `manifest`, or `model set by its capsule` |
 | Login, preflight `credentials`, `commit_identity` warnings, provisioning | Read each `source:` member's `murmur.yaml` |
 | Report kinds | Read from the lead's `murmur.yaml` when the lead is a `source:` member |
@@ -1845,134 +1868,69 @@ refuses the run.
 
 ### Choosing the model, effort and thinking for a stage or track { #choosing-the-model-for-a-stage-or-track }
 
-Three keys on a roster executor set what its runs use in place of the manifest's `inference:`
-settings. One manifest can then serve stages and tracks that need different models, or the same
-model at a different effort. Set them on a stage's executor or on a track's executor.
+A capsule's `murmur.yaml` holds its defaults under `inference:`. A roster member sets what that
+member runs with at this stage, key by key, in place of them:
 
-| Key | Replaces | Value |
+| Member key | Replaces | Value |
 |---|---|---|
 | `model` | `inference.model` | A model id |
 | `effort` | `inference.effort` | One word the driver declares for the model, such as `low` or `high` |
 | `thinking` | `inference.thinking` | `enabled` or `disabled` |
 
+One capsule can then serve stages and tracks that need different models, or the same model at a
+different effort: give each its own roster folder naming the same `source:`.
+
+```yaml
+# rosters/careful/roster.yaml
+roster_version: 1
+members:
+  - name: agent
+    source: ../../capsules/agent
+    entry: true
+    model: opus
+    effort: high
+    thinking: enabled
+```
+
 ```yaml
 stages:
-  - name: Build
-    executor: { type: roster, roster: { manifest: capsules/agent/murmur.yaml }, template: templates/brief.md }
-    advance_on: executor_success
-
   - name: Prove
     mode: branch
     default_track: standard
     advance_on: executor_success
     tracks:
       - name: standard
-        executor: { type: roster, roster: { manifest: capsules/agent/murmur.yaml }, template: templates/brief.md }
+        executor: { type: roster, roster: { path: rosters/agent }, template: templates/brief.md }
       - name: careful
-        executor: { type: roster, roster: { manifest: capsules/agent/murmur.yaml }, template: templates/brief.md, model: opus }
-
-  - name: Ship
-    executor: { type: roster, roster: { manifest: capsules/agent/murmur.yaml }, template: templates/brief.md, model: haiku }
-    advance_on: executor_success
+        executor: { type: roster, roster: { path: rosters/careful }, template: templates/brief.md }
 ```
 
-Build and `Prove.standard` run the manifest's own model, `Prove.careful` runs `opus` and Ship runs
-`haiku`. When a stage before Prove picks the track with
+`Prove.standard` runs the manifest's own settings and `Prove.careful` runs `opus` at `effort: high`
+with thinking enabled. When a stage before Prove picks the track with
 [`to_chosen`](#letting-a-run-choose-the-next-track), it picks the model along with it.
 
-`effort` and `thinking` run one manifest cheaply at one stage and carefully at another:
-
-```yaml
-stages:
-  - name: Draft
-    executor: { type: roster, roster: { manifest: capsules/agent/murmur.yaml }, template: templates/brief.md, effort: low }
-    advance_on: executor_success
-
-  - name: Check
-    executor:
-      type: roster
-      roster: { manifest: capsules/agent/murmur.yaml }
-      template: templates/brief.md
-      effort: high
-      thinking: enabled
-    advance_on: executor_success
-```
-
-Draft and Check both run the manifest's model. Draft runs it at `effort: low`; Check runs it at
-`effort: high` with thinking enabled.
-
-What the run keeps of the manifest's own settings:
-
-| The executor sets | `inference.model` | `inference.effort` | `inference.thinking` |
-|---|---|---|---|
-| `model` only | The executor's | Removed | Removed |
-| `model` and `effort` or `thinking` | The executor's | The executor's, else removed | The executor's, else removed |
-| `effort` or `thinking` without `model` | The manifest's | The executor's, else the manifest's | The executor's, else the manifest's |
-| None of them | The manifest's | The manifest's | The manifest's |
-
-An effort word belongs to its model, so a new `model` drops the manifest's `effort` and `thinking`
-unless the executor sets them too.
-
-| Executor | `model:`, `effort:`, `thinking:` |
-|---|---|
-| `roster: { manifest: … }`, the manifest has an `inference:` block | Used |
-| `roster: { manifest: … }`, the manifest has no `inference:` block | Refused: the capsule runs no model |
-| `roster: { capsule: …, version: … }` | Refused: the manifest is inside the installed artifact |
-| `roster: { path: … }` | Refused: set each member's `model`, `effort` and `thinking` in `roster.yaml` |
-| `type: script` | Refused: a script runs no model |
-
-The values:
-
-| Key | Loads | Refused |
-|---|---|---|
-| `model` | After surrounding spaces are trimmed, at most 200 letters, digits and `. _ - : / @ + [ ]`, starting with a letter or digit. `opus`, `sonnet[1m]`, `claude-opus-4-1@20250805`, `zai-org/GLM-5.3` and `gemma4:e2b` all load | Anything else |
-| `effort` | After surrounding spaces are trimmed, one word of at most 64 letters, digits, `-` and `_`, starting with a letter or digit | A blank value, a number, a list, more than one word |
-| `thinking` | `enabled` or `disabled`, as text | Anything else, including YAML `true` and `false` |
-
-A refused value or executor refuses the preset, and every refusal is reported at once:
-
-```text
-preset.yaml:6: stage "Plan", executor.model: model "opus 4" is not a model id: use letters, digits and . _ - : / @ + [ ], start with a letter or digit, and keep it to 200 characters
-preset.yaml:9: stage "Draft", executor.effort: effort "very high" is not one word: use letters, digits, - and _, start with a letter or digit, and keep it to 64 characters
-preset.yaml:14: stage "Check", executor.thinking: thinking must be enabled or disabled; got true
-```
-
-Which effort and thinking values a model takes is up to its driver, and is checked when the run
-starts. `mur` refuses a value the driver does not declare for the model before any request is
-sent, and the card stalls with `mur`'s line, for example:
+A key a member leaves out keeps the manifest's value. Which effort and thinking values a model takes
+is up to its driver, and is checked when the run starts. `mur` refuses a value the driver does not
+declare for the model before any request is sent, and the card stalls with `mur`'s line, for
+example:
 
 ```text
 the run did not start: error[E-RUN-070]: inference.effort is 'turbo', which driver murmur/driver-claude-code@0.15.0 does not take for model 'sonnet'; it takes: low, medium, high, xhigh, max
 ```
 
-A model the driver does not serve fails that run.
+A model the driver does not serve fails that run. nexus writes neither the manifest nor the roster.
 
-When a run starts:
-
-- nexus leaves the manifest as it is. It writes a copy beside it, `<name>.nexus-model-<12 hex>.yaml`,
-  that differs only in those `inference:` settings, and launches the copy. Relative paths and
-  `murmur.lock` resolve as they do for the manifest.
-- The copy's name follows its contents, so editing the manifest or the settings gives a new copy.
-  nexus never deletes a copy. A new board's `.gitignore` lists `*.nexus-model-*.yaml`; on an older
-  board, add that line yourself.
-- When the settings already match the manifest's, the manifest itself launches.
-- If the copy cannot be written, for example because the manifest no longer has an `inference:`
-  block or its folder is read-only, the card stalls before anything starts, with
-  `the manifest with the preset's inference settings could not be prepared: <manifest>: <reason>`.
-- [`nexus transit resume`](cli.md#talking-to-a-cards-capsule) continues a run on the settings it
-  started with.
-
-Each run of a single capsule records the model, effort and thinking it started with, and where each
-came from, `preset` or `manifest`:
+Each run records the model, effort and thinking of every member, and where each came from,
+`roster` or `manifest`. A run records its lead's too:
 
 | Field | Value |
 |---|---|
-| `model`, `effort`, `thinking` | The value the run started with; null when neither the executor nor the manifest set it |
-| `modelFrom`, `effortFrom`, `thinkingFrom` | `preset` or `manifest`; null when the value is |
+| `model`, `effort`, `thinking` | The lead's value; null when neither the roster nor the manifest set it |
+| `modelFrom`, `effortFrom`, `thinkingFrom` | `roster` or `manifest`, or `preset` on a run a nexus before 0.6.0 started; null when the value is |
 
-`nexus transit show --json` reports the six fields on each run. `nexus transit logs` shows them on
-the `capsule-starting` and `capsule-spawned` lines, as `model sonnet (manifest) · effort low (preset)`,
-and `logs --json` prints them in those events' payloads.
+`nexus transit show --json` reports the six fields on each run. `nexus transit logs` shows each
+member's settings on the `capsule-starting` and `formation-start` lines, and `logs --json` prints
+them in those events' `memberSettings`.
 
 ## Briefing placeholders
 
@@ -2243,7 +2201,7 @@ allow: [bash, "{{ '{{ param.programs }}' }}"]   # installed as allow: [bash, pyt
 ### Files placed only for some values
 
 `conditional_files` lists files and folders of the package that `preset install` places only when
-some parameters have given values. A file no entry covers is always placed. `runtime-rust-sdlc`
+some parameters have given values. A file no entry covers is always placed. `preset-runtime-rust-sdlc`
 uses it to let a project leave out one of its two capsule manifest sets, and to place its canary
 kit only on request:
 
@@ -2278,8 +2236,8 @@ not declare, gives a value its type refuses, covers no file of the package, cove
 or covers a file another entry covers too.
 
 An install is refused, and nothing is written, when the preset file, once its parameters are filled
-in, names a roster manifest, roster folder or briefing template that an entry leaves out under the
-values given. The line names the first such file, the entry's condition and the `--set` flags that
+in, names a roster folder, a `source:` member's `murmur.yaml` or a briefing template that an entry
+leaves out under the values given. The line names the first such file, the entry's condition and the `--set` flags that
 place it:
 
 ```
@@ -2287,7 +2245,7 @@ nexus transit preset install: the preset names capsules/set2-http/planner/murmur
 nothing was written
 ```
 
-For `runtime-rust-sdlc` this is a `transport` naming a set that `install_set1_process` or
+For `preset-runtime-rust-sdlc` this is a `transport` naming a set that `install_set1_process` or
 `install_set2_http` leaves out. Fix it by placing the set, or by giving a `transport` that names an
 installed set.
 
@@ -2357,7 +2315,7 @@ nexus transit preset install: my-board 1.0.0 needs mur 0.16.0 or later and this 
 nothing was written
 ```
 
-A package whose preset binds a [team stage](#a-team-stage) must set `mur: ">=0.18.0"` or later:
+Every model stage binds a [team](#a-team-stage), so a package with one must set `mur: ">=0.18.0"` or later:
 0.18.0 is the first `mur` whose `mur run --roster` gives the lead the card's workspace and
 conversation. `preset install` refuses one that does not:
 
@@ -2388,7 +2346,7 @@ A preset proves itself with a `proving/` folder beside its preset file.
 [`nexus transit prove`](cli.md#proving-a-preset) runs it on a throwaway board and lists every
 stage, outcome, loop, cap and gate the canaries exercised and every one they did not. The research
 preset ships one, `presets/transit/research/proving/`, and `preset install` copies it with the
-rest of the package. `runtime-rust-sdlc` places its `proving/` folder only with
+rest of the package. `preset-runtime-rust-sdlc` places its `proving/` folder only with
 `--set proving=true` (see [Files placed only for some values](#files-placed-only-for-some-values)),
 so prove an installed board of it only after installing it that way.
 

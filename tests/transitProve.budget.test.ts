@@ -9,7 +9,7 @@ import path from "node:path";
 import { loadPreset, type Preset } from "../src/transit/preset/index.js";
 import { hasNoWorkspaceBudget, withoutWorkspaceBudgets } from "../src/transit/prove/source.js";
 import { capsule, freshDir, listAll, makeProveFixture, prove, removeMade, restoreTmp, section, useEmptyTmp } from "./support/prove.js";
-import { AGENT_MANIFEST, TEMPLATE } from "./support/transitRun.js";
+import { AGENT_MANIFEST, sourceRosterYaml, TEMPLATE } from "./support/transitRun.js";
 
 after(removeMade);
 afterEach(restoreTmp);
@@ -78,15 +78,17 @@ test("S7: budgets of 1 at board and stage level hold none of three canaries move
 /** `text` as a loadable preset folder's preset.yaml, loaded. */
 async function load(text: string): Promise<Preset> {
   const dir = freshDir("nexus-prove-budget-");
-  fs.mkdirSync(path.join(dir, "capsule"));
-  fs.writeFileSync(path.join(dir, "capsule", "agent.yaml"), AGENT_MANIFEST);
+  fs.mkdirSync(path.join(dir, "capsule", "agent"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "capsule", "agent", "murmur.yaml"), AGENT_MANIFEST);
+  fs.mkdirSync(path.join(dir, "rosters", "agent"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "rosters", "agent", "roster.yaml"), sourceRosterYaml("../../capsule/agent"));
   fs.mkdirSync(path.join(dir, "templates"));
   fs.writeFileSync(path.join(dir, "templates", "brief.md"), TEMPLATE);
   fs.writeFileSync(path.join(dir, "preset.yaml"), text);
   return (await loadPreset(path.join(dir, "preset.yaml"))).preset;
 }
 
-const EXEC = `{ type: roster, roster: { manifest: capsule/agent.yaml }, template: templates/brief.md, stage_intent: Do it. }`;
+const EXEC = `{ type: roster, roster: { path: rosters/agent }, template: templates/brief.md, stage_intent: Do it. }`;
 
 /** Everything a budget is not part of, for "nothing else changed". */
 function shape(p: Preset): unknown {

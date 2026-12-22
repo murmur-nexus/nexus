@@ -36,10 +36,10 @@ export type ReportRead =
 
 export interface RunReportReader {
   /**
-   * Where the run's report store is: the one mur names for the manifest, the installed
-   * capsule, or a mur roster's entry member. `projectDir` is the run's workspace, the same
-   * `--workdir` its launch gets; only an installed capsule's lookup uses it, and a mur roster's
-   * lookup uses the roster's directory instead. Never rejects.
+   * Where the run's report store is: the one mur names for the roster's entry member, a
+   * `source:` member by its manifest, an installed one from the roster's directory.
+   * `projectDir` is the run's workspace, the same `--workdir` its launch gets; the SDK reader
+   * does not need it. Never rejects.
    */
   locate(roster: RunnableRoster, projectDir: string | null): Promise<ReportLocation>;
   /** What session `sessionId` filed at `location`. Never rejects. */
@@ -53,24 +53,14 @@ function message(err: unknown): string {
 /** The RunReportReader over murmur-sdk-ts: `mur run --explain-scope --json` to locate, one file read to read. */
 export function sdkReportReader(opts: { murBinary?: string } = {}): RunReportReader {
   return {
-    async locate(roster, projectDir) {
+    async locate(roster) {
       const murBinary = opts.murBinary === undefined ? {} : { murBinary: opts.murBinary };
       try {
-        if (roster.kind === "roster") {
-          const entry = rosterEntryMember(roster.file);
-          const store =
-            entry.form === "source"
-              ? await resolveReportStore(entry.manifest, murBinary)
-              : await resolveReportStore({ name: entry.capsule, version: entry.version }, { projectDir: roster.dir, ...murBinary });
-          return { stateDir: store.stateDir };
-        }
+        const entry = rosterEntryMember(roster.file);
         const store =
-          roster.kind === "installed"
-            ? await resolveReportStore(
-                { name: roster.capsule, version: roster.version },
-                { ...(projectDir === null ? {} : { projectDir }), ...murBinary },
-              )
-            : await resolveReportStore(roster.manifest, murBinary);
+          entry.form === "source"
+            ? await resolveReportStore(entry.manifest, murBinary)
+            : await resolveReportStore({ name: entry.capsule, version: entry.version }, { projectDir: roster.dir, ...murBinary });
         return { stateDir: store.stateDir };
       } catch (err) {
         if (err instanceof MurCommandNotServedError || err instanceof MurBinaryNotFoundError) {

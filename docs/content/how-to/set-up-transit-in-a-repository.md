@@ -2,7 +2,7 @@
 
 This guide sets up a Transit board for a repository that already exists and already has its own CI.
 One Linux host runs the board. A Mac laptop is the second device: you work there in your own clone
-and reach the board over ssh. The board's preset is the shipped `runtime-rust-sdlc` (see
+and reach the board over ssh. The board's preset is the shipped `preset-runtime-rust-sdlc` (see
 [Put a shipped preset on a board](shipped-presets.md)). The guide answers four questions:
 
 | Question | Answer |
@@ -25,7 +25,7 @@ A board lives on one host at a time: its cards, history, deliverables and log st
 board (see [What another host gets](../concepts/transit.md#what-another-host-gets)). Two clones that
 each run a daemon are two boards, and their cards never meet.
 
-runtime-rust-sdlc's board runs only on Linux, so the Mac cannot run it. These parts of the package
+preset-runtime-rust-sdlc's board runs only on Linux, so the Mac cannot run it. These parts of the package
 need Linux:
 
 | Part | Where | What it needs |
@@ -38,7 +38,7 @@ need Linux:
 
 ## What is committed { #what-is-committed }
 
-Transit keeps a board under `<project>/.nexus/transit/`, and runtime-rust-sdlc keeps its run data
+Transit keeps a board under `<project>/.nexus/transit/`, and preset-runtime-rust-sdlc keeps its run data
 beside it in `<project>/.nexus/transit-run/`. The board's process is committed with the project.
 The board's state, the card files and each machine's own install stay out of git.
 
@@ -53,9 +53,9 @@ The board's state, the card files and each machine's own install stay out of git
 | `proving/` | The canary kit | Not placed unless you give `--set proving=true` |
 | `cards/` | Card files for `nexus transit import` | Ignored by the project's `.gitignore` ([Ignore lines](#ignore-lines)) |
 | `board/` | The board's state: cards, reports, deliverables, events, log and subscribers. Read it through `nexus transit`, never by hand | Ignored by `.nexus/transit/.gitignore` |
-| `scripts/crd_*/`, `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Script stages' logs, and the manifests nexus writes beside a capsule's own when it launches or resumes it. A `.nexus-model-` copy carries a preset's [`model`](../reference/preset.md#choosing-the-model-for-a-stage-or-track), or a memory limit the board learned | Ignored by `.nexus/transit/.gitignore` |
+| `scripts/crd_*/`, `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Script stages' logs, and the manifests a nexus before 0.6.0 wrote beside a capsule's own when it launched or resumed it, with a preset's model or a memory limit the board learned. The ignore lines stay, so such files left in a project stay out of git | Ignored by `.nexus/transit/.gitignore` |
 | `learned-limits.json` | The [memory limits the board learned](../reference/cli.md#memory-limits-the-board-learns) after the kernel killed a run at its `auto` limit. It holds no host fact: copy it into another clone to start that clone's runs at the same limits | Listed in `.git/info/exclude` by `preset install` |
-| `<project>/.nexus/transit-run/` | runtime-rust-sdlc's run data on the board's host: seals, evidence, and each merged card's contract (what had to be true) as `contracts/<card number>.md`. The board never commits that file | Ignored by the project's `.gitignore` |
+| `<project>/.nexus/transit-run/` | preset-runtime-rust-sdlc's run data on the board's host: seals, evidence, and each merged card's contract (what had to be true) as `contracts/<card number>.md`. The board never commits that file | Ignored by the project's `.gitignore` |
 
 A preset that ships no `.gitignore` gets one from the first `nexus transit` command that opens the
 board, listing `board/`, `scripts/crd_*/` and the manifests nexus writes. Transit writes it only when
@@ -128,7 +128,7 @@ preset. `<presets>` is the `presets/transit` folder of a clone of
 `https://github.com/murmur-nexus/nexus`, because the npm package holds no presets:
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project . --no-install
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project . --no-install
 ```
 
 The install asks for each value it cannot find. `github_repo` comes from a github.com `origin`;
@@ -137,7 +137,7 @@ artifacts: this clone never runs the board, and the board's host installs them i
 [Step 2](#provision-the-board-on-the-linux-host).
 
 ```
-nexus transit preset install: runtime-rust-sdlc 0.26.0 into /home/you/src/app/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.27.0 into /home/you/src/app/.nexus/transit (first install)
 parameters
   transport             set1-process                              default
   install_set1_process  true                                      default
@@ -187,15 +187,19 @@ git status --porcelain --untracked-files=all
 ?? .nexus/transit/capsules/github/capsule.wasm
 ?? .nexus/transit/capsules/github/murmur.lock
 ?? .nexus/transit/capsules/github/murmur.yaml
-?? .nexus/transit/capsules/instructions/builder.md
-…
+?? .nexus/transit/capsules/operator-rules.md
+?? .nexus/transit/capsules/set1-process/builder/instructions.md
 ?? .nexus/transit/capsules/set1-process/builder/murmur.lock
 …
 ?? .nexus/transit/capsules/set1-process/verifier/murmur.lock
+?? .nexus/transit/capsules/set2-http/builder/instructions.md
 ?? .nexus/transit/capsules/set2-http/builder/murmur.lock
 …
 ?? .nexus/transit/capsules/set2-http/verifier/murmur.lock
 ?? .nexus/transit/preset.yaml
+?? .nexus/transit/rosters/build/roster.yaml
+…
+?? .nexus/transit/rosters/verify/roster.yaml
 ?? .nexus/transit/scripts/board.conf
 …
 ?? .nexus/transit/templates/verify-briefing.md
@@ -244,7 +248,7 @@ targets:
 Then:
 
 ```bash
-nexus transit target provision local --board app --preset runtime-rust-sdlc --repo https://github.com/acme/app.git
+nexus transit target provision local --board app --preset preset-runtime-rust-sdlc --repo https://github.com/acme/app.git
 ```
 
 [`target provision`](../reference/cli.md#running-a-board-on-a-named-target) clones the project into
@@ -257,7 +261,7 @@ JSON document:
 |---|---|
 | `boardId` | The board's id, such as `brd_01a27847a64273f5b705a72af1305f23` |
 | `project` | The board's folder, such as `/home/you/.nexus/transit/boards/app`. Every board command on the host takes it as `--project` |
-| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed runtime-rust-sdlc 0.26.0 into …/.nexus/transit`, a `pinned the artifacts of manifest …` line for each capsule whose artifacts installed, `created the board brd_…` |
+| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed preset-runtime-rust-sdlc 0.27.0 into …/.nexus/transit`, a `pinned the artifacts of roster …` line for each roster whose members' artifacts installed, `created the board brd_…` |
 | `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown. A limit recorded as `auto` shows `auto`, and is worked out on this host |
 | `state` | `ready`, or `needs-person` with the items under `handOver` |
 
@@ -283,10 +287,10 @@ git -C ~/.nexus/transit/boards/app status --porcelain --untracked-files=all
 nexus transit preset verify --project ~/.nexus/transit/boards/app
 ```
 
-`git status` prints nothing, and verify ends with `matches: 53 files as installed` and exits 0. Do
+`git status` prints nothing, and verify ends with `matches: 64 files as installed` and exits 0. Do
 not edit or commit in this folder: change the process in your own clone, as in Step 1.
 
-Provision installs the runtime-rust-sdlc version that the host's nexus ships. Run the same nexus
+Provision installs the preset-runtime-rust-sdlc version that the host's nexus ships. Run the same nexus
 version on the host as in the clone that made the commit. When the versions differ, the install
 upgrades the board's folder, and `git status` there lists the files it changed, such as
 ` M .nexus/transit/VERSION`; upgrade in your own clone and commit instead.
@@ -314,7 +318,7 @@ fields: checked against the card_fields of /home/you/.nexus/transit/boards/app/.
 ```
 
 The card starts in `Intake`. The [Put a shipped preset on a board](shipped-presets.md) guide lists
-the fields runtime-rust-sdlc's cards take.
+the fields preset-runtime-rust-sdlc's cards take.
 
 ## Step 4 — work from a second device { #work-from-a-second-device }
 
@@ -323,7 +327,7 @@ The Mac keeps its own clone for its own work. It never runs a board command in t
 | In the Mac's clone | What happens |
 |---|---|
 | `nexus transit status --project .` | `no board in …`: the board lives on the host |
-| `nexus transit add … --project .` | Refused: `this machine has no value for verify_dir; run nexus transit preset install runtime-rust-sdlc --project …` |
+| `nexus transit add … --project .` | Refused: `this machine has no value for verify_dir; run nexus transit preset install preset-runtime-rust-sdlc --project …` |
 | `preset install`, then `add` | A second, separate board in that clone, which the host's daemon never sees |
 
 Name the host instead. Create a `~/.nexus/transit/targets.yaml` file on the Mac:
@@ -453,7 +457,7 @@ its tests run.
 | What is committed | `.gitignore` and the files `preset install` places under `.nexus/transit/` that are the same on every machine, `.preset-install.json` included |
 | Machine files | `.preset-install.local.json`, `scripts/machine.conf` and the capsule manifests that name this machine's folders or hold its CPU and memory limits, kept out through `.git/info/exclude` |
 | Not committed | `board/` (cards and their state), `cards/` (card files) and `.nexus/transit-run/`, through the [ignore lines](#ignore-lines). Never a `!` line under `.nexus/transit/` |
-| Where the board runs | One Linux host, in `~/.nexus/transit/boards/<id>/`, made by `nexus transit target provision local --board <id> --preset runtime-rust-sdlc --repo <url>` |
+| Where the board runs | One Linux host, in `~/.nexus/transit/boards/<id>/`, made by `nexus transit target provision local --board <id> --preset preset-runtime-rust-sdlc --repo <url>` |
 | Host setup | mur's AppArmor profile on Ubuntu, a Claude Code login or a setup token, a GitHub token in mur's credentials, and for a private repository a git credential that can read it. Each `handOver` item names a command to run on the host; then run the same `provision` again |
 | Cards | `nexus transit add … --project <board folder>` on the host, or over ssh |
 | Second device | Its own clone for its own work. `targets.yaml` names the host as a `command` target; `nexus transit target status <host> --board <id>` reads the board, `target mv`, `target retry` and `target set` steer it, and `ssh <host> 'nexus transit <command> --project <folder>'` runs the rest |

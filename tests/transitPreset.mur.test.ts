@@ -1,5 +1,5 @@
-// The preset load runs no mur: a mur roster and an installed capsule load with no mur on
-// $PATH, and only their files are checked. Whether mur would run them on this host is
+// The preset load runs no mur: a roster of installed members and one of source members load
+// with no mur on $PATH, and only their files are checked. Whether mur would run them on this host is
 // readiness's (tests/transitReadiness.*.test.ts).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -20,6 +20,14 @@ writeFileSync(
   "roster_version: 1\nmembers:\n  - name: lead\n    capsule: local/demo-lead\n    version: 0.1.0\n    entry: true\n",
 );
 mkdirSync(path.join(DIR, "empty"));
+mkdirSync(path.join(DIR, "capsule"));
+writeFileSync(path.join(DIR, "capsule", "murmur.yaml"), "name: local/judge\nversion: 1.0.0\n");
+const JUDGE = path.join(DIR, "judge");
+mkdirSync(JUDGE);
+writeFileSync(path.join(JUDGE, "roster.yaml"), "roster_version: 1\nmembers:\n  - name: judge\n    source: ../capsule\n    entry: true\n");
+const ADRIFT = path.join(DIR, "adrift");
+mkdirSync(ADRIFT);
+writeFileSync(path.join(ADRIFT, "roster.yaml"), "roster_version: 1\nmembers:\n  - name: lead\n    source: ../nowhere\n    entry: true\n");
 writeFileSync(path.join(DIR, "brief.md"), "{{card}}\n");
 
 /** A preset with one roster stage per `rosters` entry (a flow mapping), each named S1, S2, … */
@@ -58,17 +66,17 @@ async function withoutMur<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-test("S9: a mur roster and an installed capsule load with no mur on $PATH, with no issue and no warning", async () => {
-  const { preset: loaded, warnings } = await withoutMur(() => load(preset("{ path: panel }", "{ capsule: local/judge, version: 1.0.0 }")));
+test("S9: a roster of installed members and one of source members load with no mur on $PATH, with no issue and no warning", async () => {
+  const { preset: loaded, warnings } = await withoutMur(() => load(preset("{ path: panel }", "{ path: judge }")));
   assert.deepEqual(warnings, []);
   const [s1, s2] = loaded.stages;
   assert.ok(s1.work.kind === "single" && s1.work.executor.type === "roster");
   assert.deepEqual(s1.work.executor.roster, { kind: "roster", dir: PANEL, file: path.join(PANEL, "roster.yaml") });
   assert.ok(s2.work.kind === "single" && s2.work.executor.type === "roster");
-  assert.deepEqual(s2.work.executor.roster, { kind: "installed", capsule: "local/judge", version: "1.0.0" });
+  assert.deepEqual(s2.work.executor.roster, { kind: "roster", dir: JUDGE, file: path.join(JUDGE, "roster.yaml") });
 });
 
-test("S9: a missing roster folder, a folder with no roster.yaml, and a missing manifest are still refused at load", async () => {
+test("S9: a missing roster folder, a folder with no roster.yaml, and a member with no manifest are still refused at load", async () => {
   const missing = await withoutMur(() => issues(preset("{ path: gone }")));
   assert.equal(missing.length, 1);
   assert.equal(missing[0].field, "executor.roster.path");
@@ -81,10 +89,13 @@ test("S9: a missing roster folder, a folder with no roster.yaml, and a missing m
     `${JSON.stringify(path.join(DIR, "empty"))} holds no roster.yaml; a mur roster is the directory holding roster.yaml`,
   );
 
-  const manifest = await withoutMur(() => issues(preset("{ manifest: nowhere/murmur.yaml }")));
+  const manifest = await withoutMur(() => issues(preset("{ path: adrift }")));
   assert.equal(manifest.length, 1);
-  assert.equal(manifest[0].field, "executor.roster.manifest");
-  assert.equal(manifest[0].message, `no manifest file at ${JSON.stringify(path.join(DIR, "nowhere", "murmur.yaml"))}`);
+  assert.equal(manifest[0].field, "executor.roster.path");
+  assert.equal(
+    manifest[0].message,
+    `${path.join(ADRIFT, "roster.yaml")}: member lead: source "../nowhere" holds no murmur.yaml (looked for ${path.join(DIR, "nowhere", "murmur.yaml")})`,
+  );
 });
 
 test("S9: the preset loader's mur admission surface is gone", () => {

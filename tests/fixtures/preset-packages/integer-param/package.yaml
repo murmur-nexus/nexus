@@ -1,6 +1,7 @@
 format: 1
 name: integer-param
 version: "0.1.0"
+requires: { mur: ">=0.18.0" }
 description: "A package with whole-number parameters, written into a murmur manifest and a preset as YAML integers."
 parameters:
   - name: cpu_percent

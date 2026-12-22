@@ -23,7 +23,7 @@ const SRC = makeRepo("needs-project");
 const TMP = SRC.parent;
 const ENV = SRC.env;
 const ORIGINAL = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, machine: process.env.NEXUS_TRANSIT_MACHINE_FILE };
-const stub = installMurStub();
+const stub = installMurStub({ murVersion: "99.0.0" });
 process.env.HOME = ENV.HOME;
 const MACHINE_FILE = path.join(TMP, "machine", "machine.sqlite");
 fs.mkdirSync(path.dirname(MACHINE_FILE));
@@ -52,7 +52,7 @@ const MANIFEST = (driver: string, transport: string, gateway = ""): string =>
   `name: local/agent\nversion: "0.1.0"\nruntime: capsule\nartifacts:\n  - name: murmur/${driver}\n    runtime: driver\n    version: "1.0.0"\n${gateway}` +
   `inference:\n  transport: ${transport}\n  model: stub\n  driver: { artifact: murmur/${driver} }\n`;
 
-/** One stage, on the manifest `transport` names; an extra script capsule under `extra` and `level`. */
+/** One stage, whose roster's member is the manifest `transport` names; an extra script capsule under `extra` and `level`. */
 const PACKAGE: PackageFiles = {
   "package.yaml": `format: 1
 name: shop
@@ -71,6 +71,7 @@ conditional_files:
   - path: capsules/level/
     when: { level: 3 }
 script_capsules: [capsules/extra/murmur.yaml, capsules/level/murmur.yaml]
+requires: { mur: ">=0.18.0" }
 `,
   "preset.yaml": `version: 2
 name: "Shop"
@@ -83,7 +84,7 @@ stages:
   - name: Work
     executor:
       type: roster
-      roster: { manifest: "capsules/{{ param.transport }}/murmur.yaml" }
+      roster: { path: rosters/work }
       template: templates/brief.md
       stage_intent: "Do the work."
     advance_on: executor_success
@@ -91,6 +92,7 @@ stages:
     executor: null
     advance_on: manual
 `,
+  "rosters/work/roster.yaml": "roster_version: 1\nmembers:\n  - name: lead\n    source: ../../capsules/{{ param.transport }}\n    entry: true\n",
   "capsules/set1-process/murmur.yaml": MANIFEST("driver-claude-code", "process"),
   "capsules/set2-http/murmur.yaml": MANIFEST("driver-anthropic", "http", "    gateway:\n      endpoint: https://api.anthropic.com\n      api_key: ${ANTHROPIC_API_KEY}\n"),
   "capsules/extra/murmur.yaml": 'name: local/extra\nversion: "0.1.0"\nruntime: capsule\n',
@@ -381,7 +383,7 @@ const provision = async (board: string, ...args: string[]) => {
 };
 const entry = (doc: any, name: string) => doc.parameters.find((p: any) => p.name === name);
 const installedRecord = (board: string) => JSON.parse(fs.readFileSync(path.join(BOARDS, board, RECORD_PATH), "utf8"));
-const installedPreset = (board: string) => fs.readFileSync(path.join(BOARDS, board, ".nexus/transit/preset.yaml"), "utf8");
+const installedRoster = (board: string) => fs.readFileSync(path.join(BOARDS, board, ".nexus/transit/rosters/work/roster.yaml"), "utf8");
 const targetFile = (board: string) => path.join(BOARDS, board, ".nexus/transit/board/target.json");
 
 test("S12, S13: provision installs what needs --repo reported, and shows the values it took from the repository", async () => {
@@ -393,7 +395,7 @@ test("S12, S13: provision installs what needs --repo reported, and shows the val
 
   const first = await provision("n1", "--repo", p.url);
   assert.equal(installedRecord("n1").values.transport, "set2-http");
-  assert.match(installedPreset("n1"), /capsules\/set2-http\/murmur\.yaml/);
+  assert.match(installedRoster("n1"), /source: \.\.\/\.\.\/capsules\/set2-http$/m);
   const expected = [
     { name: "transport", source: "recorded", value: "set2-http" },
     { name: "extra", source: "recorded", value: true },
@@ -415,7 +417,7 @@ test("S12, S13: --set wins in both, and no --set or default value is shown", asy
   assert.equal(brief(await printed(["--repo", p.url, ...sets])), PROCESS);
   const r = await provision("n2", "--repo", p.url, ...sets);
   assert.equal(installedRecord("n2").values.transport, "set1-process");
-  assert.match(installedPreset("n2"), /capsules\/set1-process\/murmur\.yaml/);
+  assert.match(installedRoster("n2"), /source: \.\.\/\.\.\/capsules\/set1-process$/m);
   assert.deepEqual(entry(r.doc, "transport"), { name: "transport", source: "set" });
   assert.deepEqual(entry(r.doc, "label"), { name: "label", source: "set" });
   assert.deepEqual(entry(r.doc, "extra"), { name: "extra", source: "default" });

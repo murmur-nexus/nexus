@@ -11,7 +11,7 @@ import { cardsDir } from "../src/transit/cards/index.js";
 import { createTickEngine } from "../src/transit/run/index.js";
 import { createWorkspaceProvider } from "../src/transit/workspace/index.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
-import { assertAgrees, cli, machineWith, produce, stopCapsuleReporting } from "./support/intervene.js";
+import { assertAgrees, cli, produce } from "./support/intervene.js";
 import { NO_REPORT_STORE } from "./support/reportStore.js";
 import { dmn, loadTestPreset, makeRunProject, seedCards } from "./support/transitRun.js";
 
@@ -28,7 +28,7 @@ test("S12: archive stops the run first; delete tears down, refuses unattended, a
     const launcher = fakeLauncher();
     const engine = await createTickEngine({ reports: NO_REPORT_STORE, board, preset, projectDir: p.dir, launcher, daemonId: dmn(1) });
     await engine.tick();
-    const sessionId = launcher.launches[0].runId.sessionId!;
+    const formationId = launcher.launches[0].runId.formationId!;
 
     const provider = (await createWorkspaceProvider({ type: "tmpdir", config: { root: p.workspaceRoot } }, { projectDir: p.dir }))!;
     const { handle } = await provider.provision({ cardId: doomed.cardId, stage: "Review" });
@@ -44,14 +44,19 @@ test("S12: archive stops the run first; delete tears down, refuses unattended, a
 
     const asked: string[] = [];
     const archive = await cli(p.dir, ["archive", "1", "--yes"], {
-      interventions: { readMachine: async () => machineWith(sessionId), stopCapsule: stopCapsuleReporting("ended", asked) },
+      interventions: {
+        stopFormation: async (id: string) => {
+          asked.push(id);
+          return { stopped: true, lines: [`stopped ${id}`] };
+        },
+      },
     });
     assert.equal(archive.code, 0, archive.err);
-    assert.deepEqual(asked, [sessionId]);
+    assert.deepEqual(asked, [formationId]);
     // Card 1's dispatch provisioned a tmpdir workspace; archive removes it once the run has stopped.
     const runningWs = provider.locate({ cardId: running.cardId, stage: "Work" }).path;
     assert.ok(archive.out.includes(`  remove workspace ${runningWs} (tmpdir) and everything in it\n`), archive.out);
-    assert.ok(archive.out.endsWith(`stopped ${sessionId}\ncard 1 archived; its deliverables and notes stay\nworkspace ${runningWs} removed\n`), archive.out);
+    assert.ok(archive.out.endsWith(`stopped ${formationId}\ncard 1 archived; its deliverables and notes stay\nworkspace ${runningWs} removed\n`), archive.out);
     assert.equal(fs.existsSync(runningWs), false);
     assert.notEqual((await board.findCard({ cardId: running.cardId }))!.archivedAt, null);
     assert.doesNotMatch((await cli(p.dir, ["status"])).out, /card 1 /);

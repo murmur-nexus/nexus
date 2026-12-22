@@ -366,20 +366,14 @@ The read commands, such as `status` and `show`, work on any nexus.
 
 #### Which capsules can start on this host
 
-`mur doctor` decides whether a stage's capsule can start on this host. Nexus runs
-`mur doctor --json` once for each capsule the preset binds and acts on its verdict. Everything
+`mur doctor` decides whether a stage's team can start on this host. Nexus runs
+`mur doctor --json` once in each roster folder the preset binds and acts on its verdict. Everything
 doctor checks counts: a missing artifact, the WIT level, the host's declared needs, a variable the
 capsule needs and this shell does not set, the process harness and its login, and a containment
 floor this host cannot reach.
 
-Doctor runs from the folder the capsule runs from, at most four at once, 60 s each:
-
-| The stage or track runs | Doctor runs in |
-|---|---|
-| A manifest named `murmur.yaml` | That manifest's folder |
-| A manifest with another name | A temporary folder holding a copy named `murmur.yaml`, removed afterwards |
-| A mur roster | The roster's folder |
-| An installed capsule | A temporary folder holding a one-member `roster.yaml` naming it, removed afterwards |
+Doctor runs in the roster's folder, at most four at once, 60 s each, and checks every member,
+`source:` and installed alike.
 
 Every stage and track that runs a capsule gets that capsule's verdict:
 
@@ -415,7 +409,7 @@ long-lived token:
 
 1. Run `claude setup-token` on a machine where you can sign in. It prints the token.
 2. On the host that runs the board, export it: `export CLAUDE_CODE_OAUTH_TOKEN=<token>`.
-3. List the name in each Claude Code capsule's manifest. `runtime-rust-sdlc`'s manifests and the
+3. List the name in each Claude Code capsule's manifest. `preset-runtime-rust-sdlc`'s manifests and the
    one [`operator init`](#writing-an-operator-capsule) writes for `claude-subscription` already
    list it:
 
@@ -441,8 +435,8 @@ uses it stalls its card with `E-RUN-033` and the API's error.
 ```console
 $ nexus transit doctor
 host build-01  mur /home/me/.cargo/bin/mur  (mur_version "0.11.0-dev")
-Build  ready  manifest capsules/build/murmur.yaml
-Review  refused  manifest capsules/review/murmur.yaml
+Build  ready  roster rosters/build
+Review  refused  roster rosters/review
     error E-RUN-008  murmur/tool-git@0.3.0 — missing
       Fix: mur install murmur/tool-git@0.3.0
 1 ready, 1 refused, 0 unchecked of 2 capsule stages and tracks on build-01
@@ -454,8 +448,8 @@ mur printed them. Nexus's [login findings](#harness-logins) follow doctor's, in 
 ```console
 $ nexus transit doctor
 host build-01  mur /home/me/.cargo/bin/mur  (mur_version "0.16.0")
-Build  ready  manifest build/murmur.yaml
-Verify  refused  manifest verify/murmur.yaml
+Build  ready  roster rosters/build
+Verify  refused  roster rosters/verify
     error E-RUN-064  codex is not logged in for this user: codex is not signed in: run `codex login` as the user mur runs as
       Fix: log the harness in as this user on this host — the process driver's reason above says how
     error nexus-login  Codex (murmur/driver-codex-cli): not logged in as the user transit runs as; run `codex login`
@@ -519,7 +513,7 @@ quiet.
 [log](#the-boards-log) records each change of verdict, with the host:
 
 ```console
-2026-11-08 14:02:07 UTC  tick dmn_… pid 4242  board  stage-readiness  Review · refused on build-01 · capsule manifest capsules/review/murmur.yaml · E-RUN-008 murmur/tool-git@0.3.0 — missing  by dmn_…
+2026-11-08 14:02:07 UTC  tick dmn_… pid 4242  board  stage-readiness  Review · refused on build-01 · capsule roster rosters/review · E-RUN-008 murmur/tool-git@0.3.0 — missing  by dmn_…
 2026-11-08 14:02:07 UTC  tick dmn_… pid 4242  board  preset-content-recorded  preset content 6f917196971f · on build-01 · 4 files  by dmn_…
 ```
 
@@ -561,10 +555,8 @@ replace the `mur` binary at the same path, restart the daemon.
 
 ##### Commands a capsule stage needs
 
-| A stage that runs | Needs |
-|---|---|
-| A manifest or an installed capsule | `mur run --json`, `mur ps --json`, `mur token`, `mur run --explain-scope --json`, `mur doctor --json` |
-| A mur roster | `mur run --roster --json`, `mur ps --json`, `mur token`, `mur run --explain-scope --json`, `mur doctor --json` |
+Every model stage runs a roster, and needs `mur run --roster --json`, `mur ps --json`, `mur token`,
+`mur run --explain-scope --json` and `mur doctor --json`. Script stages need none.
 
 Loading a preset runs no `mur`: a capsule `mur doctor` refuses holds only its own stages, and a
 preset that does not load leaves a running daemon on the preset loaded before.
@@ -591,7 +583,7 @@ picks up any edit to it. The package format is in
 | `--no-install` | Skips the artifacts. Run `mur install` in each capsule folder later |
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --set allow_merge=false
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --set allow_merge=false
 nexus transit preset install ./my-preset --project ~/src/app --yes
 ```
 
@@ -600,7 +592,7 @@ value or writes a file, also with `--no-install`. When one is too low, missing o
 refuses and exits 1:
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.23.0 needs mur 0.16.0 or later and this one is 0.15.0.
+nexus transit preset install: preset-runtime-rust-sdlc 0.27.0 needs mur 0.18.0 or later and this one is 0.17.0.
 nothing was written
 ```
 
@@ -676,8 +668,8 @@ value. The first source that gives a variable wins:
 Nothing is asked at a terminal. Two boards on one machine can read two tokens:
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project ~/src/app
-nexus transit preset install <presets>/runtime-rust-sdlc --project ~/src/forge-app --credential github=GITHUB_TOKEN_FORGE
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project ~/src/app
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project ~/src/forge-app --credential github=GITHUB_TOKEN_FORGE
 ```
 
 The variable must be a name mur reads in a `${…}` reference: upper-case letters, digits and `_`,
@@ -698,7 +690,7 @@ not set never stops the install and never changes its exit code: the `credential
 #### What it prints
 
 ```text
-nexus transit preset install: runtime-rust-sdlc 0.26.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.27.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -716,7 +708,7 @@ git
   excluded  /.nexus/transit/scripts/machine.conf.new
   excluded  /.nexus/transit/**/.murmur/
 artifacts
-  done      manifest .nexus/transit/capsules/set1-process/planner/murmur.yaml: mur install --frozen
+  done      roster .nexus/transit/rosters/plan: mur install --frozen in ../../capsules/set1-process/planner
 readiness
   <the doctor report>
 left to do
@@ -730,7 +722,7 @@ left to do
 | `credentials` | Only when the package declares a credential. Each credential, its variable, where the variable came from (`--credential`, `recorded` or `default`) and `set` or `not set`. `forgotten <name>` for a recorded credential the new version no longer declares |
 | `files` | One line per file (below), `created <dir>` for each folder a `create: true` path parameter made, then `not placed <path> (<n> files): placed only when <condition>` for each [`conditional_files`](preset.md#files-placed-only-for-some-values) entry these values leave out |
 | `git` | The lines added to the repository's `.git/info/exclude` (`excluded  <line>`), or `nothing to exclude: <file> already holds every line`. `tracked   <path>` for each machine file git already tracks. `not a git repository: <dir>; nothing excluded` outside git, or one `warning:` line when git or the exclude file fails; neither changes the exit code |
-| `artifacts` | Per capsule: `done`, `failed` with the [error line](#install-error-line) of the command that failed, or `to do` with the reason. The commands are `mur install --frozen` in a manifest folder with a `murmur.lock`, `mur install` without one, `mur install -g <capsule>@<version>` for an installed capsule |
+| `artifacts` | Per roster: `done`, `failed` with the [error line](#install-error-line) of the command that failed, or `to do` with the reason. For each `source:` member, `mur install --frozen in <source>` when its folder has a `murmur.lock`, `mur install in <source>` without one; for an installed member, `mur install -g <capsule>@<version>` |
 | `readiness` | The preset's load warnings, then the [deliverable kinds check](#deliverable-kinds-a-capsule-can-file), then the `doctor` report |
 | `left to do` | A `git -C <project> rm --cached -- <paths>` line when git tracks a machine file, then the package's own steps, a `mur config set -g credentials.<VARIABLE> <…>` command for each credential that is not set, one fix per manifest the kinds check warned about, then the `Fix:` line of each readiness error |
 
@@ -738,8 +730,8 @@ left to do
 
 A capsule files a stage's deliverables through `murmur/tool-report`. When its manifest's tool-report
 entry lists `config.deliverables.kinds`, tool-report refuses a report naming any other kind. The
-install checks every capsule manifest bound to a stage that lists `produces`, and prints one warning
-per manifest and kind it cannot file, naming each stage and track that needs it:
+install checks the lead's manifest of every roster bound to a stage that lists `produces`, and
+prints one warning per manifest and kind it cannot file, naming each stage and track that needs it:
 
 ```text
 readiness
@@ -755,8 +747,9 @@ left to do
 | Has a `deliverables.kinds` that is not a non-empty list of kind names | `its tool-report's deliverables.kinds is not a list of kind names, which tool-report refuses as config_invalid` | `fix deliverables.kinds in the tool-report entry of <manifest>: a list of kind names, <kinds> among them` |
 | Has no `config:`, or no `deliverables.kinds` | Nothing: it accepts every kind | — |
 
-A stage bound to an installed capsule (`capsule:` and `version:`) or to a mur roster gets an
-`unchecked:` line instead, because its tool-report entry is not in a manifest file the board holds:
+A stage whose roster's lead is an installed capsule (`capsule:` and `version:`), or whose
+`roster.yaml` cannot be read, gets an `unchecked:` line instead, because its tool-report entry is not
+in a manifest file the board holds:
 
 ```text
 unchecked: capsule demo/team@0.1.0 (stage "Ship", track "team"): transit reads tool-report kinds from a manifest file only
@@ -846,7 +839,7 @@ starts with the project's folder.
 runs the same command after cloning:
 
 ```bash
-nexus transit preset install <presets>/runtime-rust-sdlc --project ~/src/tally
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project ~/src/tally
 ```
 
 It reuses the committed values (shown as `recorded`), gives each machine value from `--set`, an
@@ -856,7 +849,7 @@ the preset refuses with a line naming that command, and `preset verify` lists th
 `missing`:
 
 ```text
-/home/bob/src/tally/.nexus/transit/preset.yaml: (machine): this machine has no value for verify_dir; run nexus transit preset install runtime-rust-sdlc --project /home/bob/src/tally
+/home/bob/src/tally/.nexus/transit/preset.yaml: (machine): this machine has no value for verify_dir; run nexus transit preset install preset-runtime-rust-sdlc --project /home/bob/src/tally
 ```
 
 **A board with no `.preset-install.local.json` whose `.preset-install.json` holds the package
@@ -868,7 +861,7 @@ and `left to do` starts with the command to stop tracking it:
 ```text
 left to do
   - git -C /home/u/src/tally rm --cached -- .nexus/transit/capsules/set1-process/builder/murmur.yaml .nexus/transit/scripts/machine.conf
-  - then commit; each other clone runs nexus transit preset install runtime-rust-sdlc --project <dir> after pulling
+  - then commit; each other clone runs nexus transit preset install preset-runtime-rust-sdlc --project <dir> after pulling
 ```
 
 Run it once and commit. The install never runs `git rm` itself. Pulling that commit removes the
@@ -915,14 +908,14 @@ or starts `mur`.
 | `--json` | Print the result as one JSON document |
 
 ```text
-nexus transit preset verify: /home/u/src/tally/.nexus/transit, installed from runtime-rust-sdlc 0.8.0 (/home/u/pkgs/runtime-rust-sdlc)
+nexus transit preset verify: /home/u/src/tally/.nexus/transit, installed from preset-runtime-rust-sdlc 0.8.0 (/home/u/pkgs/preset-runtime-rust-sdlc)
 files
   same      capsules/planner/murmur.yaml
   changed   scripts/lib.sh
   missing   templates/briefing.md
   extra     capsules/planner/notes.md
   extra     scripts/board.conf.new (the fresh copy preset install wrote beside a changed file)
-package /home/u/pkgs/runtime-rust-sdlc-next (runtime-rust-sdlc 0.8.1)
+package /home/u/pkgs/preset-runtime-rust-sdlc-next (preset-runtime-rust-sdlc 0.8.1)
   same      capsules/planner/murmur.yaml
   differs   scripts/lib.sh
   missing   scripts/probe.sh
@@ -935,7 +928,7 @@ has none) and the folder this machine installed it from. On a clone that has not
 `preset install` yet, a second line names the install to run:
 
 ```text
-this machine has no .preset-install.local.json, so its machine files are not installed here: run nexus transit preset install runtime-rust-sdlc --project /home/bob/src/tally
+this machine has no .preset-install.local.json, so its machine files are not installed here: run nexus transit preset install preset-runtime-rust-sdlc --project /home/bob/src/tally
 ```
 
 Lines run in the order of the tables below, by
@@ -993,7 +986,7 @@ capsule's `murmur.lock` in the package.
 With `--json`, stdout holds one line whatever the exit, and stderr nothing:
 
 ```json
-{"transitDir":"/home/u/src/tally/.nexus/transit","installed":{"package":"runtime-rust-sdlc","version":"0.8.0","source":"/home/u/pkgs/runtime-rust-sdlc"},"machine":{"recorded":true,"parameters":["rustup_home"],"files":["capsules/planner/murmur.yaml"]},"files":{"same":["capsules/planner/murmur.yaml"],"changed":["scripts/lib.sh"],"missing":[],"extra":[]},"package":null,"matches":false,"exitCode":1}
+{"transitDir":"/home/u/src/tally/.nexus/transit","installed":{"package":"preset-runtime-rust-sdlc","version":"0.8.0","source":"/home/u/pkgs/preset-runtime-rust-sdlc"},"machine":{"recorded":true,"parameters":["rustup_home"],"files":["capsules/planner/murmur.yaml"]},"files":{"same":["capsules/planner/murmur.yaml"],"changed":["scripts/lib.sh"],"missing":[],"extra":[]},"package":null,"matches":false,"exitCode":1}
 ```
 
 | Key | Value |
@@ -1047,14 +1040,14 @@ takes its `default`.
 | `--json` | Required: JSON is the only form this command prints |
 
 ```bash
-nexus transit preset needs <presets>/runtime-rust-sdlc --set transport=set1-process --json
+nexus transit preset needs <presets>/preset-runtime-rust-sdlc --set transport=set1-process --json
 ```
 
 The document is one line. It is wrapped here, with four of the six capsules left out:
 
 ```json
 {"schema":2,
- "package":{"name":"runtime-rust-sdlc","version":"0.26.0"},
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.27.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -1174,7 +1167,7 @@ repository has committed in `.nexus/transit/.preset-install.json`. Name the same
 `preset needs` to see what that board will need:
 
 ```bash
-nexus transit preset needs <presets>/runtime-rust-sdlc --repo https://github.com/acme/app.git --json
+nexus transit preset needs <presets>/preset-runtime-rust-sdlc --repo https://github.com/acme/app.git --json
 ```
 
 For a repository that recorded `transport=set2-http`, `credentials` lists `ANTHROPIC_API_KEY` and
@@ -1264,7 +1257,7 @@ last line reads `the preset <file> does not load once its parameters are filled 
 The run copies every file of the package, whatever its
 [`conditional_files`](preset.md#files-placed-only-for-some-values) say, so a canary can reach any
 capsule the package ships. An installed board holds `proving/` only when its install placed it:
-install `runtime-rust-sdlc` with `--set proving=true` before running
+install `preset-runtime-rust-sdlc` with `--set proving=true` before running
 `nexus transit prove .nexus/transit` on it.
 
 #### The copy the run works from
@@ -2156,7 +2149,7 @@ names this card and carries no flag but `--yes` (and `--from-main` on `retry` an
 ```console
 $ nexus transit why 7
 card 7  Review  idle  Check the release notes
-held at Review: manifest capsules/review/murmur.yaml is refused on build-01 (checked 2026-11-08 14:02 UTC)
+held at Review: roster rosters/review is refused on build-01 (checked 2026-11-08 14:02 UTC)
     E-RUN-008: murmur/tool-git@0.3.0 — missing
     Fix: mur install murmur/tool-git@0.3.0
 ```
@@ -2322,6 +2315,7 @@ When the environment variable `NEXUS_TRANSIT_HOST_FACTS` names a JSON file
 
 When the kernel kills a capsule's command at a memory limit on [`auto`](preset.md#sizing-a-limit-from-the-host-auto),
 the board raises the limit and keeps it ([When a run reaches its memory limit](../concepts/transit.md#when-a-run-reaches-its-memory-limit)).
+Only a kill of the stage roster's lead raises its limit; a peer killed at its own limit raises nothing.
 It keeps every raise in one file, `.nexus/transit/learned-limits.json`:
 
 ```json
@@ -2339,7 +2333,7 @@ It keeps every raise in one file, `.nexus/transit/learned-limits.json`:
 |---|---|
 | `schema` | `1` |
 | `memory.<address>` | The stage address, `Stage` or `Stage.track` |
-| `memory.<address>.<capsule>` | The capsule's `name:` from its manifest |
+| `memory.<address>.<capsule>` | The `name:` in the manifest of the stage roster's lead |
 | `limitBytes` | The learned limit, in bytes. The board only raises it |
 | `reachedBytes` | The limit of the run the kernel killed, in bytes |
 
@@ -2352,9 +2346,14 @@ another clone of the project at the same limits, copy the file into that clone's
 A run of a stage with a learned limit starts at it, as long as the limit's parameter is `auto`.
 On a host whose total memory less `capacity.memory_reserve` is lower, the run starts at that
 ceiling, and the `learned limits` line adds `; this host gives at most <size>, so runs here start
-at <size>`. The run reaches `mur` through a copy of the manifest beside it,
-`<stem>.nexus-model-<hash>.yaml`; the installed manifest is never written, and the stage's profile
-is not started over. Until three of the stage's runs are measured, the board counts a run as
+at <size>`. The learned limit applies to the lead's manifest, and only when every member of the
+stage's roster is a `source:` member; a roster with an installed member is not raised. The run
+reaches `mur` through a launch copy of the roster in a private folder (mode 0700) under the system
+temp folder, `nexus-roster-<hash>/`, named by its contents and reused for the same contents. The
+copy holds a rewritten `roster.yaml` and, for each member, a rewritten `murmur.yaml` beside links to
+every other file of the member's folder, `.murmur/` included. Nothing in the project is written, and
+the stage's profile is not started over. A member folder without the `murmur.lock` the copy links
+stalls the card before launch, naming the member and the folder. Until three of the stage's runs are measured, the board counts a run as
 needing the learned limit when it checks whether the run fits on the host.
 
 To undo a learned limit, do one of these:
@@ -2505,22 +2504,21 @@ too. They show up in four places:
 
 | Where | What you see |
 |---|---|
-| `tick`, `run` and `daemon` output | `dispatched card 1  Build  ses_…  started 14:02:07.118 UTC  launch 0.42s  fence 1  …` |
-| `show <card>` | `run      Build · session ses_… · stopped · launch 0.42s · ran 4m12s`, or `· running 1m05s` while the run is live |
-| `logs <card>` | a `capsule-starting` line just before the spawn, and `· launch 0.42s` at the end of the `capsule-spawned` or `formation-start` line. A team's `capsule-starting` and `formation-start` lines end with one field per member, the lead first: `lead: model opus (roster), effort high (roster) · reviewer: model set by its capsule` |
+| `tick`, `run` and `daemon` output | `dispatched card 1  Build  frm_…  started 14:02:07.118 UTC  launch 0.42s  fence 1  …` |
+| `show <card>` | `run      Build · team frm_… · stopped · launch 0.42s · ran 4m12s`, or `· running 1m05s` while the run is live |
+| `logs <card>` | a `capsule-starting` line just before the spawn, and `· launch 0.42s` at the end of the `formation-start` line (`capsule-spawned` on a run a nexus before 0.6.0 started). A team's `capsule-starting` and `formation-start` lines end with one field per member, the lead first: `lead: model opus (roster), effort high (roster) · reviewer: model set by its capsule` |
 | `logs <card> --json` | `startedAt`, `readyAt` and `launchMs` on `capsule-spawned` and `formation-start`; `endedAt` on `capsule-done`, `formation-stop` and `script-done`. Times are epoch milliseconds. A team's `capsule-starting` and `formation-start` carry `memberSettings`, one `{ name, entry, model, modelFrom, effort, effortFrom, thinking, thinkingFrom }` per member, where each `…From` is `roster`, `manifest` or null; `formation-start` also carries `workspace` and `contextId` |
 
 Things to know when you read them:
 
 - A pass prints its lines when it ends, so the `dispatched` line can appear after the capsule has
   started work. Its `started` time is when the launch actually began.
-- `readyAt` comes before the briefing is sent, so a single capsule is ready before its first model
-  request. A team gets its task when it is spawned, so its entry member can start work before
-  `readyAt`.
+- A team gets its task when it is spawned, so its entry member can start work before `readyAt`.
 - The `at` of a `capsule-spawned` or `formation-start` event is when the run's claim was
   recorded, which is after the run was ready. Use `readyAt` for the ready time.
 - A launch that fails leaves `capsule-starting` followed by the `error` and `card-stalled` events,
-  with no `capsule-spawned`.
+  with no `formation-start`. `capsule-spawned` and `capsule-done` appear only on runs a nexus before
+  0.6.0 started, as a single capsule.
 - A script run has no launch marks: `show` prints only how long it ran, timed from
   `script-started`.
 - A capsule or team run whose events carry no launch marks, such as one from an older nexus, shows
@@ -2627,9 +2625,10 @@ same stage read side by side. Give any of `stage`, `track` and `model`, alone or
 | `stage,track` | Stage and track: the same figures as the default table's addresses |
 | `track,model`, `stage,track,model`, … | Each combination some run has |
 
-The model is the one the board's log recorded when the run started, a preset's `executor.model`
-included. For an installed capsule, which records none, it is the model its trace names. Teams and
-scripts show `-`.
+The model is the one the board's log recorded when the run started: a team's lead's, from its
+`roster.yaml` or its manifest. A run a nexus before 0.6.0 started as a single capsule shows the
+model it recorded, else the one its trace names. Scripts, and a team whose lead's model is set in
+neither file nexus can read, show `-`.
 
 ```console
 $ nexus transit cost --by track,model
@@ -2856,7 +2855,7 @@ Backup checks everything before it writes. A refusal names the card and what to 
 | Situation | What to do |
 |---|---|
 | A card is running | Wait for it to finish, or `stop` it |
-| A [`resume`](#talking-to-a-cards-capsule) chat holds a card open | End the chat |
+| A chat that `resume` of a nexus before 0.6.0 opened holds a card | End the chat |
 | A `tick`, `run` or `daemon` drives the board | Stop it |
 | A card's workspace is a `git-worktree` or `tmpdir` folder | Let the card finish, or `archive` it |
 | A card's clone holds a stash, a merge in progress or a git config nexus does not trust | Apply or drop the stash, finish or abort the merge, or fix the config, in the clone |
@@ -3190,7 +3189,7 @@ cards (for `waitingOnLocks`, idle or finished cards) exist but the preset could 
 | `notOffered` | `[{what, why}] \| null`: what `needs` leaves out for that card, as `NeedJson.notOffered`. `null` exactly when `ways` is |
 | `waiting` | Why admission holds the card, as the text's `waiting` line, or `null` |
 | `workspace` | `{state, path, releasedAt, keptBranch, base} \| null`. `state` is `present`, `missing`, `foreign`, `released` or `shelved`; `keptBranch` is `{ref, commit, repo} \| null`; `base` is `{commit, startPoint, from, fetched} \| null`. A `shelved` workspace adds `shelvedAt` (epoch ms, or `null`) and `shelfStore`, the store's path |
-| `runs` | One per run at the card's stage: `address`, `live`, `runId` (`RunIdJson \| null`), `state`, `words` (what the text prints after the run id), `resumable`, `workspace`, `output`, `contextId`, `timing`: `{startedAt, readyAt, endedAt}`, `members` (a team's `[{name, lead, sessionId, state, ended, reason}]`, else `null`), `problem` (the lines saying `mur` cannot list, else `null`), `sessions` (the capsule sessions the run started, as `{member, entry, sessionId, recordsDir, workdirRoot, capsule, version}`: `[]` for a script, `null` for a run not launched yet or a team recorded by a nexus that did not record its members), `model` and `modelFrom` (the model a single capsule, or a team's lead, started with, and `preset`, `manifest` or `roster` for where it came from; both `null` for a script, an installed capsule, a team whose lead has it set in neither `roster.yaml` nor a manifest nexus can read, a run from an older nexus and a run not launched yet), `effort` and `effortFrom`, `thinking` and `thinkingFrom` (the same for the [reasoning effort and thinking](preset.md#choosing-the-model-for-a-stage-or-track) it started with; also `null` when neither the preset, the roster nor the manifest set them) |
+| `runs` | One per run at the card's stage: `address`, `live`, `runId` (`RunIdJson \| null`), `state`, `words` (what the text prints after the run id), `resumable` (always `false`: no model stage is resumed), `workspace`, `output`, `contextId`, `timing`: `{startedAt, readyAt, endedAt}`, `members` (a team's `[{name, lead, sessionId, state, ended, reason}]`, else `null`), `problem` (the lines saying `mur` cannot list, else `null`), `sessions` (the capsule sessions the run started, as `{member, entry, sessionId, recordsDir, workdirRoot, capsule, version}`: `[]` for a script, `null` for a run not launched yet or a team recorded by a nexus that did not record its members), `model` and `modelFrom` (the model a team's lead, or a single capsule a nexus before 0.6.0 ran, started with, and `roster`, `manifest` or `preset` for where it came from; both `null` for a script, an installed capsule, a team whose lead has it set in neither `roster.yaml` nor a manifest nexus can read, a run from an older nexus and a run not launched yet), `effort` and `effortFrom`, `thinking` and `thinkingFrom` (the same for the [reasoning effort and thinking](preset.md#choosing-the-model-for-a-stage-or-track) it started with; also `null` when neither the preset, the roster nor the manifest set them) |
 | `fields` | `[{name, type, value}]` |
 | `dependencies` | `[CardJson]` |
 | `deliverables` | The current ones, `[DeliverableJson]` |
@@ -3729,43 +3728,23 @@ card 1  Design  stalled  since 2026-11-03 16:33 UTC  First design card
 | Command | What it does |
 |---|---|
 | `attach <card> [--member <name>] [--track <name>]` | Watches the card's live run. `s` then `y` steers; Ctrl+C leaves it running |
-| `resume <card> [--track <name>]` | Continues the card's stopped session as a chat |
+| `resume <card> [--track <name>]` | Refused on every model stage, with a line that points at `retry`; exits 1 |
 
-A stopped run can be resumed only when its stage's capsule manifest sets
-`lifecycle.conversation: threaded`. Under murmur's default, `stateless`, each task starts with no
-history, so there is no conversation for a chat to continue. Nexus reads the manifest before it
-offers resume:
-
-| Where | Run that can be resumed | Run that cannot |
-|---|---|---|
-| `show <card>` | `run      <Stage> · session <ses_…> · stopped (nexus transit resume <n>) · launch <x>s · ran <d>` | `run      <Stage> · session <ses_…> · stopped · launch <x>s · ran <d>` |
-| `resume <card>` | Opens the chat | Prints why on stderr and exits 1 |
-
-`show` also leaves the hint off a run whose report concluded `success`, such as a stage's earlier
-run after the card was moved back. A stateless capsule's run is refused like this:
-
-```text
-card 6 cannot be resumed at Review: its capsule keeps no conversation (/home/me/board/capsules/agent/murmur.yaml does not set lifecycle.conversation: threaded); nexus transit retry 6 runs the stage again
-```
-
-`resume` also refuses with `card <n> cannot be resumed at <Stage>: nexus finds no conversation for
-session <ses_…> under <workspace>; …` when the manifest is threaded but nexus finds no conversation
-for that session.
-
-A team's run is never resumed, because `mur run --roster` takes no `--resume`. `retry` continues
-its lead's conversation instead:
+Every model stage runs a team with `mur run --roster`, which takes no `--resume`, so there is no
+session for a chat to reopen. `resume` prints why on stderr, exits 1, and writes nothing to the
+board. `retry` continues the lead's conversation instead:
 
 ```text
 card 6 ran as team frm_… at Review; mur run --roster takes no --resume, so there is no session to reopen. nexus transit retry 6 continues the lead's conversation
 ```
 
-A run that started on its preset's [`model`, `effort` or `thinking`](preset.md#choosing-the-model-for-a-stage-or-track)
-resumes on those settings, from the same copy of the manifest. If the copy cannot be written,
-`resume` refuses with `card <n> cannot be resumed at <Stage>: the manifest with the inference
-settings its run used (<settings>) could not be prepared: <reason>`, where `<settings>` lists the
-preset's values, such as `model haiku, effort low`. `retry` and `rerun` start a new run on the
-preset's settings as they are now. `attach` on a card that is not running points at `show`, which says whether its
-last session can be resumed.
+A run a nexus before 0.6.0 recorded as a single capsule's session gets the same answer, naming its
+session: `card 6 ran session ses_… at Review, and every model stage now runs as a team; …`. A
+script run is refused with `card <n>'s run at <Stage> was a script (<scr_…>): a script is not
+resumed; nexus transit retry <n> runs it again`. `show` never offers `resume`.
+
+`attach` on a card whose team is not running says `its team is not running, so there is nothing to
+attach to`.
 
 ### The board tool
 

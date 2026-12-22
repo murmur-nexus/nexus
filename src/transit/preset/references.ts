@@ -1,4 +1,4 @@
-// What a preset's roster stages point at: the roster or manifest path and the briefing
+// What a preset's roster stages point at: the roster folder and the briefing
 // template. Runs after validate.ts, on the executors it found. Reads files, runs no mur and
 // writes nothing: whether mur would run a capsule on this host is readiness's.
 
@@ -6,12 +6,11 @@ import { readFileSync, statSync, type Stats } from "node:fs";
 import path from "node:path";
 
 import { q, type IssueSink, type PresetIssue, type Scope } from "./errors.js";
-import { isReportTool, manifestArtifactNames, manifestInference } from "./manifest.js";
+import { isReportTool, manifestArtifactNames } from "./manifest.js";
 import { readRoster, RosterReadError } from "./rosterMembers.js";
 import { findPlaceholders, readTemplate, type TemplateRead } from "./templates.js";
 import { TEMPLATE_PLACEHOLDERS, type Preset } from "./types.js";
 import type { PendingRoster } from "./validate.js";
-import { errorMessage } from "../../util.js";
 
 const REGISTRY_LIKE = /^[\w.-]+\/[\w.-]+@[\w.-]+$/;
 
@@ -95,17 +94,11 @@ export function checkReferences(draft: Preset, pending: readonly PendingRoster[]
         sink.add(
           scope,
           ["executor", "roster", "path"],
-          `a mur roster file is named roster.yaml, and ${q(ref.abs)} is not; a single capsule's manifest goes in roster: { manifest: … }`,
+          `a mur roster file is named roster.yaml, and ${q(ref.abs)} is not; a single capsule is a roster folder whose roster.yaml has one source: member with entry: true`,
         );
       } else {
         executor.roster = { kind: "roster", dir: path.dirname(ref.abs), file: ref.abs };
         checkRosterMembers(scope, ref.abs, sink);
-      }
-    } else if (ref?.form === "manifest") {
-      if (stat(ref.abs)?.isFile() !== true) sink.add(scope, ["executor", "roster", "manifest"], `no manifest file at ${q(ref.abs)}`);
-      else {
-        const keys = INFERENCE_KEYS.filter((key) => executor[key] !== null);
-        if (keys.length > 0) checkInferenceManifest(scope, ref.abs, keys, sink);
       }
     }
   }
@@ -136,33 +129,9 @@ function checkRosterMembers(scope: Scope, file: string, sink: IssueSink): void {
   }
 }
 
-/** The roster executor keys that replace a setting in the manifest's `inference:` block. */
-const INFERENCE_KEYS = ["model", "effort", "thinking"] as const;
-type InferenceKey = (typeof INFERENCE_KEYS)[number];
-
-/**
- * `executor.model`, `effort` and `thinking` replace settings in the manifest's `inference:`
- * block, so the manifest must have one. Reads the file once and adds one issue per set key.
- */
-function checkInferenceManifest(scope: Scope, manifest: string, keys: readonly InferenceKey[], sink: IssueSink): void {
-  const addAll = (problem: string) => {
-    for (const key of keys) sink.add(scope, ["executor", key], `${key} is set, but ${manifest} ${problem}`);
-  };
-  let text: string;
-  try {
-    text = readFileSync(manifest, "utf8");
-  } catch (err) {
-    addAll(`cannot be read: ${errorMessage(err)}`);
-    return;
-  }
-  const inference = manifestInference(text);
-  if (inference.kind === "unreadable") addAll(`cannot be read as YAML: ${inference.detail}`);
-  else if (inference.kind === "none") addAll("has no inference: block, so it runs no model");
-}
-
 /**
  * `require_report` on a stage whose runs can file no report this build can read: a manifest
- * that declares no tool-report artifact. Warnings, never errors: the stage runs, and every run
+ * whose roster's lead declares no tool-report artifact. Warnings, never errors: the stage runs, and every run
  * of it ends failed.
  */
 function reportWarnings(draft: Preset, pending: readonly PendingRoster[], sink: IssueSink, hasIssue: (scope: Scope) => boolean): PresetIssue[] {
@@ -171,16 +140,23 @@ function reportWarnings(draft: Preset, pending: readonly PendingRoster[], sink: 
     const index = scope.base[1];
     const stage = typeof index === "number" ? draft.stages[index] : undefined;
     if (stage === undefined || !stage.requireReport || hasIssue(scope)) continue;
-    const roster = executor.roster;
-    if (roster.kind !== "manifest") continue;
+    // The report is the lead's: a `source:` lead's manifest is read; an installed lead's is inside its artifact.
+    let lead: string;
+    try {
+      const entry = readRoster(executor.roster.file).entry;
+      if (entry.form !== "source") continue;
+      lead = entry.manifest;
+    } catch {
+      continue;
+    }
     let text: string;
     try {
-      text = readFileSync(roster.manifest, "utf8");
+      text = readFileSync(lead, "utf8");
     } catch {
       continue;
     }
     if (manifestArtifactNames(text).some(isReportTool)) continue;
-    const message = `require_report is set, but ${roster.manifest} declares no tool-report artifact, so every run of this stage will end failed`;
+    const message = `require_report is set, but ${lead} declares no tool-report artifact, so every run of this stage will end failed`;
     const pos = sink.locate(["stages", index, "require_report"]);
     warnings.push({
       file: sink.file,

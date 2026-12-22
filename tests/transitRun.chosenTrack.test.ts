@@ -93,7 +93,8 @@ interface Setup {
   launcher: FakeLauncher;
   store: ReportStoreFixture;
   engine: TickEngine;
-  manifests: Record<string, string>;
+  /** The roster folder of each capsule name. */
+  rosters: Record<string, string>;
   ids: string[];
 }
 
@@ -115,18 +116,16 @@ async function setup(opts: BoardOpts = {}, cards: SeedCard[] = [{ title: "The ca
     reports: store.reader,
     preflight: PASSING_PREFLIGHT,
   });
-  return { dir: project.dir, presetFile: project.presetFile, board, preset, launcher, store, engine, manifests: project.manifests, ids };
+  return { dir: project.dir, presetFile: project.presetFile, board, preset, launcher, store, engine, rosters: project.rosters, ids };
 }
 
 function workdir(s: Setup, i: number): string {
-  const launch = s.launcher.launches[i];
-  assert.equal(launch.kind, "single");
-  return launch.kind === "single" ? launch.request.workdir! : "";
+  return s.launcher.launches[i].request.workdir!;
 }
 
-function manifestOf(s: Setup, i: number): string | null {
-  const launch = s.launcher.launches[i];
-  return launch.kind === "single" ? (launch.request.manifestPath ?? null) : null;
+/** The roster launch `i` ran. */
+function rosterOf(s: Setup, i: number): string {
+  return s.launcher.launches[i].request.rosterDir;
 }
 
 type Deliv = { name: string; kind: string; uri: string };
@@ -201,7 +200,7 @@ test("S1: a plan saying Track: Build.standard routes the card there, recorded as
 
     // The routed tick dispatched Build.standard at once.
     assert.equal(s.launcher.launches.length, 2);
-    assert.equal(manifestOf(s, 1), s.manifests.standard);
+    assert.equal(rosterOf(s, 1), s.rosters.standard);
     assert.deepEqual(await eventsOf(s, cardId, "card-stalled"), []);
   } finally {
     await s.board.close();
@@ -209,7 +208,7 @@ test("S1: a plan saying Track: Build.standard routes the card there, recorded as
 });
 
 test("S1: Track: Design lands in Design with no track, and Track: Build.frontier on frontier", async () => {
-  for (const [line, stage, track, manifest] of [
+  for (const [line, stage, track, roster] of [
     ["Design", "Design", null, "design"],
     ["Build.frontier", "Build", "frontier", "frontier"],
   ] as const) {
@@ -221,7 +220,7 @@ test("S1: Track: Design lands in Design with no track, and Track: Build.frontier
       assert.equal(find(t2, "routed").to, line);
       const [transition] = await s.board.listTransitions(cardId);
       assert.deepEqual([transition.toStage, transition.toTrack, transition.exit], [stage, track, "to"]);
-      assert.equal(manifestOf(s, 1), s.manifests[manifest]);
+      assert.equal(rosterOf(s, 1), s.rosters[roster]);
       assert.deepEqual(await eventsOf(s, cardId, "card-stalled"), []);
     } finally {
       await s.board.close();
@@ -342,7 +341,7 @@ test("S2 control: Track: Build.standard outside a fence routes, even with anothe
 async function throughStandardToRejection(s: Setup, beforeReview?: () => void): Promise<TickReport> {
   await s.engine.tick();
   await triage(s, 0, "Track: Build.standard\n");
-  assert.equal(manifestOf(s, 1), s.manifests.standard);
+  assert.equal(rosterOf(s, 1), s.rosters.standard);
   const t3 = await finish(s, 1, { summary: "Built.", deliverables: [{ name: "build", kind: "build", uri: "build.md" }], files: { "build.md": "built\n" } });
   assert.equal(find(t3, "advanced").to, "Review");
   beforeReview?.();
@@ -358,7 +357,7 @@ test("S3a: return_to: Build, keep_track: true after a standard run lands on stan
     assert.deepEqual([routed.to, routed.exit, routed.direction, routed.chosenBy], ["Build.standard", "return_to", "back", null]);
     const back = (await s.board.listTransitions(cardId)).at(-1)!;
     assert.deepEqual([back.toStage, back.toTrack, back.exit, back.chosenBy], ["Build", "standard", "return_to", null]);
-    assert.equal(manifestOf(s, 3), s.manifests.standard);
+    assert.equal(rosterOf(s, 3), s.rosters.standard);
     const event = (await eventsOf(s, cardId, "card-routed")).at(-1)!;
     assert.deepEqual((event.payload as Record<string, unknown>).superseded, 1);
     const build = (await s.board.listDeliverables(cardId, { kind: "build", includeSuperseded: true }))[0];
@@ -375,7 +374,7 @@ test("S3b: a plain return_to: Build lands on default_track frontier, superseding
     const [cardId] = s.ids;
     const t4 = await throughStandardToRejection(s);
     assert.deepEqual([find(t4, "routed").to, find(t4, "routed").exit], ["Build.frontier", "return_to"]);
-    assert.equal(manifestOf(s, 3), s.manifests.frontier);
+    assert.equal(rosterOf(s, 3), s.rosters.frontier);
     const event = (await eventsOf(s, cardId, "card-routed")).at(-1)!;
     assert.deepEqual((event.payload as Record<string, unknown>).superseded, 1);
   } finally {
@@ -430,7 +429,7 @@ test("S3d: a preset reloaded without standard returns the card to frontier", asy
     assert.equal(find(t4, "routed").to, "Build.frontier");
     const back = (await s.board.listTransitions(cardId)).at(-1)!;
     assert.deepEqual([back.toStage, back.toTrack, back.exit], ["Build", "frontier", "return_to"]);
-    assert.equal(manifestOf(s, 3), s.manifests.frontier);
+    assert.equal(rosterOf(s, 3), s.rosters.frontier);
   } finally {
     await s.board.close();
   }
@@ -482,7 +481,7 @@ test("S4: a chosen Build.standard admission refuses waits complete, then is prom
     const payload = event.payload as Record<string, unknown>;
     assert.deepEqual([payload.exit, payload.afterWaiting, payload.to], ["to_chosen", true, "Build.standard"]);
     assert.deepEqual(payload.chosenBy, { deliverableId: plan, name: "plan", kind: "plan", uri: "plan.md" });
-    assert.equal(manifestOf(s, 1), s.manifests.standard);
+    assert.equal(rosterOf(s, 1), s.rosters.standard);
   } finally {
     await s.board.close();
   }

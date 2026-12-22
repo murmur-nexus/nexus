@@ -130,13 +130,13 @@ test("several problems in one preset are all reported", async () => {
 
 test("{{commit_identity}} is an allowed placeholder, and the unknown-placeholder text lists it after workspace", async () => {
   await load(UNSET, [
-    { name: "Build", executor: { type: "roster", roster: { manifest: writeManifest("plain.yaml", null) }, template: "templates/brief.md" }, advance_on: "executor_success" },
+    { name: "Build", executor: { type: "roster", roster: { path: writeManifest("plain", null) }, template: "templates/brief.md" }, advance_on: "executor_success" },
     { name: "Done", executor: null, advance_on: "manual" },
   ]);
   fs.writeFileSync(path.join(dir, "templates", "bad.md"), "{{nope}}\n");
   try {
     await load(UNSET, [
-      { name: "Build", executor: { type: "roster", roster: { manifest: "plain.yaml" }, template: "templates/bad.md" }, advance_on: "executor_success" },
+      { name: "Build", executor: { type: "roster", roster: { path: "rosters/plain" }, template: "templates/bad.md" }, advance_on: "executor_success" },
       { name: "Done", executor: null, advance_on: "manual" },
     ]);
     assert.fail("expected a refusal");
@@ -148,16 +148,28 @@ test("{{commit_identity}} is an allowed placeholder, and the unknown-placeholder
 
 // ── The tool-github merge_trailer warning ───────────────────────────────────
 
-/** Writes `<dir>/<name>`: a capsule manifest with a tool-github entry carrying `config` (none when null). */
+/**
+ * Writes `capsules/<name>/murmur.yaml`, a capsule manifest with a tool-github entry carrying
+ * `config` (none when null), and `rosters/<name>/roster.yaml`, whose one member runs it.
+ * Returns the roster folder, relative to the preset.
+ */
 function writeManifest(name: string, config: Record<string, unknown> | null): string {
   const artifacts: Record<string, unknown>[] = [{ name: "murmur/tool-report", runtime: "tool", version: "0.9.0" }];
   if (config !== null) artifacts.push({ name: GITHUB_TOOL_ARTIFACT, runtime: "tool", version: "0.6.0", config });
-  fs.writeFileSync(path.join(dir, name), stringify({ name: "local/agent", version: "0.1.0", inference: { model: "m" }, artifacts }));
-  return name;
+  fs.mkdirSync(path.join(dir, "capsules", name), { recursive: true });
+  fs.writeFileSync(manifestOf(name), stringify({ name: "local/agent", version: "0.1.0", inference: { model: "m" }, artifacts }));
+  fs.mkdirSync(path.join(dir, "rosters", name), { recursive: true });
+  fs.writeFileSync(path.join(dir, "rosters", name, "roster.yaml"), `roster_version: 1\nmembers:\n  - name: agent\n    source: ../../capsules/${name}\n    entry: true\n`);
+  return `rosters/${name}`;
 }
 
-function rosterStages(manifest: string, tracks = false): Record<string, unknown>[] {
-  const executor = { type: "roster", roster: { manifest }, template: "templates/brief.md" };
+/** The manifest of roster folder `roster` (as `writeManifest` returned it), or of capsule `name`. */
+function manifestOf(roster: string): string {
+  return path.join(dir, "capsules", path.basename(roster), "murmur.yaml");
+}
+
+function rosterStages(roster: string, tracks = false): Record<string, unknown>[] {
+  const executor = { type: "roster", roster: { path: roster }, template: "templates/brief.md" };
   const build = tracks
     ? {
         name: "Build",
@@ -173,8 +185,8 @@ function rosterStages(manifest: string, tracks = false): Record<string, unknown>
   return [build, { name: "Done", executor: null, advance_on: "manual" }];
 }
 
-async function mergeWarnings(identity: unknown, manifest: string, tracks = false): Promise<PresetIssue[]> {
-  return (await load(identity, rosterStages(manifest, tracks))).warnings.filter((w) => w.field === "commit_identity");
+async function mergeWarnings(identity: unknown, roster: string, tracks = false): Promise<PresetIssue[]> {
+  return (await load(identity, rosterStages(roster, tracks))).warnings.filter((w) => w.field === "commit_identity");
 }
 
 test("manifestGithubMerge reads allow_merge and merge_trailer of the tool-github entry", () => {
@@ -186,14 +198,14 @@ test("manifestGithubMerge reads allow_merge and merge_trailer of the tool-github
   assert.deepEqual(manifestGithubMerge(stringify({ artifacts: [{ name: GITHUB_TOOL_ARTIFACT }] })), { allowMerge: false, mergeTrailer: null });
 });
 
-test("a merging manifest with no merge_trailer warns, at the manifest line, naming the board's line", async () => {
-  const m = writeManifest("no-trailer.yaml", { allow_merge: true });
+test("a merging manifest with no merge_trailer warns, at the roster path line, naming the board's line", async () => {
+  const m = writeManifest("no-trailer", { allow_merge: true });
   const text = presetText(UNSET, rosterStages(m));
   const [w, ...rest] = (await loadPresetText(text, { file: FILE, baseDir: dir })).warnings.filter((x) => x.field === "commit_identity");
   assert.deepEqual(rest, []);
   assert.equal(
     w!.message,
-    `${path.join(dir, m)} merges pull requests through murmur/tool-github with no merge_trailer, so its merge commits carry no Co-authored-by line; ` +
+    `${manifestOf(m)} merges pull requests through murmur/tool-github with no merge_trailer, so its merge commits carry no Co-authored-by line; ` +
       `set merge_trailer: "${NEXUS_LINE}" on that entry`,
   );
   assert.equal(w!.stage, "Build");
@@ -201,15 +213,15 @@ test("a merging manifest with no merge_trailer warns, at the manifest line, nami
   assert.equal(w!.file, FILE);
   assert.equal(typeof w!.line, "number");
   const lines = text.split("\n");
-  assert.ok(lines[w!.line! - 1]!.includes("manifest:"), lines[w!.line! - 1]);
+  assert.ok(lines[w!.line! - 1]!.includes("path:"), lines[w!.line! - 1]);
 });
 
 test("a merging manifest with another merge_trailer warns, naming both; a track's names the track", async () => {
-  const m = writeManifest("other-trailer.yaml", { allow_merge: true, merge_trailer: "Co-authored-by: Someone <s@example.invalid>" });
+  const m = writeManifest("other-trailer", { allow_merge: true, merge_trailer: "Co-authored-by: Someone <s@example.invalid>" });
   const [w] = await mergeWarnings({ co_author: "Helper <helper@example.invalid>" }, m, true);
   assert.equal(
     w!.message,
-    `${path.join(dir, m)} adds merge_trailer "Co-authored-by: Someone <s@example.invalid>" when it merges through murmur/tool-github, ` +
+    `${manifestOf(m)} adds merge_trailer "Co-authored-by: Someone <s@example.invalid>" when it merges through murmur/tool-github, ` +
       `not the board's co-author line "Co-authored-by: Helper <helper@example.invalid>" (commit_identity); ` +
       `set merge_trailer: "Co-authored-by: Helper <helper@example.invalid>" on that entry`,
   );
@@ -218,16 +230,16 @@ test("a merging manifest with another merge_trailer warns, naming both; a track'
 });
 
 test("a merge_trailer with no board co-author warns, for false and for co_author: false", async () => {
-  const m = writeManifest("stale-trailer.yaml", { allow_merge: true, merge_trailer: NEXUS_LINE });
-  const expected = `${path.join(dir, m)} still adds merge_trailer "${NEXUS_LINE}" when it merges through murmur/tool-github, though commit_identity sets no co-author`;
+  const m = writeManifest("stale-trailer", { allow_merge: true, merge_trailer: NEXUS_LINE });
+  const expected = `${manifestOf(m)} still adds merge_trailer "${NEXUS_LINE}" when it merges through murmur/tool-github, though commit_identity sets no co-author`;
   assert.deepEqual((await mergeWarnings(false, m)).map((w) => w.message), [expected]);
   assert.deepEqual((await mergeWarnings({ co_author: false }, m)).map((w) => w.message), [expected]);
 });
 
 test("no warning for a matching trailer, for allow_merge false or absent, or with no trailer on either side", async () => {
-  assert.deepEqual(await mergeWarnings(UNSET, writeManifest("match.yaml", { allow_merge: true, merge_trailer: NEXUS_LINE })), []);
-  assert.deepEqual(await mergeWarnings(UNSET, writeManifest("no-merge.yaml", { allow_merge: false })), []);
-  assert.deepEqual(await mergeWarnings(UNSET, writeManifest("absent.yaml", { repo: "o/r" })), []);
-  assert.deepEqual(await mergeWarnings(false, writeManifest("none.yaml", { allow_merge: true })), []);
-  assert.deepEqual(await mergeWarnings(UNSET, writeManifest("no-github.yaml", null)), []);
+  assert.deepEqual(await mergeWarnings(UNSET, writeManifest("match", { allow_merge: true, merge_trailer: NEXUS_LINE })), []);
+  assert.deepEqual(await mergeWarnings(UNSET, writeManifest("no-merge", { allow_merge: false })), []);
+  assert.deepEqual(await mergeWarnings(UNSET, writeManifest("absent", { repo: "o/r" })), []);
+  assert.deepEqual(await mergeWarnings(false, writeManifest("none", { allow_merge: true })), []);
+  assert.deepEqual(await mergeWarnings(UNSET, writeManifest("no-github", null)), []);
 });

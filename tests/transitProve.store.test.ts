@@ -14,7 +14,8 @@ import { stringify as stringifyYaml } from "yaml";
 import { buildInfo } from "../src/buildInfo.js";
 import { listPackageFiles } from "../src/transit/presetPackage/index.js";
 import { prepareProveRun, renderPackageSource, resolveProveSource } from "../src/transit/prove/source.js";
-import type { RunLauncher, SingleLaunchRequest } from "../src/transit/run/index.js";
+import { readRoster } from "../src/transit/preset/rosterMembers.js";
+import type { FormationLaunchRequest, RunLauncher } from "../src/transit/run/index.js";
 import { removeJudgeStores, standInJudge } from "./support/proveJudge.js";
 import { FOUR_STAGES, freshDir, listAll, makeProveFixture, makeProvePackage, prove, removeMade, restoreTmp, useEmptyTmp } from "./support/prove.js";
 
@@ -147,9 +148,11 @@ test("S13: a package's copy holds its rendered files and its .murmur/ stores as 
   );
 });
 
-test("S14: a --live judge capsule finds the project store beside its manifest in the copy", async () => {
+test("S14: a --live judge roster's lead finds the project store beside its manifest in the copy", async () => {
   const copyDir = path.join(freshDir("nexus-prove-research-"), "research");
   fs.cpSync(RESEARCH, copyDir, { recursive: true });
+  // A plain preset, as `preset install` leaves one: no package.yaml, so prove installs nothing.
+  fs.rmSync(path.join(copyDir, "package.yaml"));
   const source = path.join(copyDir, "capsules", "editor-agent", ".murmur", "store");
   put(source, randomBytes(4096));
   const expected = fs.readFileSync(source);
@@ -157,12 +160,12 @@ test("S14: a --live judge capsule finds the project store beside its manifest in
   const j = standInJudge();
   const seen: (Buffer | null)[] = [];
   const proveLauncher: RunLauncher = {
-    async launchSingle(req: SingleLaunchRequest) {
-      const store = path.join(path.dirname(req.manifestPath!), ".murmur", "store");
-      seen.push(fs.existsSync(store) ? fs.readFileSync(store) : null);
-      return j.launcher.launchSingle(req);
+    async launchFormation(req: FormationLaunchRequest) {
+      const lead = readRoster(path.join(req.rosterDir, "roster.yaml")).entry;
+      const store = lead.form === "source" ? path.join(lead.folder, ".murmur", "store") : null;
+      seen.push(store !== null && fs.existsSync(store) ? fs.readFileSync(store) : null);
+      return j.launcher.launchFormation(req);
     },
-    launchFormation: (req) => j.launcher.launchFormation(req),
   };
 
   const tmp = useEmptyTmp();
