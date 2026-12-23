@@ -5,7 +5,7 @@
 | Requirement | Why |
 |---|---|
 | Node.js 22 or later | nexus is a Node program. Transit's board uses native bindings that ship prebuilt for Node 22 and later |
-| `mur` 0.16.0 or later, first on `PATH` | nexus runs every capsule through it. murmur v0.16.0 is the first release that serves `mur run --explain-scope --json` at the schema that reports `inference.effort` and `inference.thinking`. An older `mur` refuses the Anthropic and OpenAI manifests the first run writes, and cannot find the report of a Transit stage's capsule |
+| `mur` 0.18.0 or later, first on `PATH` | nexus runs every capsule through it. murmur v0.18.0 is the first release that serves `mur run --explain-scope --json` at the schema this nexus reads. An older `mur` refuses the Anthropic and OpenAI manifests the first run writes, and cannot find the report of a Transit stage's capsule |
 | For Transit boards whose stages run capsules: a `mur` whose `mur version --json` lists `doctor --json` in its `commands` | Transit asks `mur doctor --json` whether each stage's capsule can start on this host before it claims a card ([Which capsules can start on this host](../reference/cli.md#which-capsules-can-start-on-this-host)) |
 | The `claude` CLI, logged in (`claude auth login`) | Only for capsules that run on your Claude subscription |
 | The `codex` CLI, logged in (`codex login`) | Only for capsules that run on `murmur/driver-codex-cli`. Transit checks each capsule for its own driver's login only ([Harness logins](../reference/cli.md#harness-logins)) |

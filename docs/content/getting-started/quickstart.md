@@ -15,7 +15,7 @@ a `murmur.yaml` for it, and an `instructions.md` holding what the agent is told:
 | Answer | The capsule runs on | Needs |
 |---|---|---|
 | Subscription | The `claude` CLI, on the Claude subscription it is logged into | `claude` on `PATH`, logged in |
-| API key | A provider's API, with `inference.thinking: enabled` | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` exported, and `mur` 0.16.0 or later |
+| API key | A provider's API, with `inference.thinking: enabled` | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` exported, and `mur` 0.18.0 or later |
 
 When nexus finds a browser the capsule can start, and the `mur` on `PATH` can run the browser
 tool, it then asks `Give this capsule a browser?`.

@@ -119,7 +119,7 @@ git check-ignore -v .nexus/transit/capsules/set1-process/builder/murmur.yaml .ne
 ## Step 1 — commit the board's process
 
 Do this once, in your own clone of the project, on any machine with rustup, nexus newer than 0.3.0 and
-`mur` from murmur v0.16.0 or later. With a lower `mur` or nexus the install
+`mur` from murmur v0.18.0 or later. With a lower `mur` or nexus the install
 [writes nothing](../reference/preset.md#the-versions-a-package-needs). This step places the process
 and commits it. It does not run the board.
 
@@ -228,7 +228,7 @@ The Linux host needs:
 
 | What | Why |
 |---|---|
-| `nexus` newer than 0.3.0, and `mur` from murmur v0.16.0 or later, on the `PATH` | They run the board and its capsules. With a lower one, `provision` refuses and makes nothing |
+| `nexus` newer than 0.3.0, and `mur` from murmur v0.18.0 or later, on the `PATH` | They run the board and its capsules. With a lower one, `provision` refuses and makes nothing |
 | On Ubuntu 23.10 or later, mur's `mur-sealed` AppArmor profile, loaded as root: see [Install mur](https://docs.murmur.nexus/getting-started/install/) | AppArmor there stops `mur` from making the sandbox of the stages' capsules, and each one is refused with `E-CAP-005` |
 | The `claude` CLI, with a login or a [setup token](../reference/cli.md#claude-code-with-a-setup-token) | The capsules run on it. Log in with `claude auth login`, or export `CLAUDE_CODE_OAUTH_TOKEN` in the shell that runs `provision` |
 | rustup, with a toolchain | The board builds and tests the project with it. The cargo folder is made when it is absent |

@@ -16,7 +16,7 @@ const SDK_COMMANDS: Record<MurCommand, number> = {
   "mur trace rm --json": 1,
   "mur conversation show --json": 1,
   "mur run --roster --json": 1,
-  "mur run --explain-scope --json": 3,
+  "mur run --explain-scope --json": 4,
 };
 
 describe("the stub's commands map", () => {
@@ -27,11 +27,11 @@ describe("the stub's commands map", () => {
     }
   });
 
-  test("the map is murmur's fourteen documented keys: explain-scope at schema 3, every other at schema 1", () => {
+  test("the map is murmur's fourteen documented keys: explain-scope at schema 4, every other at schema 1", () => {
     assert.equal(Object.keys(DOCUMENTED_COMMANDS).length, 14);
     assert.equal(DOCUMENTED_COMMANDS["doctor --json"], 1);
     for (const [key, schema] of Object.entries(DOCUMENTED_COMMANDS)) {
-      assert.equal(schema, key === "run --explain-scope --json" ? 3 : 1, key);
+      assert.equal(schema, key === "run --explain-scope --json" ? 4 : 1, key);
     }
   });
 

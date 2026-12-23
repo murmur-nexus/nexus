@@ -298,7 +298,7 @@ export function stubRunHelp(rosterFlags: { workdir: boolean; context: boolean })
 /**
  * The `commands` map murmur documents for `mur version --json`
  * (`docs/content/reference/cli.md#machine-interface`): each key as typed after `mur`.
- * `run --explain-scope --json` is at schema 3, the schema murmur-sdk-ts reads (a stub that
+ * `run --explain-scope --json` is at schema 4, the schema murmur-sdk-ts reads (a stub that
  * models an older mur names 2 itself); every other key is at schema 1.
  */
 export const DOCUMENTED_COMMANDS: Readonly<Record<string, number>> = Object.freeze({
@@ -309,7 +309,7 @@ export const DOCUMENTED_COMMANDS: Readonly<Record<string, number>> = Object.free
   "eval show --json": 1,
   "precompile --json": 1,
   "ps --json": 1,
-  "run --explain-scope --json": 3,
+  "run --explain-scope --json": 4,
   "run --json": 1,
   "run --roster --json": 1,
   token: 1,

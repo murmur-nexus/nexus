@@ -292,8 +292,8 @@ test("a scaffold that throws ends on the failed view rather than resolving forev
 
 // What murCannotListLines gives for a mur that serves explain-scope at an older schema.
 const MUR_REFUSAL = [
-  "The mur on $PATH, /opt/old/mur (mur_version older-stub), serves `mur run --explain-scope --json` at schema 2, and nexus reads schema 3.",
-  "Nexus needs a mur that serves `mur run --explain-scope --json` at schema 3.",
+  "The mur on $PATH, /opt/old/mur (mur_version older-stub), serves `mur run --explain-scope --json` at schema 2, and nexus reads schema 4.",
+  "Nexus needs a mur that serves `mur run --explain-scope --json` at schema 4.",
   "To use one, put its directory first on $PATH:",
   "  PATH=<directory holding that mur>:$PATH nexus",
 ];
