@@ -1,18 +1,23 @@
 // 285a527a: a CI failure the card's change cannot have caused leaves the card at Ship for the owner: Ship reruns it once, says
 // on the card why it looks unrelated and what the owner can do, and each of the three choices works. Anything related or in
-// doubt goes back to Build. S9 and S10 are in
-// unrelatedCiDoubt, S12 in ciFailures; ciCriteria, github and githubChecks hold S6 and S11.
+// doubt goes back to Build. S9 and S10 are in unrelatedCiDoubt, S12 in ciFailures; ciCriteria, github and githubChecks hold
+// S6 and S11.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
 import { CARD_TEST, cargo, ciFails, crates, failureLog, goesToBuild, nextest, shippedAndFailed, stamped, touch, waiting, waits } from "./support/rustSdlcCi.js";
-import { bash, installOnly, passed, write, type World } from "./support/rustSdlcGithub.js";
-
-installOnly("true");
+import { bash, checkRun, git, moveTrunk, passed, write, type World } from "./support/rustSdlcGithub.js";
 
 const HEAD = String.raw`[0-9a-f]{7}`;
+const hasLog = (w: World): boolean => fs.existsSync(path.join(w.clone, ".transit", "ci-failure.log"));
+const rerunPasses = (w: World): void =>
+  w.github.update((s) => {
+    passed(s);
+    Object.assign(s.runs[0], { status: "completed", conclusion: "success" });
+  });
+const CI_ROW = "| id | kind | criterion | how to observe | pass when |\n|---|---|---|---|---|\n| C1 | ci | it holds | ci: check `suite` shows `llms ok` | it succeeds |\n";
 const ownerMerges = (w: World): void => w.github.update((s) => void Object.assign(s.prs[0], { state: "closed", merged: true, merged_at: new Date().toISOString(), head_sha: w.head() }));
 
 describe("a CI failure at Ship", { concurrency: 8 }, () => {
@@ -82,7 +87,7 @@ describe("a CI failure at Ship", { concurrency: 8 }, () => {
 
   test("S5: a failed check of a ci criterion waits too, and a merge finishes the card without calling it proved", async () => {
     const w = crates("s5", { suite: "local" });
-    write(path.join(w.clone, ".transit", "contract.md"), "| id | kind | criterion | how to observe | pass when |\n|---|---|---|---|---|\n| C1 | ci | it holds | ci: check `suite` shows `llms ok` | it succeeds |\n");
+    write(path.join(w.clone, ".transit", "contract.md"), CI_ROW);
     await waiting(w);
     assert.match(waits(w)[0], / C1 is not proven: merging finishes the card without that proof\. You can rerun/);
     assert.equal(w.github.calls("pr_merge").length, 0);
@@ -97,10 +102,7 @@ describe("a CI failure at Ship", { concurrency: 8 }, () => {
 
   test("S7: the owner's rerun passes and the board goes on to the merge", async () => {
     const w = await waiting(crates("s7-pass"));
-    w.github.update((s) => {
-      passed(s);
-      Object.assign(s.runs[0], { status: "completed", conclusion: "success" });
-    });
+    rerunPasses(w);
     assert.equal((await w.check()).code, 1);
     assert.equal(w.github.state().prs[0].merged, true);
     const r = await w.check();
@@ -124,6 +126,80 @@ describe("a CI failure at Ship", { concurrency: 8 }, () => {
     w.clean();
   });
 
+  test("S7: a failure that is over leaves no log for a later send-back", async () => {
+    const gone = async (w: World, why: string): Promise<void> => {
+      assert.equal(hasLog(w), false, why);
+      assert.equal(fs.existsSync(w.seal("c1.ci.owner")), false, why);
+      const r = await w.reverse();
+      assert.equal(r.code, 0, r.err);
+      assert.equal(hasLog(w), false, why);
+      w.clean();
+    };
+    await Promise.all([
+      (async () => {
+        const w = await waiting(crates("s7-over", { merge: "owner" }));
+        // The rerun is pending: a merge now must still finish the card, and a send-back must still take the log.
+        w.github.update((s) => {
+          s.checks = { "*": [checkRun("suite", null)] };
+          Object.assign(s.runs[0], { status: "in_progress", conclusion: null });
+        });
+        assert.equal((await w.check()).code, 1);
+        assert.deepEqual([hasLog(w), fs.existsSync(w.seal("c1.ci.owner"))], [true, true]);
+        rerunPasses(w);
+        const r = await w.check();
+        assert.equal(r.code, 1, r.err);
+        assert.equal(w.github.state().prs[0].state, "open");
+        await gone(w, "full_suite=ci");
+      })(),
+      (async () => {
+        const w = crates("s7-over-local", { merge: "owner", suite: "local" });
+        write(path.join(w.clone, ".transit", "contract.md"), CI_ROW);
+        await waiting(w);
+        rerunPasses(w);
+        w.github.update((s) => {
+          s.jobs["5"] = [{ id: 31, name: "suite", status: "completed", conclusion: "success" }];
+          s.logs["31"] = "llms ok\n";
+        });
+        const r = await w.check();
+        assert.equal(r.code, 1, r.err);
+        assert.equal(fs.existsSync(w.seal("c1.ci.proven")), true);
+        await gone(w, "the ci criterion is proven");
+      })(),
+      (async () => {
+        const w = await waiting(crates("s7-over-merged", { merge: "owner" }));
+        rerunPasses(w);
+        ownerMerges(w);
+        for (let i = 0; i < 2; i++) assert.equal((await w.check()).code, 0);
+        assert.equal(hasLog(w), false, "merged before a check saw the pass");
+        w.clean();
+      })(),
+      (async () => {
+        const w = await waiting(crates("s7-over-rebased", { merge: "owner" }));
+        const [old, tip] = [w.head(), moveTrunk(w, "docs/elsewhere.txt")];
+        w.github.update((s) => {
+          s.checks = { [old]: s.checks["*"], "*": [checkRun("suite", null)] };
+          s.prs[0].mergeable_state = "behind";
+        });
+        const r = await w.check();
+        assert.equal(r.code, 1, r.err);
+        assert.notEqual(w.head(), old);
+        assert.equal(git(w.clone, ["merge-base", "HEAD", "origin/main"]), tip);
+        await gone(w, "a rebase pushed a new head");
+      })(),
+    ]);
+  });
+
+  test("S7: a rerun that fails in the changed crate goes to Build with its own log, and the wait is over", async () => {
+    const w = await waiting(crates("s7-related"));
+    ciFails(w, w.head(), { 5: [{ id: 31, name: "suite", log: nextest("cli::help prints") }] });
+    const r = await w.check();
+    assert.equal(r.code, 1, r.err);
+    assert.deepEqual(w.moves(), ["c1 Build"]);
+    assert.match(failureLog(w), /^CI failed on pull request #1 at commit [0-9a-f]{40} \(fix attempt 1 of 3\)\.\n== job 31\n/);
+    assert.equal(fs.existsSync(w.seal("c1.ci.owner")), false);
+    w.clean();
+  });
+
   test("S8: a card sent back takes the log along, uses no fix attempt, and ships as a new pull request", async () => {
     const w = await waiting(crates("s8"));
     const log = failureLog(w);
@@ -138,6 +214,7 @@ describe("a CI failure at Ship", { concurrency: 8 }, () => {
     assert.equal(r.code, 0, r.err);
     assert.deepEqual(w.github.state().prs.map((p) => [p.number, p.state]), [[1, "closed"], [2, "open"]]);
     assert.equal(fs.existsSync(w.seal("c1.ci.owner")), false);
+    assert.equal(hasLog(w), false, "the failure of the closed pull request does not outlive the next Ship");
     w.clean();
   });
 

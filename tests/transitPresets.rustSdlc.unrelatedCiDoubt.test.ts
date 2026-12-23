@@ -3,7 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { CARD_TEST, cargo, ciFails, crates, goesToBuild, nextest, shippedAndFailed, stamped, touch, waits, type FailedJob } from "./support/rustSdlcCi.js";
+import { CARD_TEST, cargo, ciFails, compileErrors, crates, goesToBuild, nextest, shippedAndFailed, stamped, touch, waits, type FailedJob } from "./support/rustSdlcCi.js";
 import { git, installOnly, type World } from "./support/rustSdlcGithub.js";
 
 installOnly("true");
@@ -58,6 +58,11 @@ describe("a CI failure in doubt at Ship", { concurrency: 8 }, () => {
       ["related-job", (w) => ciFails(w, w.head(), { 5: [unrelated, related] })],
       ["related-run", (w) => ciFails(w, w.head(), { 5: [unrelated], 6: [related] })],
       ["no-log", (w) => ciFails(w, w.head(), { 5: [unrelated, { id: 12, name: "cli" }] })],
+      // GitHub's tool cuts these logs to their last 64 KiB: the change's own failure is gone, or nobody can tell.
+      ["cut-log", (w) => ciFails(w, w.head(), { 5: [{ ...unrelated, log: stamped(...compileErrors("cli"), ...compileErrors("runtime", 1500)) }] })],
+      ["cut-silent-log", (w) => ciFails(w, w.head(), { 5: [unrelated, { id: 12, name: "cli", log: stamped(...compileErrors("cli"), ...Array.from({ length: 2000 }, (_, i) => `uploading the artifacts, part ${i}`)) }] })],
+      ["more-runs", (w) => w.github.update((s) => void (s.runsTotal = 101))],
+      ["more-jobs", (w) => w.github.update((s) => void (s.jobsTotal = 101))],
     ];
     await Promise.all(
       cases.map(async ([name, change, files]) => {
@@ -66,5 +71,17 @@ describe("a CI failure in doubt at Ship", { concurrency: 8 }, () => {
         await goesToBuild(w, name);
       }),
     );
+  });
+
+  test("S10: a cut test log whose counts add up is still judged", async () => {
+    const w = await shippedAndFailed(crates("s10-cut-counted"));
+    const log = nextest("runtime guest::refuses").split("\n");
+    log.splice(1, 0, ...Array.from({ length: 2000 }, (_, i) => `        PASS [   0.010s] other tests::number_${i}`));
+    ciFails(w, w.head(), { 5: [{ id: 11, name: "suite", log: log.join("\n") }] });
+    const r = await w.check();
+    assert.equal(r.code, 1, r.err);
+    assert.match(w.notes().at(-1) ?? "", /^Ship: CI failed on pull request #1 in runtime guest::refuses, which this change cannot have caused; rerunning/);
+    assert.deepEqual(w.moves(), []);
+    w.clean();
   });
 });

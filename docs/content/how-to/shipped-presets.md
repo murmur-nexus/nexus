@@ -218,9 +218,11 @@ When the card waits for you after a failure, you can:
   another.
 
 The card also stops at Ship when no workflow ran on the commit within ten minutes, and when someone
-merged the pull request before the job passed and the card was not waiting for them. Ship reads the end of the job's log, at most its
-last 5000 lines and 64 KiB, so the line must be printed late in a long job: give the test its own
-job when the job prints more than that after it.
+merged the pull request before the job passed, unless the card was already waiting for you after a
+failure of that commit.
+
+Ship reads the end of the job's log, at most its last 5000 lines and 64 KiB, so the line must be
+printed late in a long job: give the test its own job when the job prints more than that after it.
 
 When no workflow runs the test on pull requests, a person runs it at Host. The pull request lists
 both kinds under `### Not run by the capsules`.

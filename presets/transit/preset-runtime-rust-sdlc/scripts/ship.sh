@@ -49,6 +49,8 @@ ship_check() (
         *) toolfail "cannot read the CI of the merged pull request #$mn: $(rs_why "$err")" ;;
       esac
     fi
+    # The owner's log goes, and the marker stays: a check that runs again must finish the card again.
+    [ ! -e "$D/seals/$card_id.ci.owner" ] || rm -f .transit/ci-failure.log
     rm -f "$count" "$count.sha"; echo "merged: pull request #${merged%% *}"; exit 0
   fi
   [ "$mrc" = 2 ] && toolfail "cannot read the commits of this card's merged pull request: $(rs_why "$err")"
@@ -99,10 +101,12 @@ ship_check() (
     rs_note "Ship: rebased PR #$num onto $STACK_TRUNK $(git rev-parse --short origin/$STACK_TRUNK) and re-checked (gate and regression comparison passed), pushed. $([ "$RSDLC_MERGE" = auto ] && echo 'The check merges it when CI has passed.' || echo 'Waiting for the owner to merge it.')"
   fi
   rm -f "$count" "$count.sha"
+  # A failure left with the owner was of the commit before the rebase.
+  [ "$(head -n 1 "$D/seals/$card_id.ci.owner" 2>/dev/null | cut -d' ' -f1)" = "$(git rev-parse HEAD)" ] || rs_ci_owner_over
   # The `ci` criteria, whatever full_suite is: their checks must pass on this commit and show their lines.
   rs_ci_proof "$num" "$(git rev-parse HEAD)" 2>"$err"
   case $? in
-    0) ;;
+    0) stack_scoped || rs_ci_owner_over ;;   # with full_suite=ci another check may still fail
     1) exit 1 ;;
     2) cat "$err" >&2; exit 2 ;;
     *) toolfail "cannot read the CI of pull request #$num: $(rs_why "$err")" ;;
@@ -110,7 +114,7 @@ ship_check() (
   if stack_scoped; then
     rs_ci_load "$num" 2>"$err" || toolfail "cannot read the checks of pull request #$num: $(rs_why "$err")"
     case "$RS_CI" in
-      success) rm -f "$count.nochecks" ;;
+      success) rm -f "$count.nochecks"; rs_ci_owner_over ;;
       pending) exit 1 ;;
       failure) rs_ci_failed "$num" 2>"$err"; crc=$?
                [ "$crc" != 3 ] || toolfail "cannot read the failed CI run of pull request #$num: $(rs_why "$err")"
@@ -173,7 +177,7 @@ cd "${workspace:?}" || exit 1
 export RSDLC_HOST=1
 T="$(rs_board)"; D="$(rs_data)"
 branch="transit/$card_id"
-mkdir -p "$D/seals"; rm -f "$D/seals/$card_id.ci.sent" "$D/seals/$card_id.ci.owner"
+mkdir -p "$D/seals"; rm -f "$D/seals/$card_id.ci.sent"; rs_ci_owner_over
 err="$D/seals/$card_id.ship.err"
 # A rerun after the merge must not open a second pull request.
 merged="$(rs_merged_pr 2>"$err")"

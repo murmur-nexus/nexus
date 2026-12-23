@@ -185,10 +185,12 @@ STACK_CI_CODE_FAILURE='error(\[E[0-9]+\])?: |(FAIL|TIMEOUT) \[|test result: FAIL
 # Files that are part of every build: a change to one can break any crate.
 STACK_WHOLE_BUILD_RE='(^|/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|\.?(clippy|rustfmt)\.toml)$|^\.(cargo|config|github)(/|$)'
 # The failing items of a CI job's log on stdin, one per line: package, tab, text. The package is ? when the log does not say
-# it and @<path> for a file. A ? item also stands for failures the log counts and no longer shows. No item found: no output.
+# it and @<path> for a file. A ? item also stands for failures the log counts and no longer shows, and for those a log cut at its
+# start (rs_log_cut) may have lost: nothing counts compile errors and format differences. No item found: no output.
 stack_ci_failures() {
   awk '
     function name(p, t) { if (!((p "\t" t) in said)) { said[p "\t" t] = 1; print p "\t" t } }
+    NR == 1 && /^\[tool-github: [0-9]+ lines cut/ { cut = 1; next }
     { sub(/\r$/, ""); sub(/^\357\273\277/, ""); sub(/^[0-9][0-9-]*T[0-9:.]*Z /, "") }
     /^ *Summary \[ *[0-9.]+s\] / {
       sums++; k = split($0, w, /[ ,]+/)
@@ -214,12 +216,13 @@ stack_ci_failures() {
       np = 0; lost = 0; next
     }
     /^error: [0-9]+ targets? failed:$/ { if ($2 + 0 > targets) name("?", "a target the log no longer shows"); next }
-    /^error: could not compile `/ { p = $0; sub(/^[^`]*`/, "", p); sub(/`.*/, "", p); name(p, "does not compile"); next }
-    /^Diff in / { f = $0; sub(/^Diff in /, "", f); sub(/( at line [0-9]+)?:([0-9]+:)?$/, "", f); name("@" f, "is not formatted"); next }
+    /^error: could not compile `/ { p = $0; sub(/^[^`]*`/, "", p); sub(/`.*/, "", p); name(p, "does not compile"); uncounted = 1; next }
+    /^Diff in / { f = $0; sub(/^Diff in /, "", f); sub(/( at line [0-9]+)?:([0-9]+:)?$/, "", f); name("@" f, "is not formatted"); uncounted = 1; next }
     END {
       for (i = 1; i <= np; i++) name("?", pend[i])
       for (i = 1; i <= n; i++) if (bad[order[i]]) { got++; p = order[i]; sub(/ .*/, "", p); sub(/::.*/, "", p); name(p, order[i]) }
       if (want > got || (got && !sums)) name("?", "a test the log no longer shows")
+      if (cut && uncounted) name("?", "a failure the log no longer shows")
     }
   '
 }

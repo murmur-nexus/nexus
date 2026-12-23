@@ -603,6 +603,8 @@ Any log that showed a failing test sent the card to Build, also when the change 
 | One rerun first, sharing `<card>.ci.rerun` with the runner failures | Most such failures are flaky tests, and a pass needs nobody |
 | Then the owner, and the check exits 2 | nexus already keeps the card at Ship and lists it in `needs` after three failed checks. No setting or field of `preset.yaml` is needed |
 | `seals/<card>.ci.owner` holds the commit, the failed job ids and the reason | The check comes back every two minutes. GitHub gives a rerun new job ids, so the same ids mean the owner has this failure already: no line, no log read |
+| A cut log that shows a compile error or a format difference is in doubt, and so is a cut log with no sign of the code beside a job that has one | cargo-nextest and cargo test count their failures, so a missing one shows. Nothing counts the others. Sending every cut log to Build would leave the rule without use in a large workspace, whose logs are nearly all cut |
+| `.transit/ci-failure.log` of a waiting failure goes with its marker: when CI passes, a rebase pushes a new head, the failure turns out related, or Ship runs again. A merge removes the log only | A later send-back would hand Build a failure that is over. The marker stays after a merge, so a check that runs twice finishes the card twice |
 | A merge while the card waits finishes it, and the log says the criterion was not proven | The owner knew of the failure and chose. This narrows 0.26.0's rule, which still holds for a merge of a pull request that was not waiting for the owner. `<card>.ci.proven` stays unwritten |
 | A send-back is an ordinary `mv`, which closes the pull request | `reverse` is not told where the card goes, and only the CI path marks its own move. The next Ship opens another |
 
@@ -612,6 +614,7 @@ Known limits:
 - The judgement is per crate. An unrelated test in a crate the change reaches goes to Build, unless it fails on the trunk commit too.
 - A merge of another commit than the one that waited is judged on its own CI.
 - A failed check on the trunk commit whose log names no failing item, or cannot be read, stands for every failure of the check of that name.
+- In a job that runs several commands, a failure of an earlier command that was cut off with the log's start is not seen when the last test run's counts add up.
 - The rule reads what cargo, cargo-nextest and rustfmt print. A failure another program prints beside a named test in the same job is not seen as an item of its own.
 
 ## 11. Validation

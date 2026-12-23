@@ -81,11 +81,21 @@ A failing item is unrelated when one of these holds:
 Ship cannot tell when:
 
 - the card has no touch list;
-- a log cannot be read, is cut short, or names no failing item;
+- a log cannot be read, names no failing item, or is cut so that one may be missing;
 - the change touches a file that is part of every build, such as `Cargo.lock` or a workflow;
 - `cargo metadata` fails.
 
 In each of these but an unreadable log, a failure on the trunk commit still makes the item unrelated.
+
+Ship gets the end of each log, at most 5000 lines and 64 KiB. What it does with a log whose start was
+cut off depends on what the log still shows:
+
+| The cut log shows | Ship |
+|---|---|
+| Failing tests, and as many as the test runner counts at the end | Judges them, as in a whole log |
+| Fewer failing tests than the test runner counts | Cannot tell |
+| A crate that does not compile, or a file that is not formatted | Cannot tell: nothing counts these, so another may be missing |
+| No sign of the code, while another job's log has one | Cannot tell |
 
 While a card waits for the owner, nothing merges by itself, also with `allow_merge=true`. Its log has
 one line with the failing check and test, why they look unrelated, and the owner's choices. After
@@ -93,7 +103,7 @@ three checks, about six minutes, `nexus transit needs` lists the card too.
 
 | The owner | The card |
 |---|---|
-| Reruns the failed jobs on GitHub | Goes on with the new result, as with any other |
+| Reruns the failed jobs on GitHub | Goes on with the new result, as with any other. When CI passes, `.transit/ci-failure.log` is removed |
 | Merges the pull request | Finishes. When a `ci` criterion was not proven, the card's log says so: the card finishes without that proof |
 | Sends it back: `nexus transit mv <n> Build` | Goes to Build with the failing log. This closes the pull request, and the next Ship opens another. It does not count as one of the three fixes |
 

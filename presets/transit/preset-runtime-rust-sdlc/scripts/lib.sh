@@ -430,6 +430,8 @@ rs_job_log() { # rs_job_log <job id>   the log's last 5000 lines without colour 
   out="$(rs_gh_ask --argjson j "$1" '[{op: "job_log", job_id: $j, tail_lines: 5000}]')" || return 1
   rs_gh_data "$out" 0 | jq -r .log | sed "s/$(printf '\033')\[[0-9;?]*[A-Za-z]//g"
 }
+# Whether the log on stdin lost its start: the GitHub tool gives the end of a long one, after a line that says so.
+rs_log_cut() { local first; IFS= read -r first; case "$first" in "[tool-github: "*" lines cut"*) ;; *) return 1 ;; esac; }
 RS_CI_JOB_FAILED='select(.conclusion == "failure" or .conclusion == "timed_out")'
 # The failed jobs' logs. One that cannot be read is a line starting NO LOG with the reason. With a folder it also keeps each
 # whole log as <folder>/<job id>.log and adds a line "<job id> <run id> <job name>", tab separated, to <folder>/jobs for every
@@ -505,6 +507,7 @@ rs_ci_failed_in() { # rs_ci_failed_in <work folder> <pr> <sha> <run_list's answe
       rs_ci_wait_owner "$d" "$n" "$sha" "$refused" "$log"; return 2 ;;
     3) return 3 ;;
   esac
+  rs_ci_owner_over
   tries=$(( $(cat "$st.tries" 2>/dev/null || echo 0) + 1 ))
   [ "$tries" -le 3 ] || { echo "CI still fails on pull request #$n after three fixes" >&2; return 2; }
   { echo "CI failed on pull request #$n at commit $sha (fix attempt $tries of 3)."; printf '%s\n' "$log"; } > .transit/ci-failure.log
@@ -534,7 +537,8 @@ rs_ci_unrelated() { # rs_ci_unrelated <folder>
   : > "$d/items"; : > "$d/unrelated"; : > "$d/silent"
   while IFS=$'\t' read -r job _ check; do
     [ -f "$d/$job.log" ] || return 1
-    if ! grep -Eq "$STACK_CI_CODE_FAILURE" "$d/$job.log"; then printf '%s\n' "$check" >> "$d/silent"; continue; fi
+    # No sign of the code in a whole log is no failing item; in a cut one, the sign may be in the part that is gone.
+    if ! grep -Eq "$STACK_CI_CODE_FAILURE" "$d/$job.log" && ! rs_log_cut < "$d/$job.log"; then printf '%s\n' "$check" >> "$d/silent"; continue; fi
     found="$(stack_ci_failures < "$d/$job.log")"
     [ -n "$found" ] || found="?"$'\t'"a failure its log does not name"
     while IFS= read -r item; do printf '%s\t%s\n' "$check" "$item"; done <<< "$found" >> "$d/items"
@@ -602,6 +606,9 @@ rs_ci_wait_owner() { # rs_ci_wait_owner <folder> <pr> <sha> <why no rerun, or em
   printf '%s %s\n%s\n' "$sha" "$(cut -f1 "$d/jobs" | sort -n | paste -sd,)" "$why" > "$st.owner"
   printf '%s\n' "$why" >&2
 }
+# The failure that waited for the owner is over: its log must not reach Build in a later send-back. Without the marker the log
+# is of a failure the change can have caused, and stays. Run in the clone.
+rs_ci_owner_over() { [ ! -e "$D/seals/$card_id.ci.owner" ] || rm -f .transit/ci-failure.log "$D/seals/$card_id.ci.owner"; }
 rs_ci_be() { case "$1" in *,*) printf '%s' "$3" ;; *) printf '%s' "$2" ;; esac; }   # rs_ci_be <ids of rs_ci_list> <word for one> <word for more>
 
 # Proves the card's `ci` criteria on commit <sha> of pull request <pr>: each names a job, which must have succeeded and whose

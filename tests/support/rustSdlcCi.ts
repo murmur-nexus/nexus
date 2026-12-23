@@ -67,6 +67,11 @@ export function nextest(...failing: string[]): string {
   );
 }
 
+/** The line murmur/tool-github puts before a log whose start it cut off. */
+export const CUT = "[tool-github: 1500 lines cut, showing the last 500 of 2000 lines]";
+/** The errors of a crate that does not compile, `lines` of them. */
+export const compileErrors = (crate: string, lines = 1): string[] => [...Array.from({ length: lines }, (_, i) => `error[E0308]: mismatched types, number ${i}`), `error: could not compile \`${crate}\` (lib) due to ${lines} previous errors`];
+
 export interface FailedJob {
   id: number;
   name: string;

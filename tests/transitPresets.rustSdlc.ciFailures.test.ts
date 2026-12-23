@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import { CARD_TEST, cargo, crates, stamped, touch } from "./support/rustSdlcCi.js";
+import { CARD_TEST, cargo, compileErrors, crates, CUT, stamped, touch } from "./support/rustSdlcCi.js";
 import { git, installOnly, world, write, type World } from "./support/rustSdlcGithub.js";
 
 installOnly("true");
@@ -66,6 +66,18 @@ describe("the failing items of a log", { concurrency: 8 }, () => {
     assert.deepEqual(await failures(w, stamped("error[E0308]: mismatched types", "error: could not compile `alpha` (lib test) due to 1 previous error", "error: could not compile `alpha` (lib) due to 1 previous error")), ["alpha\tdoes not compile"]);
     assert.deepEqual(await failures(w, stamped("Diff in /home/runner/work/x/x/crates/cli/src/lib.rs:10:", "-a", "+b", "Diff in /home/runner/work/x/x/crates/cli/src/lib.rs:20:")), ["@/home/runner/work/x/x/crates/cli/src/lib.rs\tis not formatted"]);
     assert.deepEqual(await failures(w, stamped("test result: FAILED", "thread 'x' panicked at src/lib.rs:1:1", "error: something else")), []);
+  });
+
+  test("S12: a cut log may have lost a compile error or a format difference, and has lost a test only when its counts say so", async () => {
+    const w = world("cut");
+    const lost = "?\ta failure the log no longer shows";
+    const cut = (...lines: string[]) => `${CUT}\n${stamped(...lines).slice(1)}`;
+    assert.deepEqual(await failures(w, cut(...compileErrors("alpha"))), ["alpha\tdoes not compile", lost]);
+    assert.deepEqual(await failures(w, cut("Diff in /x/crates/cli/src/lib.rs:10:", "-a", "+b")), ["@/x/crates/cli/src/lib.rs\tis not formatted", lost]);
+    assert.deepEqual((await failures(w, cut(...NEXTEST))).sort(), NAMED, "the Summary counts every failure");
+    const cargoTest = ["test tests::refuses ... FAILED", "test result: FAILED. 1 passed; 1 failed; 0 ignored", "error: test failed, to rerun pass `-p alpha --lib`"];
+    assert.deepEqual(await failures(w, cut(...cargoTest)), ["alpha\ttests::refuses"], "cargo test counts them too");
+    assert.deepEqual(await failures(w, stamped(...compileErrors("alpha"), CUT)), ["alpha\tdoes not compile"], "only the first line says that a log was cut");
   });
 });
 
