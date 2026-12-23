@@ -57,6 +57,8 @@ export interface GithubState {
   checks: Record<string, Check[]>;
   runs: { id: number; name: string; head_sha: string; status: string; conclusion: string | null }[];
   runsTotal: number | null;
+  /** The jobs GitHub says a run has, when it is more than run_jobs gives. */
+  jobsTotal: number | null;
   jobs: Record<string, { id: number; name: string; status: string; conclusion: string | null }[]>;
   logs: Record<string, string>;
   /** The trunk has a merge queue: a merge is refused with GitHub's words for it. */
@@ -191,6 +193,15 @@ function repository(input) {
 }
 const short = (s) => s.slice(0, 7);
 const sha40 = (s) => /^[0-9a-f]{40}$/.test(s || "");
+// The end of a log as the tool gives it: at most 65536 bytes, with a first line that says what was cut.
+function cutLog(log, tail) {
+  const lines = log.replace(/^\ufeff/, "").replace(/\n$/, "").split("\n"), total = lines.length;
+  let kept = lines.slice(-tail), out;
+  for (;; kept = kept.slice(1)) {
+    out = (kept.length < total ? ["[tool-github: " + (total - kept.length) + " lines cut, showing the last " + kept.length + " of " + total + " lines]"] : []).concat(kept).join("\n");
+    if (Buffer.byteLength(out) <= 65536 || kept.length === 1) return { log: out, truncated: kept.length < total, lines_total: total, lines_returned: kept.length };
+  }
+}
 const keepHead = (pr) => git(remote, ["update-ref", "refs/pull/" + pr.number + "/head", pr.head_sha]);
 
 const ops = {
@@ -272,8 +283,8 @@ const ops = {
     return { branch: i.branch, number: i.number, remote_ref: to, head_sha: now, previous_sha: before, objects_written: 1 };
   },
   run_list(i) { seen(); need("actionsRead"); const runs = S.runs.filter((r) => r.head_sha === i.head_sha || r.head_sha === "*"); return { head_sha: i.head_sha, total_count: S.runsTotal === null ? runs.length : S.runsTotal, runs }; },
-  run_jobs(i) { seen(); need("actionsRead"); const jobs = S.jobs[i.run_id]; if (!jobs) http(404, "Not Found"); return { run_id: i.run_id, total_count: jobs.length, jobs }; },
-  job_log(i) { seen(); need("actionsRead"); const log = S.logs[i.job_id]; if (log === undefined) http(404, "Not Found"); return { job_id: i.job_id, log: log.split("\n").slice(-(i.tail_lines || 500)).join("\n"), truncated: false }; },
+  run_jobs(i) { seen(); need("actionsRead"); const jobs = S.jobs[i.run_id]; if (!jobs) http(404, "Not Found"); return { run_id: i.run_id, total_count: S.jobsTotal === null ? jobs.length : S.jobsTotal, jobs }; },
+  job_log(i) { seen(); need("actionsRead"); const log = S.logs[i.job_id]; if (log === undefined) http(404, "Not Found"); return Object.assign({ job_id: i.job_id }, cutLog(log, i.tail_lines || 500)); },
   run_rerun_failed(i) { allowed("allow_rerun"); seen(); need("actionsWrite"); const r = S.runs.find((x) => x.id === i.run_id); if (!r) http(404, "Not Found"); r.status = "queued"; r.conclusion = null; return { run_id: r.id, url: url(0) }; },
   pr_merge(i) {
     allowed("allow_merge");
@@ -395,6 +406,7 @@ export function installMurToolGithub(dir: string, seed: string, repo = "example/
     checks: {},
     runs: [],
     runsTotal: null,
+    jobsTotal: null,
     jobs: {},
     logs: {},
     queue: false,

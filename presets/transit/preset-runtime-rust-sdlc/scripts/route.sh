@@ -30,6 +30,7 @@ export RSDLC_HOST=1
 stack_env
 T="$(rs_board)"; P="$(rs_project)"; D="$(rs_data)"
 mkdir -p "$D/seals" .transit
+rm -f .transit/ci-failure.log   # of an earlier round: Build would take it for this one's
 # Exit 99 returns the card to Plan; exit 1 stalls it.
 refuse() { # refuse <text...>   returns the card to Plan with the whole text as the note
   printf '%s\n' "$*" > .transit/seal-refusal.md

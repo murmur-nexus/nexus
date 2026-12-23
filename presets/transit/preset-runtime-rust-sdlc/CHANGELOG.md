@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.0
+
+- **A CI failure the card's change cannot have caused waits at Ship for the owner.** Until now every log that showed a failing test sent the card back to Build. Ship reads which tests, crates or files failed from the logs of every failed job, in every failed run of the commit. An item is unrelated when it is in a crate the change does not reach (the touch list, the diff, and every workspace crate that depends on them), or when it also fails on the trunk commit the pull request is based on. When every item is unrelated, Ship reruns the failed jobs once, and then leaves the card at Ship with one line in its log. One related item, or one Ship cannot place, sends the card to Build as before, at most three times. So does a log whose start was cut off, when a failure may be in the part that is gone.
+- **The owner reruns, merges or sends back.** A rerun on GitHub is read as any result. A merge finishes the card, also when the check of a `ci` criterion had failed; the card's log then says the criterion was not proven. `nexus transit mv <n> Build` takes the failing log along in `.transit/ci-failure.log` and uses none of the three fixes; it closes the pull request, and the next Ship opens another. Nothing merges by itself while the card waits, also with `allow_merge=true`. Ship removes the log when the failure is over, so a later send-back does not hand it to Build.
+- **Route removes `.transit/ci-failure.log`,** so a card restarted at Plan does not hand Build an old failure.
+- **Upgrading:** install again with `nexus transit preset install preset-runtime-rust-sdlc --project .` and commit the changed files: `scripts/lib.sh`, `scripts/stack.sh`, `scripts/ship.sh`, `scripts/route.sh`, the version comment in `preset.yaml`, `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. No manifest changes, so no machine needs its capsule folders refreshed for this.
+
 ## 0.28.0
 
 - **The package packs as one artifact.** `nexus transit preset pack presets/transit/preset-runtime-rust-sdlc` writes `preset-runtime-rust-sdlc-0.28.0.mur.zip`; `mur install -g` stores it, and `nexus transit preset install local/preset-runtime-rust-sdlc@0.28.0 …` installs it as the folder installs.

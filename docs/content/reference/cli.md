@@ -917,7 +917,7 @@ archive is checked whole, and refused when any check fails:
 5. a store reference names the package and version the archive holds.
 
 ```text
-nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.28.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.29.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
 nothing was written
 ```
 
@@ -1093,7 +1093,7 @@ the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
 
 ```json
 {"schema":3,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.28.0"},
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.29.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -1336,13 +1336,13 @@ stores the archive as it is and reads only its root `murmur.yaml`; nexus reads t
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
-mur install -g dist/preset-runtime-rust-sdlc-0.28.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.28.0 --project ~/src/app
+mur install -g dist/preset-runtime-rust-sdlc-0.29.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.29.0 --project ~/src/app
 ```
 
 ```text
-packed preset-runtime-rust-sdlc 0.28.0
-  /home/u/dist/preset-runtime-rust-sdlc-0.28.0.mur.zip
+packed preset-runtime-rust-sdlc 0.29.0
+  /home/u/dist/preset-runtime-rust-sdlc-0.29.0.mur.zip
   sha256:85f8fcc2e1c413c6f6ef3a782396dbcb26cb0c9d81c057e5580269d125226f44  223 files
 ```
 

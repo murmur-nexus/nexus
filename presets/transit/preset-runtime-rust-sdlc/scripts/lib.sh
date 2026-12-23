@@ -430,38 +430,84 @@ rs_job_log() { # rs_job_log <job id>   the log's last 5000 lines without colour 
   out="$(rs_gh_ask --argjson j "$1" '[{op: "job_log", job_id: $j, tail_lines: 5000}]')" || return 1
   rs_gh_data "$out" 0 | jq -r .log | sed "s/$(printf '\033')\[[0-9;?]*[A-Za-z]//g"
 }
-# The failed jobs' logs. One that cannot be read is a line starting NO LOG with the reason.
-rs_ci_log() { rs_gh_in rs_ci_log_in "$1"; }   # rs_ci_log <run id>
+# Whether the log on stdin lost its start: the GitHub tool gives the end of a long one, after a line that says so.
+rs_log_cut() { local first; IFS= read -r first; case "$first" in "[tool-github: "*" lines cut"*) ;; *) return 1 ;; esac; }
+RS_CI_JOB_FAILED='select(.conclusion == "failure" or .conclusion == "timed_out")'
+# The failed jobs' logs. One that cannot be read is a line starting NO LOG with the reason. With a folder it also keeps each
+# whole log as <folder>/<job id>.log and adds a line "<job id> <run id> <job name>", tab separated, to <folder>/jobs for every
+# failed job, read or not; <folder>/partial says that GitHub has more jobs than it gave.
+rs_ci_log() { rs_gh_in rs_ci_log_in "$@"; }   # rs_ci_log <run id> [<folder>]
 rs_ci_log_in() {
-  local j raw out
+  local j raw out keep="${3:-}"
   out="$(rs_gh "$1" "$(rs_gh_calls --argjson r "$2" '[{op: "run_jobs", run_id: $r}]')" 2>"$1/why")" || { echo "NO LOG of run $2: $(cat "$1/why")"; return 0; }
-  for j in $(rs_gh_data "$out" 0 | jq -r '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .id'); do
+  out="$(rs_gh_data "$out" 0)"
+  if [ -n "$keep" ]; then
+    jq -r --arg r "$2" ".jobs[] | $RS_CI_JOB_FAILED"' | "\(.id)\t\($r)\t\(.name)"' <<< "$out" >> "$keep/jobs"
+    jq -e '(.jobs | length) >= (.total_count // 0)' <<< "$out" >/dev/null || : > "$keep/partial"
+  fi
+  for j in $(jq -r ".jobs[] | $RS_CI_JOB_FAILED | .id" <<< "$out"); do
     echo "== job $j"
     raw="$(rs_job_log "$j" 2>"$1/why")" || { echo "NO LOG of job $j: $(cat "$1/why")"; continue; }
+    [ -z "$keep" ] || printf '%s\n' "$raw" > "$keep/$j.log"
     printf '%s\n' "$raw" | grep -E -A6 "$STACK_CI_CODE_FAILURE" | head -n 120 | cut -c1-300
     echo "-- end of the job's log:"; printf '%s\n' "$raw" | tail -n 40 | cut -c1-300
   done
 }
-# A failure the code caused goes back to Build, at most three times. Returns 1 to wait, 2 when a person is needed, 3 when
-# GitHub could not be asked; 2 and 3 with the reason on stderr.
-rs_ci_failed() {
-  local n="$1" sha out id log tries why st="$D/seals/$card_id.ci"
+# The ids of the failed runs in run_list's answer on stdin, in its order.
+rs_ci_failed_runs() { jq -r '.runs[] | select(.conclusion | IN("failure", "timed_out", "cancelled", "startup_failure")) | .id'; }
+
+# What a failed CI means for the card. A failure the change can have caused goes back to Build, at most three times. One it
+# cannot have caused, and one with no sign of the code, is rerun once and then a person decides. Returns 1 to wait, 2 when a
+# person is needed, 3 when GitHub could not be asked; 2 and 3 with the reason on stderr. Needs D, P, card_id; run in the clone.
+rs_ci_failed() { # rs_ci_failed <pr>
+  local sha out
   sha="$(git rev-parse HEAD)"
-  [ "$(cat "$st.sent" 2>/dev/null)" != "$sha" ] || return 1
+  [ "$(cat "$D/seals/$card_id.ci.sent" 2>/dev/null)" != "$sha" ] || return 1
   out="$(rs_gh_ask --arg s "$sha" '[{op: "run_list", head_sha: $s}]')" || return 3
-  id="$(rs_gh_data "$out" 0 | jq -r '[.runs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled" or .conclusion == "startup_failure")][0].id // empty')"
-  [ -n "$id" ] || { echo "pull request #$n has a failing check that is not a GitHub Actions run I can read" >&2; return 2; }
-  log="$(rs_ci_log "$id")"
+  rs_gh_in rs_ci_failed_in "$1" "$sha" "$(rs_gh_data "$out" 0)"
+}
+rs_ci_failed_in() { # rs_ci_failed_in <work folder> <pr> <sha> <run_list's answer>
+  local d="$1" n="$2" sha="$3" ids id out part unread="" log="" why refused="" tries st="$D/seals/$card_id.ci"
+  ids="$(rs_ci_failed_runs <<< "$4")"
+  [ -n "$ids" ] || { echo "pull request #$n has a failing check that is not a GitHub Actions run I can read" >&2; return 2; }
+  # The owner already has this very failure.
+  if [ "$(head -n 1 "$st.owner" 2>/dev/null | cut -d' ' -f1)" = "$sha" ]; then
+    out="$(rs_gh_ask --argjson r "$(jq -cs . <<< "$ids")" '[$r[] | {op: "run_jobs", run_id: .}]')" || return 3
+    out="$(jq -r "[.calls[].data | fromjson | .jobs[] | $RS_CI_JOB_FAILED"' | .id] | sort | map(tostring) | join(",")' <<< "$out")"
+    if [ "$sha $out" = "$(head -n 1 "$st.owner")" ]; then sed -n 2p "$st.owner" >&2; return 2; fi
+  fi
+  : > "$d/jobs"
+  jq -e '(.runs | length) >= (.total_count // 0)' <<< "$4" >/dev/null || : > "$d/partial"
+  for id in $ids; do
+    part="$(rs_ci_log "$id" "$d")"
+    case "$part" in "NO LOG of run $id: "*) unread="$part" ;; esac
+    log+="${log:+$'\n'}$part"
+  done
   if ! grep -v '^NO LOG of ' <<< "$log" | grep -Eq "$STACK_CI_CODE_FAILURE"; then
     why="$(grep -m1 '^NO LOG of ' <<< "$log")"
     if [ "$(cat "$st.rerun" 2>/dev/null)" != "$sha" ]; then
-      if out="$(rs_gh_ask --argjson r "$id" '[{op: "run_rerun_failed", run_id: $r}]' 2>&1 >/dev/null)"; then
+      if refused="$(rs_ci_rerun $ids)"; then
+        why+="${refused:+${why:+; }not every run could be rerun: $refused}"
         echo "$sha" > "$st.rerun"; rs_note "Ship: CI failed on pull request #$n with no sign that the code did it; rerunning the failed jobs once.${why:+ ($why)}"; return 1
       fi
-      why="${why:+$why; }the failed jobs could not be rerun: $out"
+      why="${why:+$why; }the failed jobs could not be rerun: $refused"
     fi
     echo "CI failed on pull request #$n and nothing in the log says the code did it${why:+ ($why)}" >&2; return 2
   fi
+  rs_ci_unrelated "$d"
+  case $? in
+    0)
+      # A run whose jobs could not be read may hold a failure of the change.
+      [ -z "$unread" ] || { printf '%s\n' "$unread" >&2; return 3; }
+      if [ "$(cat "$st.rerun" 2>/dev/null)" != "$sha" ] && refused="$(rs_ci_rerun $ids)"; then
+        echo "$sha" > "$st.rerun"
+        rs_note "Ship: CI failed on pull request #$n in $(rs_ci_say items "$d"), which this change cannot have caused; rerunning the failed jobs once.${refused:+ (not every run could be rerun: $refused)}"
+        return 1
+      fi
+      rs_ci_wait_owner "$d" "$n" "$sha" "$refused" "$log"; return 2 ;;
+    3) return 3 ;;
+  esac
+  rs_ci_owner_over
   tries=$(( $(cat "$st.tries" 2>/dev/null || echo 0) + 1 ))
   [ "$tries" -le 3 ] || { echo "CI still fails on pull request #$n after three fixes" >&2; return 2; }
   { echo "CI failed on pull request #$n at commit $sha (fix attempt $tries of 3)."; printf '%s\n' "$log"; } > .transit/ci-failure.log
@@ -471,6 +517,99 @@ rs_ci_failed() {
   echo "$tries" > "$st.tries"; echo "$sha" > "$st.sent"
   return 1
 }
+# Asks GitHub to rerun the failed jobs of each run. Returns 0 when it took one or more; prints the reasons of those it refused.
+rs_ci_rerun() { # rs_ci_rerun <run id...>
+  local id out rc=1 said=""
+  for id in "$@"; do
+    if out="$(rs_gh_ask --argjson r "$id" '[{op: "run_rerun_failed", run_id: $r}]' 2>&1 >/dev/null)"; then rc=0; else said+="${said:+; }$out"; fi
+  done
+  printf '%s' "$said"; return "$rc"
+}
+
+# Whether the change cannot have caused a CI failure, from the logs rs_ci_log kept in <folder>. Returns 0 when every failing
+# item is unrelated: in a package the change does not reach, or failing on the trunk commit the change is based on too.
+# Returns 1 when one is related or nobody can tell, and 3 when GitHub could not be asked about the trunk, with the reason on
+# stderr. After 0, <folder>/unrelated has a line "<check> <package> <text> <why>", tab separated, for each item, and
+# <folder>/silent the checks that failed with no sign of the code.
+rs_ci_unrelated() { # rs_ci_unrelated <folder>
+  local d="$1" base reached left job check found item why
+  [ ! -e "$d/partial" ] || return 1
+  : > "$d/items"; : > "$d/unrelated"; : > "$d/silent"
+  while IFS=$'\t' read -r job _ check; do
+    [ -f "$d/$job.log" ] || return 1
+    # No sign of the code in a whole log is no failing item; in a cut one, the sign may be in the part that is gone.
+    if ! grep -Eq "$STACK_CI_CODE_FAILURE" "$d/$job.log" && ! rs_log_cut < "$d/$job.log"; then printf '%s\n' "$check" >> "$d/silent"; continue; fi
+    found="$(stack_ci_failures < "$d/$job.log")"
+    [ -n "$found" ] || found="?"$'\t'"a failure its log does not name"
+    while IFS= read -r item; do printf '%s\t%s\n' "$check" "$item"; done <<< "$found" >> "$d/items"
+  done < "$d/jobs"
+  [ -s "$d/items" ] || return 1
+  base="$(git merge-base HEAD "origin/$STACK_TRUNK" 2>/dev/null)" && [ -n "$base" ] || return 1
+  left="$(cut -f2- "$d/items" | sort -u)"
+  if reached="$(stack_ci_reach "$base" 2>/dev/null)"; then
+    left="$(stack_ci_in_reach "$reached" <<< "$left")"
+    reached="$(paste -sd, <<< "$reached" | sed 's/,/, /g')"
+  fi
+  [ -z "$left" ] || rs_ci_trunk_failures "$d/trunk" "$base" || return 3
+  while IFS=$'\t' read -r check item; do
+    if ! grep -qxF -- "$item" <<< "$left"; then why="in a crate this change does not reach (it reaches ${reached:-none})"
+    elif [ "${item%%$'\t'*}" != "?" ] && cut -f2- "$d/trunk/items" | grep -qxF -- "$item"; then why="which also fails on $STACK_TRUNK at ${base:0:7}"
+    elif grep -qxF -- "$check"$'\t' "$d/trunk/items"; then why="this check also fails on $STACK_TRUNK at ${base:0:7}"
+    else return 1; fi
+    printf '%s\t%s\t%s\n' "$check" "$item" "$why" >> "$d/unrelated"
+  done < "$d/items"
+}
+# What fails in CI on trunk commit <sha>: <folder>/items gets a line "<check> <package> <text>", tab separated, for each failing
+# item, and "<check>" with an empty second field for a failed check whose log cannot be read or gives no item. Returns 1 with
+# the reason on stderr when GitHub could not be asked.
+rs_ci_trunk_failures() { # rs_ci_trunk_failures <folder> <sha>
+  local d="$1" out id said job check found item
+  mkdir -p "$d"; : > "$d/jobs"; : > "$d/items"
+  out="$(rs_gh_ask --arg s "$2" '[{op: "run_list", head_sha: $s}]')" || return 1
+  for id in $(rs_gh_data "$out" 0 | rs_ci_failed_runs); do
+    said="$(rs_ci_log "$id" "$d")"
+    case "$said" in "NO LOG of run $id: "*) printf '%s\n' "${said#"NO LOG of run $id: "}" >&2; return 1 ;; esac
+  done
+  while IFS=$'\t' read -r job _ check; do
+    found=""; [ ! -f "$d/$job.log" ] || found="$(stack_ci_failures < "$d/$job.log")"
+    while IFS= read -r item; do printf '%s\t%s\n' "$check" "$item"; done <<< "$found" >> "$d/items"
+  done < "$d/jobs"
+}
+# The items of <folder>/unrelated in words, at most three and then "and N more": `items` gives their names, `checks` adds the
+# check of each, and `reasons` also why each is unrelated.
+rs_ci_say() { # rs_ci_say <items|checks|reasons> <folder>
+  awk -F'\t' -v how="$1" '
+    {
+      t = $3
+      if ($2 ~ /^@/) t = substr($2, 2) " " t
+      else if ($2 != "?" && index(t, $2 " ") != 1 && index(t, $2 "::") != 1) t = $2 " " t
+      if (seen[(how == "items" ? "" : $1 "\t") t]++ || ++n > 3) next
+      if (how == "items") { out = out (n > 1 ? ", " : "") t; next }
+      c = ($1 == last) ? "" : "check `" $1 "`: "; last = $1; why = ""
+      if (how == "reasons") { why = ", " $4; if (index($4, "(it reaches ") && told++) sub(/ \(it reaches .*\)$/, "", why) }
+      out = out (n > 1 ? "; " : "") c t why
+    }
+    END { if (n > 3) out = out " and " (n - 3) " more"; printf "%s", out }' "$2/unrelated"
+}
+# Leaves an unrelated failure with the owner: the log for Build, one line on the card, the reason on stderr, and the marker
+# seals/<card>.ci.owner (commit and failed job ids, then the reason) that keeps the next checks from saying it again.
+rs_ci_wait_owner() { # rs_ci_wait_owner <folder> <pr> <sha> <why no rerun, or empty> <log>
+  local d="$1" n="$2" sha="$3" st="$D/seals/$card_id.ci" after="after one rerun" silent ids unproven="" why
+  { echo "CI failed on pull request #$n at commit $sha. Ship judged that this change did not cause it and left the card with the owner. If you read this, the owner sent the card back to Build: fix what the log shows where its cause is, and report blocked only when you cannot."; printf '%s\n' "$5"; } > .transit/ci-failure.log
+  [ -z "$4" ] || after="(the failed jobs could not be rerun: $4)"
+  silent="$(awk '!seen[$0]++ { printf " Check `%s` failed too and names no test.", $0 }' "$d/silent")"
+  ids="$(rs_ci_list 1)"
+  if [ -n "$ids" ] && [ "$(cat "$st.proven" 2>/dev/null)" != "$sha" ]; then unproven=" $ids $(rs_ci_be "$ids" is are) not proven: merging finishes the card without that proof."; fi
+  why="$(rs_ci_say reasons "$d")"
+  rs_note "$(printf '%s' "WAITING FOR THE OWNER: CI failed on pull request #$n at ${sha:0:7} $after, and this change cannot have caused it. C${why#c}.$silent$unproven You can rerun the failed jobs on GitHub, merge the pull request as it is, or send the card back: nexus transit mv ${number:-$card_id} Build --reason \"<why>\" (the failing log is in .transit/ci-failure.log)." | tr '\n' ' ')"
+  why="CI failed on pull request #$n and this change cannot have caused it ($(rs_ci_say checks "$d")): rerun the failed jobs, merge the pull request, or send the card back to Build; the card's log says how"
+  printf '%s %s\n%s\n' "$sha" "$(cut -f1 "$d/jobs" | sort -n | paste -sd,)" "$why" > "$st.owner"
+  printf '%s\n' "$why" >&2
+}
+# The failure that waited for the owner is over: its log must not reach Build in a later send-back. Without the marker the log
+# is of a failure the change can have caused, and stays. Run in the clone.
+rs_ci_owner_over() { [ ! -e "$D/seals/$card_id.ci.owner" ] || rm -f .transit/ci-failure.log "$D/seals/$card_id.ci.owner"; }
+rs_ci_be() { case "$1" in *,*) printf '%s' "$3" ;; *) printf '%s' "$2" ;; esac; }   # rs_ci_be <ids of rs_ci_list> <word for one> <word for more>
 
 # Proves the card's `ci` criteria on commit <sha> of pull request <pr>: each names a job, which must have succeeded and whose
 # log must show the criterion's line. Returns 0 when they hold (or there are none), 1 to wait, 2 when a person is needed and

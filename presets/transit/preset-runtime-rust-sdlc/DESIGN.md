@@ -221,7 +221,7 @@ The principles come from Murmur's own pipeline. Where they live and why:
 | Principle | Where | Enforced by |
 |---|---|---|
 | Full suite only in CI | `full_suite: ci`; Ship waits for the checks | script |
-| CI failures go to a fix stage | `rs_ci_failed` moves the card to Build, three attempts, one re-run | script |
+| CI failures the change can have caused go to a fix stage | `rs_ci_failed` moves the card to Build, three attempts. One the change cannot have caused, or with no sign of the code, gets one re-run and then the owner (0.29.0) | script |
 | Affected tests, one definition, from the diff | `stack_affected`, `.config/rsdlc-cross-tests` | script |
 | A scenario is not a test | `check::` proofs | script accepts it; Plan's instructions make it the default |
 | A new test fails without the change | the red check and `mutate.sh`; no `keep` claim adds a test | script; unit tests by Review's audit |
@@ -587,6 +587,35 @@ Known limits:
 
 - `nexus transit resume` no longer reopens a stage: `mur run --roster` takes no `--resume`. `nexus transit retry` continues the lead's conversation, as before.
 - A raised memory limit runs from a launch copy of the roster under the system temp folder, which links each member's files. A manifest that names a file outside its own folder by a relative path would not find it there; none of this board's does.
+
+## 0.29.0: a failure the change did not cause waits for the owner
+
+Any log that showed a failing test sent the card to Build, also when the change could not affect that test: a card that adds one test file to `murmur-cli` cannot break `capsule-runtime`, which does not depend on it. Build then had nothing to fix, a fix attempt was used, and the owner, who could rerun the job or merge, was not asked.
+
+| Decision | Why |
+|---|---|
+| Ship judges by failing item, from the logs of all failed jobs of all failed runs | The first failed run can hide a second one the change did break. The judgement holds only when every failing item is known |
+| Reach is by crate: the touch list, the diff, and every workspace package that depends on them, from `cargo metadata` | Cargo states these dependencies, so a script can decide with no model. The touch list counts beside the diff because it says what the card meant to change |
+| A changed line of `.config/nextest.toml` or `.config/test-classes.tsv` reaches only the packages it names | Every card that adds a test adds a line there. Counting them as part of every build would make every such card related to everything |
+| Files that are part of every build, such as `Cargo.lock`, make the reach unknown | They can break any crate |
+| The trunk commit's own CI is asked only for items the reach did not settle | It costs calls and log downloads, and most unrelated failures are settled without it |
+| Any doubt is related | A needless round in Build costs money. A related failure called unrelated asks the owner to merge a broken change |
+| One rerun first, sharing `<card>.ci.rerun` with the runner failures | Most such failures are flaky tests, and a pass needs nobody |
+| Then the owner, and the check exits 2 | nexus already keeps the card at Ship and lists it in `needs` after three failed checks. No setting or field of `preset.yaml` is needed |
+| `seals/<card>.ci.owner` holds the commit, the failed job ids and the reason | The check comes back every two minutes. GitHub gives a rerun new job ids, so the same ids mean the owner has this failure already: no line, no log read |
+| A cut log that shows a compile error or a format difference is in doubt, and so is a cut log with no sign of the code beside a job that has one | cargo-nextest and cargo test count their failures, so a missing one shows. Nothing counts the others. Sending every cut log to Build would leave the rule without use in a large workspace, whose logs are nearly all cut |
+| `.transit/ci-failure.log` of a waiting failure goes with its marker: when CI passes, a rebase pushes a new head, the failure turns out related, or Ship runs again. A merge removes the log only | A later send-back would hand Build a failure that is over. The marker stays after a merge, so a check that runs twice finishes the card twice |
+| A merge while the card waits finishes it, and the log says the criterion was not proven | The owner knew of the failure and chose. This narrows 0.26.0's rule, which still holds for a merge of a pull request that was not waiting for the owner. `<card>.ci.proven` stays unwritten |
+| A send-back is an ordinary `mv`, which closes the pull request | `reverse` is not told where the card goes, and only the CI path marks its own move. The next Ship opens another |
+
+Known limits:
+
+- A test that starts another crate's program, or reads its files, with no Cargo dependency on it is not seen unless `.config/rsdlc-cross-tests` says so. Murmur has such tests: `capsule-runtime` loads fixtures from `crates/murmur-cli/tests/fixtures/`, so a change to one of them alone does not reach `capsule-runtime`.
+- The judgement is per crate. An unrelated test in a crate the change reaches goes to Build, unless it fails on the trunk commit too.
+- A merge of another commit than the one that waited is judged on its own CI.
+- A failed check on the trunk commit whose log names no failing item, or cannot be read, stands for every failure of the check of that name.
+- In a job that runs several commands, a failure of an earlier command that was cut off with the log's start is not seen when the last test run's counts add up.
+- The rule reads what cargo, cargo-nextest and rustfmt print. A failure another program prints beside a named test in the same job is not seen as an item of its own.
 
 ## 11. Validation
 
