@@ -12,7 +12,7 @@ import { Readable } from "node:stream";
 
 import { hasTransitCommand, TRANSIT_USAGE } from "../src/transit/usage.js";
 import { readTargets, targetsFilePath } from "../src/transit/target/config.js";
-import { actorProblem, MAX_ACTOR, requestJson } from "../src/transit/target/request.js";
+import { actorProblem, MAX_ACTOR, parsePresetRef, parseTargetRequest, requestJson } from "../src/transit/target/request.js";
 import { childEnv } from "../src/transit/target/route.js";
 import { runTarget } from "./support/targetLibrary.js";
 
@@ -69,6 +69,42 @@ test("only the fixed verbs, and every flag checked: usage, exit 2", async () => 
     assert.ok(r.err.trim() !== "", "the message is on stderr too");
   }
   assert.deepEqual(fs.readdirSync(plain.dir), [], "no usage error wrote anything");
+});
+
+const PATH_REFUSAL =
+  "--preset takes <name>[@<version>], a package in the target's library, or <scope>/<name>@<version>, a packed preset mur install -g stored on the target, never a path; got ";
+
+test("60418f45 S6: --preset takes a library name or a stored reference with its version, and a path is refused naming both", async () => {
+  const paths = ["/tmp/dist/preset-demo-0.1.0.mur.zip", "./preset-demo", "~/preset-demo", "../local/preset-demo@0.1.0", "local/../preset-demo@0.1.0", "a/b/c@0.1.0", "local\\preset-demo@0.1.0", "Local/preset-demo@0.1.0", "preset-demo-0.1.0.mur.zip", "local/preset-demo@0.1.0.mur.zip", ".", "~"];
+  const cases: [preset: string, message: string][] = [
+    ...paths.map((p): [string, string] => [p, `${PATH_REFUSAL}${JSON.stringify(p)}`]),
+    ["local/preset-demo", "--preset: local/preset-demo names no version: give local/preset-demo@<version>"],
+    ["local/preset-demo@1", '--preset: the version must be MAJOR.MINOR.PATCH, got "1"'],
+    ["local/preset-demo@../0.1.0", '--preset: the version must be MAJOR.MINOR.PATCH, got "../0.1.0"'],
+    ["demo@1", '--preset: the version must be MAJOR.MINOR.PATCH, got "1"'],
+    ["Demo", '--preset: "Demo" is not a package name'],
+  ];
+  for (const [preset, message] of cases) {
+    const flag = await runTarget(["provision", "local", "--board", "b", "--preset", preset], { cwd: TMP, machineFile: plain.file });
+    assert.equal(flag.code, 2, `${preset}: ${flag.out}`);
+    assert.deepEqual(flag.doc, { error: { code: "usage", message: `nexus transit target provision: ${message}` } });
+
+    // The receiving side checks the same text again.
+    const doc = JSON.stringify({ board: "b", preset: { name: preset, version: null } });
+    const request = await runTarget(["provision", "local", "--request", "-"], { cwd: TMP, machineFile: plain.file, target: { stdin: Readable.from([doc]) } });
+    assert.equal(request.code, 1, `${preset}: ${request.out}`);
+    assert.equal(request.doc.error.code, "bad-request");
+    assert.ok(request.doc.error.message.endsWith(`the request: ${message}`), request.doc.error.message);
+  }
+  const missing = await runTarget(["provision", "local", "--board", "b"], { cwd: TMP, machineFile: plain.file });
+  assert.equal(missing.doc.error.message, "nexus transit target provision: --preset <name>[@<version>] or <scope>/<name>@<version> is required");
+  assert.deepEqual(fs.readdirSync(plain.dir), [], "nothing was written");
+
+  assert.deepEqual(parsePresetRef("local/preset-demo@0.1.0"), { name: "local/preset-demo", version: "0.1.0" });
+  assert.deepEqual(parsePresetRef("demo"), { name: "demo", version: null });
+  assert.deepEqual(parsePresetRef("demo@0.1.0"), { name: "demo", version: "0.1.0" });
+  const stored = parsePresetRef("local/preset-demo@0.1.0") as { name: string; version: string };
+  assert.deepEqual(parseTargetRequest(JSON.parse(JSON.stringify(requestJson({ board: "b", preset: stored }))), "provision").preset, stored, "a stored name crosses to the far host whole");
 });
 
 test("2b4995a2 S14: set, mv and retry check every flag and word: usage, exit 2, and no message holds a --set value", async () => {
@@ -184,7 +220,7 @@ test("a request on stdin is checked: unknown keys, a bad board, a command target
 test("target is a transit command, and the usage holds a line for each verb", () => {
   assert.equal(hasTransitCommand("target"), true);
   for (const line of [
-    "nexus transit target provision <target> --board <id> --preset <name>[@<version>] [--set <name>=<value>]... [--operator] [--max-cards <n>|none] [--max-tokens <n>|none]",
+    "nexus transit target provision <target> --board <id> --preset <name>[@<version>]|<scope>/<name>@<version> [--set <name>=<value>]... [--operator] [--max-cards <n>|none] [--max-tokens <n>|none]",
     "nexus transit target set       <target> --board <id> --set <name>=<value>... [--reason <text>]",
     "nexus transit target mv        <target> <card> <stage>[.<track>] --board <id> [--yes] [--dry-run] [--reason <text>]",
     "nexus transit target retry     <target> <card> --board <id> [--yes] [--from-main | --dry-run] [--reason <text>]",

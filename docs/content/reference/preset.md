@@ -2321,7 +2321,7 @@ no version of `mur` is read.
 | Command | With a lower version |
 |---|---|
 | [`preset install`](cli.md#installing-a-preset) | Writes nothing and exits 1, with one sentence for each version that is too low |
-| [`target provision`](cli.md#what-provision-does) | Makes no board folder, clones nothing, starts no daemon and exits 1 with the error code `preset`. A repeat provision of a board checks too, when the library still holds the package at the board's version |
+| [`target provision`](cli.md#what-provision-does) | Makes no board folder, clones nothing, starts no daemon and exits 1 with the error code `preset`. A repeat provision of a board checks too, when the target's library or [mur store](cli.md#where-a-target-finds-a-preset) still holds the package at the board's version |
 | [`preset needs`](cli.md#what-a-preset-package-needs) | Compares no version. It prints the declared ones under `requires`, and refuses a `requires` in the wrong form |
 | `preset verify` | Compares no version. It only refuses a `requires` in the wrong form |
 | `tick`, `run`, `daemon`, `prove`, `doctor` | Compare no version in `requires` |

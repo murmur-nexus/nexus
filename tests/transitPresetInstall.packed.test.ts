@@ -5,7 +5,6 @@
 // the stub mur and a scratch HOME and TMPDIR; the package is tests/fixtures/preset-packages/packable.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,9 +13,10 @@ import { PassThrough } from "node:stream";
 import { runTransitCli } from "../src/transit/cli.js";
 import type { TransitCliIo } from "../src/transit/command.js";
 import { installPresetPackage, MACHINE_INSTALL_RECORD } from "../src/transit/presetPackage/index.js";
-import { readZip, writeZip, type ZipEntry } from "../src/transit/presetPackage/zip.js";
+import type { ZipEntry } from "../src/transit/presetPackage/zip.js";
 import { makeRepo } from "./support/gitRepo.js";
 import { installMurStub } from "./support/murStub.js";
+import { changedArchive, editedArchive, storeArchive } from "./support/packedPreset.js";
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-packed-install-test-")));
 const ORIGINAL = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
@@ -110,10 +110,6 @@ function leftTemp(): string[] {
   return fs.readdirSync(SCRATCH_TMP).filter((n) => n.startsWith("nexus-preset-"));
 }
 
-function sha256Hex(bytes: Buffer): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
 /** The fixture packed once, as `preset pack` writes it. */
 const PACKED = await (async () => {
   const out = freshDir("packed");
@@ -123,31 +119,20 @@ const PACKED = await (async () => {
 })();
 const PACKED_BYTES = fs.readFileSync(PACKED);
 
-/** Files the archive into `root/<scope>/<name>/<version>/`, with its `.sha256`, as `mur install -g` does. */
-function store(bytes: Buffer, root = path.join(process.env.HOME!, ".murmur", "artifacts"), scope = "local", name = NAME, version = VERSION): string {
-  const dir = path.join(root, scope, name, version);
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${name}-${version}.mur.zip`);
-  fs.writeFileSync(file, bytes);
-  fs.writeFileSync(path.join(dir, `${name}-${version}.sha256`), `${sha256Hex(bytes)}\n`);
-  return file;
-}
-const STORED = store(PACKED_BYTES);
+const STORED = storeArchive(PACKED_BYTES, process.env.HOME!, REF);
 
 /** An archive whose entries `change` edits, in a folder of its own, with no `.sha256`. */
 function edited(change: (entries: ZipEntry[]) => ZipEntry[], name = ZIP): string {
-  const read = readZip(PACKED_BYTES);
-  assert.ok(read.ok);
   const file = path.join(freshDir("edited"), name);
-  fs.writeFileSync(file, writeZip(change(read.entries.map((e) => ({ ...e })))));
+  fs.writeFileSync(file, changedArchive(PACKED_BYTES, change));
   return file;
 }
 
-function replaceEntry(entries: ZipEntry[], name: string, edit: (text: string) => string): ZipEntry[] {
-  const e = entries.find((x) => x.name === name);
-  assert.ok(e !== undefined, name);
-  e.bytes = Buffer.from(edit(e.bytes.toString("utf8")), "utf8");
-  return entries;
+/** The same with one entry's text changed by `edit`. */
+function editedEntry(entry: string, edit: (text: string) => string): string {
+  const file = path.join(freshDir("edited"), ZIP);
+  fs.writeFileSync(file, editedArchive(PACKED_BYTES, entry, edit));
+  return file;
 }
 
 test("S6: a packed preset installs from a clean store by name and version, as its folder does", async () => {
@@ -207,17 +192,17 @@ test("S7: by path, with needs and verify --package reading the archive", async (
 const REFUSED: { what: string; source: () => string; problem: RegExp; env?: Record<string, string>; install?: (repo: string) => string }[] = [
   {
     what: "one byte of murmur-summary.json changed",
-    source: () => edited((es) => replaceEntry(es, "murmur-summary.json", (t) => t.replace('"schema": 1', '"schema": 2'))),
+    source: () => editedEntry("murmur-summary.json", (t) => t.replace('"schema": 1', '"schema": 2')),
     problem: /murmur-summary\.json does not match the package's files/,
   },
   {
     what: "a member's murmur.yaml changed with the summary kept",
-    source: () => edited((es) => replaceEntry(es, "capsules/set-a/planner/murmur.yaml", (t) => t.replace("allow: [bash, git]", "allow: [bash, git, curl]"))),
+    source: () => editedEntry("capsules/set-a/planner/murmur.yaml", (t) => t.replace("allow: [bash, git]", "allow: [bash, git, curl]")),
     problem: /murmur-summary\.json does not match the package's files/,
   },
   {
     what: "murmur.yaml changed to version 9.9.9",
-    source: () => edited((es) => replaceEntry(es, "murmur.yaml", (t) => t.replace(`version: ${VERSION}`, "version: 9.9.9"))),
+    source: () => editedEntry("murmur.yaml", (t) => t.replace(`version: ${VERSION}`, "version: 9.9.9")),
     problem: /murmur\.yaml does not match package\.yaml/,
   },
   {
@@ -266,14 +251,19 @@ const REFUSED: { what: string; source: () => string; problem: RegExp; env?: Reco
   {
     what: "a store reference to an absent version",
     source: () => `local/${NAME}@9.9.9`,
-    problem: new RegExp(`local/${NAME}@9\\.9\\.9 is not in the store: there is no .+/\\.murmur/artifacts/local/${NAME}/9\\.9\\.9/${NAME}-9\\.9\\.9\\.mur\\.zip(, and no .+)?; install it with mur install -g local/${NAME}@9\\.9\\.9`),
+    problem: new RegExp(`local/${NAME}@9\\.9\\.9 is not in the store: there is no .+/\\.murmur/artifacts/local/${NAME}/9\\.9\\.9/${NAME}-9\\.9\\.9\\.mur\\.zip(, and no .+)?; store it with mur install -g <folder>/${NAME}-9\\.9\\.9\\.mur\\.zip$`, "m"),
     // With a project, its store is named too.
     install: (repo) => `, and no ${path.join(repo, ".murmur", "artifacts", "local", NAME, "9.9.9", `${NAME}-9.9.9.mur.zip`)};`,
   },
   {
+    what: "a store reference in a scope a source can serve",
+    source: () => `acme/${NAME}@9.9.9`,
+    problem: new RegExp(`acme/${NAME}@9\\.9\\.9 is not in the store: there is no .+; install it with mur install -g acme/${NAME}@9\\.9\\.9$`, "m"),
+  },
+  {
     what: "a store folder holding another package's archive",
     source: () => {
-      store(PACKED_BYTES, undefined, "local", "preset-other", "1.0.0");
+      storeArchive(PACKED_BYTES, process.env.HOME!, "local/preset-other@1.0.0");
       return "local/preset-other@1.0.0";
     },
     problem: new RegExp(`the reference names preset-other@1\\.0\\.0, but the archive holds ${NAME} ${VERSION.replaceAll(".", "\\.")}`),

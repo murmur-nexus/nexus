@@ -21,6 +21,9 @@ export type PackageSource = { ok: true; pkg: PresetPackage; archive: string | nu
 /** `<scope>/<name>[@<version>]`: a preset mur stored, by its full name. */
 export const STORE_REFERENCE = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)(?:@(.+))?$/;
 
+/** The scope mur stores a local file under. */
+const LOCAL_SCOPE = "local";
+
 /** The folder `mur install -g` stores artifacts under, and a project's. */
 export function storeRoots(opts: { home?: string; project?: string | null }): string[] {
   const roots = [path.join(opts.home ?? os.homedir(), ".murmur", "artifacts")];
@@ -57,7 +60,9 @@ function storeArchive(m: RegExpExecArray, opts: SourceOptions): { file: string; 
   const candidates = roots.map((root) => path.join(root, scope, name, version, archiveName(name, version)));
   const found = candidates.find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
   if (found === undefined) {
-    return { problem: `${ref} is not in the store: there is no ${candidates.join(", and no ")}; install it with mur install -g ${ref}` };
+    // No registry source serves the scope `local`: mur fills it only from a file, and reads a path only when it names a folder.
+    const way = scope === LOCAL_SCOPE ? `store it with mur install -g <folder>/${archiveName(name, version)}` : `install it with mur install -g ${ref}`;
+    return { problem: `${ref} is not in the store: there is no ${candidates.join(", and no ")}; ${way}` };
   }
   return { file: found, name, version };
 }
@@ -65,8 +70,9 @@ function storeArchive(m: RegExpExecArray, opts: SourceOptions): { file: string; 
 interface SourceOptions {
   cwd: string;
   library: string | null;
-  libraryOnly?: boolean;
-  /** The project a store reference is looked for in, after the user's store; null or absent: none. */
+  /** Take a name, never a path: `<name>[@<version>]` from `library`, or `<scope>/<name>@<version>` from the user's store alone. */
+  namesOnly?: boolean;
+  /** The project a store reference is looked for in, after the user's store; null or absent: none. Ignored with `namesOnly`. */
   project?: string | null;
   /** The home folder whose `.murmur/artifacts/` is the user's store. Default: os.homedir(). */
   home?: string;
@@ -77,29 +83,32 @@ const nothingToRelease = () => {};
 /**
  * The package `source` names: a folder, a file in one, a packed preset (`<file>.mur.zip`), a
  * stored one (`<scope>/<name>@<version>`, from the user's store then the project's), or
- * `<name>[@<version>]` from `library` (with `libraryOnly`, only the last). Its `preset` is the
+ * `<name>[@<version>]` from `library`. With `namesOnly`, only the last two, the stored one from
+ * the user's store alone, and `source` is never looked for as a path. Its `preset` is the
  * file the source named when the folder has no package.yaml. Refuses a source that does not
  * resolve, a package that does not read, an archive `openPresetArchive` refuses, and a library
  * package of another name or version than asked for.
  */
 export function readPackageSource(source: string, opts: SourceOptions): PackageSource {
-  if (opts.libraryOnly !== true) {
+  const namesOnly = opts.namesOnly === true;
+  let exists = false;
+  if (!namesOnly) {
     const abs = path.resolve(opts.cwd, source);
-    const exists = fs.existsSync(abs);
+    exists = fs.existsSync(abs);
     if (source.endsWith(ARCHIVE_SUFFIX) && (!exists || fs.statSync(abs).isFile())) {
       if (!exists) return { ok: false, problems: [`there is no packed preset at ${abs}`] };
       const opened = openPresetArchive(abs, null);
       return opened.ok ? { ok: true, pkg: opened.pkg, archive: abs, release: opened.release } : opened;
     }
-    const ref = exists ? null : STORE_REFERENCE.exec(source);
-    if (ref !== null) {
-      const stored = storeArchive(ref, opts);
-      if ("problem" in stored) return { ok: false, problems: [stored.problem] };
-      const opened = openPresetArchive(stored.file, { name: stored.name, version: stored.version });
-      return opened.ok ? { ok: true, pkg: opened.pkg, archive: stored.file, release: opened.release } : opened;
-    }
   }
-  const resolved = opts.libraryOnly === true ? resolveLibrarySource(source, opts.library) : resolveSource(source, opts.cwd, opts.library);
+  const ref = exists ? null : STORE_REFERENCE.exec(source);
+  if (ref !== null) {
+    const stored = storeArchive(ref, namesOnly ? { ...opts, project: null } : opts);
+    if ("problem" in stored) return { ok: false, problems: [stored.problem] };
+    const opened = openPresetArchive(stored.file, { name: stored.name, version: stored.version });
+    return opened.ok ? { ok: true, pkg: opened.pkg, archive: stored.file, release: opened.release } : opened;
+  }
+  const resolved = namesOnly ? resolveLibrarySource(source, opts.library) : resolveSource(source, opts.cwd, opts.library);
   if (!resolved.ok) return { ok: false, problems: [resolved.message] };
   let pkg: PresetPackage;
   try {

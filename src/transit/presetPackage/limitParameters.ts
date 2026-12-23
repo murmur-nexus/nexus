@@ -73,7 +73,7 @@ function packageNamed(name: string, source: string, opts: Parameters<typeof read
 function findPackage(transitDir: string, name: string, library: string | null): FoundPackage | null {
   const source = installSource(transitDir);
   const installed = source === "" ? null : packageNamed(name, source, { cwd: transitDir, library: null });
-  return installed ?? packageNamed(name, name, { cwd: transitDir, library, libraryOnly: true });
+  return installed ?? packageNamed(name, name, { cwd: transitDir, library, namesOnly: true });
 }
 
 /** `manifestFile` relative to `transitDir` with `/` separators, both by their real paths; null when it is outside or either does not resolve. */
