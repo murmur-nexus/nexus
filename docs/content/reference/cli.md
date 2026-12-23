@@ -1227,9 +1227,8 @@ briefing template exists, and that a path is right for this machine.
 ##### What the capsules may reach
 
 `reach` says which network hosts each capsule may reach and which programs it may run, for the
-values given. For a packed preset the lists come from the summary nexus makes again from the
-archive's files, and an archive whose own `murmur-summary.json` differs from it is refused. For a
-folder they come from its own files.
+values given. The lists come from the package's files. An archive whose `murmur-summary.json` does
+not match its files is refused.
 
 Each entry of `rosters`:
 
@@ -1266,16 +1265,18 @@ Each entry of `templated`:
 | `settings` | The parameters that fill it |
 | `filled` | What the values given make of it, as a list: `["just","python3"]` for `--set extra_programs=just,python3`, `[]` for an empty list. `null` when a parameter in it has no value or is a `path`, which belongs to one machine |
 
-A capsule can reach or run more than these lists show in these cases:
+A capsule can reach or run more than these lists show. Read its manifest for these:
 
-- an installed capsule, whose lists are `null`. That means not known, not nothing: its manifest is
-  inside the artifact, which nexus does not read
-- an artifact with a `gateway.endpoint`: the endpoint needs no entry in `network.allow`
-- an `artifacts` entry with its own `capabilities.network`
-- a capsule with `capabilities.filesystem.workdir_exec: true`, which can run any program it writes
-  into its work folder
-- a capsule with `capabilities.network.unix_sockets: true`, which can reach the machine's local
-  sockets
+| In the package | What the lists leave out |
+|---|---|
+| An installed capsule | Everything: its lists are `null`, because its manifest is inside the artifact, which nexus does not read |
+| An artifact with a `gateway.endpoint` | The endpoint, which needs no entry in `network.allow` |
+| A hook under `artifacts` with its own `capabilities.network.allow` | The hosts that hook may reach |
+| `capabilities.network.unix_sockets: true` | The machine's local sockets |
+| `capabilities.filesystem.workdir_exec: true` | Any program the capsule writes into its work folder |
+| `capabilities.shell.interpreter_runtime` | Every program in the folders it names |
+| `capabilities.spawn.allow` | The capsules it may start, and what each of those may reach |
+| `inference.transport: process` | The harness, such as `claude`, which `harnessLogins` names |
 
 ##### What the project recorded
 
