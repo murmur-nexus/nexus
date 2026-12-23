@@ -81,8 +81,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.28.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.28.0 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.29.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.29.0 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
@@ -206,11 +206,19 @@ What the card does depends on that job, on the pull request's latest commit:
 | Is not named by any file under `.github/workflows/` | Goes back to Plan |
 | Has not finished | Waits at Ship, unmerged |
 | Succeeded, and its log shows the line | Merges and leaves Ship |
-| Failed | Goes back to Build, with the log in `.transit/ci-failure.log` |
+| Failed, and the change can have caused it | Goes back to Build, with the log in `.transit/ci-failure.log`, at most three times |
+| Failed, and the change cannot have caused it | Waits at Ship for you, after one rerun of the failed jobs. Its log says why and what you can do |
 | Did not run, was skipped, or succeeded without the line | Stops at Ship for a person |
 
+When the card waits for you after a failure, you can:
+
+- rerun the failed jobs on GitHub: the card goes on with the new result;
+- merge the pull request: the card finishes, and its log says that the criterion was not proven;
+- send the card back with `nexus transit mv <n> Build`: this closes the pull request, and Ship opens
+  another.
+
 The card also stops at Ship when no workflow ran on the commit within ten minutes, and when someone
-merged the pull request before the job passed. Ship reads the end of the job's log, at most its
+merged the pull request before the job passed and the card was not waiting for them. Ship reads the end of the job's log, at most its
 last 5000 lines and 64 KiB, so the line must be printed late in a long job: give the test its own
 job when the job prints more than that after it.
 

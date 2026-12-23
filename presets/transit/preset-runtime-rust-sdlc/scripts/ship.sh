@@ -32,14 +32,20 @@ ship_check() (
   prs="$(rs_gh_data "$out" 0 | rs_pr_mine)"; remote_tip="$(rs_gh_data "$out" 1 | jq -r '.head_sha // ""')"
   merged="$(rs_merged_pr "$prs" 2>"$err")"; mrc=$?   # this card's own merged pull request wins over a later duplicate
   if [ "$mrc" = 0 ]; then
-    # A person may merge before CI proved the `ci` criteria: the card stays here until it has, on the merged head.
-    if [ -n "$(rs_ci_list 1)" ]; then
-      mn="${merged%% *}"
-      rs_ci_proof "$mn" "$(jq -r --argjson n "$mn" '[.[] | select(.number == $n)][0].head_sha // empty' <<< "$prs")" merged 2>"$err"
+    # A person may merge before CI proved the `ci` criteria: the card stays here until it has, on the merged head, unless it
+    # was waiting for them with a failure of that head the change did not cause.
+    ids="$(rs_ci_list 1)"
+    if [ -n "$ids" ]; then
+      mn="${merged%% *}"; mhead="$(jq -r --argjson n "$mn" '[.[] | select(.number == $n)][0].head_sha // empty' <<< "$prs")"
+      rs_ci_proof "$mn" "$mhead" merged 2>"$err"
       case $? in
         0) ;;
         1) exit 1 ;;
-        2) echo "pull request #$mn was merged before CI proved what it claims: $(cat "$err")" >&2; exit 2 ;;
+        2) if [ -n "$mhead" ] && [ "$(head -n 1 "$D/seals/$card_id.ci.owner" 2>/dev/null | cut -d' ' -f1)" = "$mhead" ]; then
+             rs_note "Ship: the owner merged pull request #$mn while it waited for them, so the card finishes. $ids $(rs_ci_be "$ids" was were) not proven by CI: $(rs_why "$err")."
+           else
+             echo "pull request #$mn was merged before CI proved what it claims: $(cat "$err")" >&2; exit 2
+           fi ;;
         *) toolfail "cannot read the CI of the merged pull request #$mn: $(rs_why "$err")" ;;
       esac
     fi
@@ -167,7 +173,7 @@ cd "${workspace:?}" || exit 1
 export RSDLC_HOST=1
 T="$(rs_board)"; D="$(rs_data)"
 branch="transit/$card_id"
-mkdir -p "$D/seals"; rm -f "$D/seals/$card_id.ci.sent"
+mkdir -p "$D/seals"; rm -f "$D/seals/$card_id.ci.sent" "$D/seals/$card_id.ci.owner"
 err="$D/seals/$card_id.ship.err"
 # A rerun after the merge must not open a second pull request.
 merged="$(rs_merged_pr 2>"$err")"

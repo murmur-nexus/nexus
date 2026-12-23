@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.28.0
+# preset-runtime-rust-sdlc 0.29.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -47,13 +47,59 @@ kinds:
 
 | Kind | Who runs it | What the card waits for |
 |---|---|---|
-| `ci` | The pull request's CI. The criterion names the check and a line its log prints: ``ci: check `test` shows `llms.txt has no HTML comments` `` | Ship merges, and the card leaves Ship, only when that check succeeded on the pull request's head commit and its log shows the line. A check that failed sends the card back to Build with its log. A check that did not run, was skipped, or ran without the line stops the card for a person, also when a person merged the pull request first |
+| `ci` | The pull request's CI. The criterion names the check and a line its log prints: ``ci: check `test` shows `llms.txt has no HTML comments` `` | Ship merges, and the card leaves Ship, only when that check succeeded on the pull request's head commit and its log shows the line. A check that failed is handled as in "When CI fails". A check that did not run, was skipped, or ran without the line stops the card for a person, also when a person merged the pull request first |
 | `host` | A person, at Host | Verify judges the output they recorded |
 
 Route sends a `ci` criterion back to Plan when its check is not written that way, or when no file
 under `.github/workflows/` names the check. Verify gives a `ci` criterion the outcome `CI` and does
 not stand in for it with a search of the source. The pull request lists both kinds under
 `### Not run by the capsules`, or says the capsules ran every criterion.
+
+## When CI fails
+
+Ship reads the logs of every failed GitHub Actions job on the pull request's head commit, and decides
+from the tests, crates and files that failed. It does this for the check a `ci` criterion names, and
+with `full_suite=ci` for every check.
+
+| The failure | What the card does |
+|---|---|
+| Related: the change can have caused one of the failing items | Goes back to Build with the log in `.transit/ci-failure.log`. The pull request stays open for the fix |
+| Unrelated: the change cannot have caused any of them | Ship reruns the failed jobs once. If the failure is still unrelated, the card waits at Ship for the owner |
+| No sign of the code in any log, such as a runner that stopped | Ship reruns the failed jobs once, then the card waits for a person |
+| Ship cannot tell | Goes back to Build, as for a related failure |
+| Related, a fourth time | Stays at Ship for a person: a card gets three fixes |
+| The check a `ci` criterion names failed | The same as above. The criterion stays unproven until that check succeeds |
+
+A failing item is unrelated when one of these holds:
+
+- **It is in a crate the change does not reach.** The change reaches the crates of the files in
+  `.transit/touch.txt` and in the card's diff, and every workspace crate that depends on them, dev and
+  build dependencies included. A file outside every crate reaches the crates whose code names it.
+- **It also fails on the trunk commit the pull request is based on.** When the same check failed there
+  and its log names no failing item, that counts too.
+
+Ship cannot tell when:
+
+- the card has no touch list;
+- a log cannot be read, is cut short, or names no failing item;
+- the change touches a file that is part of every build, such as `Cargo.lock` or a workflow;
+- `cargo metadata` fails.
+
+In each of these but an unreadable log, a failure on the trunk commit still makes the item unrelated.
+
+While a card waits for the owner, nothing merges by itself, also with `allow_merge=true`. Its log has
+one line with the failing check and test, why they look unrelated, and the owner's choices. After
+three checks, about six minutes, `nexus transit needs` lists the card too.
+
+| The owner | The card |
+|---|---|
+| Reruns the failed jobs on GitHub | Goes on with the new result, as with any other |
+| Merges the pull request | Finishes. When a `ci` criterion was not proven, the card's log says so: the card finishes without that proof |
+| Sends it back: `nexus transit mv <n> Build` | Goes to Build with the failing log. This closes the pull request, and the next Ship opens another. It does not count as one of the three fixes |
+
+When a test starts another crate's program with no Cargo dependency on that crate, name the pair in the
+project's `.config/rsdlc-cross-tests`. Each line has a path pattern, a package, a test target and a
+module, separated by tabs.
 
 ## What you need
 
