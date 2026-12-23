@@ -107,9 +107,17 @@ three checks, about six minutes, `nexus transit needs` lists the card too.
 | Merges the pull request | Finishes. When a `ci` criterion was not proven, the card's log says so: the card finishes without that proof |
 | Sends it back: `nexus transit mv <n> Build` | Goes to Build with the failing log. This closes the pull request, and the next Ship opens another. It does not count as one of the three fixes |
 
-When a test starts another crate's program with no Cargo dependency on that crate, name the pair in the
-project's `.config/rsdlc-cross-tests`. Each line has a path pattern, a package, a test target and a
-module, separated by tabs.
+Ship knows only the Cargo dependencies between crates. When a test starts another crate's program or reads
+its files, such as a fixture, with no Cargo dependency on that crate, Ship can call a failure unrelated
+that the change caused. Name such a pair in the project's `.config/rsdlc-cross-tests`, one line for each,
+with tabs between the fields:
+
+| Field | Example |
+|---|---|
+| Pattern of the changed paths, an extended regular expression | `^crates/cli/tests/fixtures/` |
+| Package whose tests use them | `runtime` |
+| Integration test of that package, which the board also runs when a matching file changes | `guest` |
+| Module in that test, or nothing for the whole test | `fixtures` |
 
 ## What you need
 

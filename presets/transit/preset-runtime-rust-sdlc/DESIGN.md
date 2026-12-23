@@ -610,7 +610,7 @@ Any log that showed a failing test sent the card to Build, also when the change 
 
 Known limits:
 
-- A test that starts another crate's program with no Cargo dependency on it is not seen unless `.config/rsdlc-cross-tests` says so.
+- A test that starts another crate's program, or reads its files, with no Cargo dependency on it is not seen unless `.config/rsdlc-cross-tests` says so. Murmur has such tests: `capsule-runtime` loads fixtures from `crates/murmur-cli/tests/fixtures/`, so a change to one of them alone does not reach `capsule-runtime`.
 - The judgement is per crate. An unrelated test in a crate the change reaches goes to Build, unless it fails on the trunk commit too.
 - A merge of another commit than the one that waited is judged on its own CI.
 - A failed check on the trunk commit whose log names no failing item, or cannot be read, stands for every failure of the check of that name.
