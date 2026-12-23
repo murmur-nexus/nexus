@@ -35,6 +35,10 @@ Install `mcc` from its repository:
 cargo install --locked --git https://github.com/murmur-nexus/mcc.git mcc
 ```
 
+mcc refuses a nexus whose [`preset needs`](../reference/cli.md#what-a-preset-package-needs) prints a
+`schema` it does not read. This nexus prints `3`. When mcc refuses it, run the same command again
+to update mcc.
+
 Log in with the account token MCC gave you. `mcc login` asks for it at a hidden prompt, checks it
 with MCC and keeps it in `~/.mcc/config.toml`, readable only by you. It never takes the token from
 the command line:

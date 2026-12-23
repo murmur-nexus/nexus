@@ -289,8 +289,8 @@ test("preset needs reads no host fact, and its document keeps its shape", async 
     const r = await nexus(["preset", "needs", PACKAGE, "--json"], MISSING);
     assert.equal(r.code, 0, `${r.out}\n${r.err}`);
     const doc = JSON.parse(r.out);
-    assert.equal(doc.schema, 2);
-    assert.deepEqual(Object.keys(doc).sort(), ["capsules", "credentials", "harnessLogins", "package", "requires", "schema", "systemPackages", "unresolved"]);
+    assert.equal(doc.schema, 3);
+    assert.deepEqual(Object.keys(doc).sort(), ["capsules", "credentials", "harnessLogins", "package", "reach", "requires", "schema", "systemPackages", "unresolved"]);
     assert.deepEqual(doc.requires, { mur: ">=0.18.0", nexus: ">=0.7.0" });
   } finally {
     if (before === undefined) delete process.env[HOST_FACTS_ENV];

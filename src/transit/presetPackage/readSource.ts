@@ -9,14 +9,20 @@ import path from "node:path";
 import { ARCHIVE_SUFFIX, archiveName, openPresetArchive } from "./archive.js";
 import { PackageError, readPackage, type PresetPackage } from "./manifest.js";
 import { resolveLibrarySource, resolveSource } from "./source.js";
+import type { Json } from "./summary.js";
 
 /**
  * A package read from its source. `archive` is the packed preset's absolute path when the
- * source named one (a `.mur.zip` or a store reference), else null. `release()` removes the
+ * source named one (a `.mur.zip` or a store reference), else null. `permissions` holds what each
+ * capsule of an archive may do, by its manifest's path in the package, from the summary made
+ * again from the archive's files, never from the packed one; null for a folder or a library
+ * package. `release()` removes the
  * folder an archive's files were read from; it does nothing for a folder or a library
  * package. Every caller calls it once it is done with `pkg.dir`.
  */
-export type PackageSource = { ok: true; pkg: PresetPackage; archive: string | null; release(): void } | { ok: false; problems: readonly string[] };
+export type PackageSource =
+  | { ok: true; pkg: PresetPackage; archive: string | null; permissions: ReadonlyMap<string, Json> | null; release(): void }
+  | { ok: false; problems: readonly string[] };
 
 /** `<scope>/<name>[@<version>]`: a preset mur stored, by its full name. */
 export const STORE_REFERENCE = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)(?:@(.+))?$/;
@@ -98,7 +104,7 @@ export function readPackageSource(source: string, opts: SourceOptions): PackageS
     if (source.endsWith(ARCHIVE_SUFFIX) && (!exists || fs.statSync(abs).isFile())) {
       if (!exists) return { ok: false, problems: [`there is no packed preset at ${abs}`] };
       const opened = openPresetArchive(abs, null);
-      return opened.ok ? { ok: true, pkg: opened.pkg, archive: abs, release: opened.release } : opened;
+      return opened.ok ? { ok: true, pkg: opened.pkg, archive: abs, permissions: opened.permissions, release: opened.release } : opened;
     }
   }
   const ref = exists ? null : STORE_REFERENCE.exec(source);
@@ -106,7 +112,7 @@ export function readPackageSource(source: string, opts: SourceOptions): PackageS
     const stored = storeArchive(ref, namesOnly ? { ...opts, project: null } : opts);
     if ("problem" in stored) return { ok: false, problems: [stored.problem] };
     const opened = openPresetArchive(stored.file, { name: stored.name, version: stored.version });
-    return opened.ok ? { ok: true, pkg: opened.pkg, archive: stored.file, release: opened.release } : opened;
+    return opened.ok ? { ok: true, pkg: opened.pkg, archive: stored.file, permissions: opened.permissions, release: opened.release } : opened;
   }
   const resolved = namesOnly ? resolveLibrarySource(source, opts.library) : resolveSource(source, opts.cwd, opts.library);
   if (!resolved.ok) return { ok: false, problems: [resolved.message] };
@@ -127,7 +133,7 @@ export function readPackageSource(source: string, opts: SourceOptions): PackageS
       return { ok: false, problems: [`the library holds ${held}, not ${resolved.library.version}`] };
     }
   }
-  return { ok: true, pkg, archive: null, release: nothingToRelease };
+  return { ok: true, pkg, archive: null, permissions: null, release: nothingToRelease };
 }
 
 /**

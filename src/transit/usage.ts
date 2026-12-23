@@ -233,8 +233,9 @@ export const TRANSIT_USAGE = `
              anything differs, 2 on a usage error, 3 when there is nothing to compare with: no record, a record that
              does not read, or a --package that does not read or render.
     preset needs  Print what a preset package needs, as one JSON document: the capsules its stages, tracks and
-             script_capsules name, the credentials they read, the harness logins they use, and the parameters that
-             decide one of these and have no value. <source> is what preset install takes, a packed preset included. Each parameter takes its
+             script_capsules name, what each may reach (its network hosts, its programs, and whether a member reads
+             the lead), the credentials they read, the harness logins they use, and the parameters that decide one
+             of these and have no value. <source> is what preset install takes, a packed preset included. Each parameter takes its
              --set value, else its default; nothing is asked, and no recorded value, default_from or folder of this
              machine is read. Writes nothing and starts no process. With --project or --repo, the values and
              credential variables in that project's .nexus/transit/.preset-install.json come after --set and before

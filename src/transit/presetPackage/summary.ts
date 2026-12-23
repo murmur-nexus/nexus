@@ -35,7 +35,8 @@ const PARAM = /\{\{\s*param\.([^{}]*?)\s*\}\}/g;
 const DECLARED_CREDENTIAL = /\$\{\{\{\s*credential\.([^{}]*?)\s*\}\}\}/g;
 const ENV_READ = /\$\{([^}]*)\}/;
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+/** A value JSON can hold. */
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 function isMapping(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -130,8 +131,17 @@ function join(folder: string, name: string): string {
   return folder === "" ? name : `${folder}/${name}`;
 }
 
-/** What `presetSummary` gives: the document's text, or every problem, each naming its file and field. */
-export type PresetSummary = { ok: true; text: string } | { ok: false; problems: string[] };
+/** What a capsule may do, as its manifest's `capabilities` says it, templates as written; `{}` when it says nothing. */
+export function capsulePermissions(manifest: Record<string, unknown>): Json {
+  return manifest.capabilities === undefined || manifest.capabilities === null ? {} : asJson(manifest.capabilities);
+}
+
+/**
+ * What `presetSummary` gives: the document's text with the `permissions` of every capsule
+ * folder it lists, by its manifest's path in the package, or every problem, each naming its
+ * file and field.
+ */
+export type PresetSummary = { ok: true; text: string; permissions: ReadonlyMap<string, Json> } | { ok: false; problems: string[] };
 
 class Problems {
   readonly list: string[] = [];
@@ -245,7 +255,7 @@ function privateMember(
     capsule: { name: asJson(manifest.name), version: manifest.version === undefined || manifest.version === null ? null : String(manifest.version) },
     requires,
     pins,
-    permissions: manifest.capabilities === undefined || manifest.capabilities === null ? {} : asJson(manifest.capabilities),
+    permissions: capsulePermissions(manifest),
   };
 }
 
@@ -385,6 +395,7 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
     rosterUses.set(folder, uses);
   }
 
+  const permissions = new Map<string, Json>();
   const rosters: Json[] = [];
   for (const folder of [...rosterUses.keys()].sort()) {
     const rel = join(folder, "roster.yaml");
@@ -451,6 +462,7 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
           }
           const member = privateMember(files, archiveFolder, declaredCredentials, problems, `${rel}: member ${m.name}${when.size === 0 ? "" : ` (${[...when].map(([k, v]) => `${k}=${String(v)}`).join(", ")})`}`);
           if (member === null) continue;
+          permissions.set(join(archiveFolder, ARTIFACT_MANIFEST), member.permissions);
           Object.assign(object, member, { source: archiveFolder });
         }
         members.push(object);
@@ -470,6 +482,7 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
     }
     const member = privateMember(files, folder, declaredCredentials, problems, `${PACKAGE_FILE} script_capsules ${manifest}`);
     if (member === null) continue;
+    permissions.set(join(folder, ARTIFACT_MANIFEST), member.permissions);
     const object: Json = { source: folder, ...member };
     scriptCapsules.push({ manifest, member: object, templated: templatedPointers(object) });
   }
@@ -489,5 +502,5 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
     script_capsules: scriptCapsules,
     scripts,
   };
-  return { ok: true, text: summaryJson(document) };
+  return { ok: true, text: summaryJson(document), permissions };
 }
