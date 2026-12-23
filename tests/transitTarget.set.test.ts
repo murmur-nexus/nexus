@@ -462,6 +462,10 @@ test("settingHandOver, stillOpen and carriedItems: a blocked file, and which ite
   const kept: HandOverItem = { ...items[0], code: "file-kept" };
   assert.deepEqual(stillOpen([other, items[0], restart, kept], { project: at.project, livePid: 8 }), [other, items[0]]);
   assert.deepEqual(stillOpen([restart], { project: at.project, livePid: 7 }), [restart]);
+  const noUnit: HandOverItem = { kind: "daemon", code: "no-own-unit", subject: "7", why: "w", command: null, runOn: "h" };
+  assert.deepEqual(stillOpen([noUnit], { project: at.project, livePid: 7 }), [noUnit], "its daemon runs");
+  assert.deepEqual(stillOpen([noUnit], { project: at.project, livePid: null }), [noUnit], "no daemon runs");
+  assert.deepEqual(stillOpen([noUnit], { project: at.project, livePid: 8 }), [], "another daemon runs");
   assert.deepEqual(carriedItems([other, items[0], restart], { files: [{ rel: "templates/brief.md", action: "unchanged" }], fresh: [], presetReloads: false }), [restart]);
   assert.deepEqual(carriedItems([items[0], restart], { files: [blocked], fresh: [], presetReloads: true }), [items[0]]);
 

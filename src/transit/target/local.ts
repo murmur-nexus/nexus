@@ -1,7 +1,8 @@
 // The verbs on a `local` target: a board under `<boards_dir>/<board>/`, built from a package in
-// the target's preset library or a packed preset in its user's mur store, driven by a detached
-// daemon, and described by the record `.nexus/transit/board/target.json`. Board writes go
-// through the board service: the cap's event in the engine, and here
+// the target's preset library or a packed preset in its user's mur store, driven by a daemon
+// in a systemd user unit of its own (./ownUnit.ts), or a detached one, and described by the
+// record `.nexus/transit/board/target.json`. Board writes go through the board service: the
+// cap's event in the engine, and here
 // the existing `resolve`, `stop`, `archive`, `mv` and `retry` verbs and the board log entry.
 // `set` installs the board's own package again with the named values changed, then goes the
 // way of a repeat provision; `mv` and `retry` are the board's own commands. Nothing here
@@ -62,6 +63,7 @@ import { daemonEnviron, hostCheckChange, hostCheckHandOver, hostCheckLogOf, host
 import { capturedIo, lastLine, resolveTargetIo, sleep, TextSink, type ResolvedTargetIo } from "./io.js";
 import { operatorJson, provisionOperator, resolveOperatorIo, stopOperator, type TargetOperatorIo } from "./operator.js";
 import { readinessCheckFor, targetReadiness } from "./readinessChecks.js";
+import { NO_OWN_UNIT_CODE, noOwnUnitHandOver, ownUnitService, type UnitStart } from "./ownUnit.js";
 import { cloneRepo, folderProject, parseRepo, projectKey, type FolderProject, type ParsedRepo } from "./project.js";
 import { readTargetRecord, TargetRecordError, valueDigests, writeTargetRecord, type TargetRecord } from "./record.js";
 import { retryInstalls, unfinishedInstallsOf, type InstallRetry, type UnfinishedInstall } from "./retry.js";
@@ -401,6 +403,8 @@ interface DaemonOutcome {
   daemonEnv: string[] | null;
   /** This process's control group, when it started a daemon and the group read; else null. */
   provisionGroup: string | null;
+  /** The systemd user unit the daemon was started in; null when it was started without one, or none was started. */
+  daemonUnit: string | null;
   changes: string[];
   handOver: HandOverItem[];
   /** The preset's host check as this provision ran it (or could not); null when the preset has none. */
@@ -417,6 +421,9 @@ interface HostCheckContext {
 
 /**
  * Starts the daemon unless a live driver holds the board, and waits for it to take the lock.
+ * It is started in a systemd user unit of its own; on a Linux host where that cannot be done
+ * it is started detached, and a running one is then a `no-own-unit` item, which a repeat
+ * provision carries from `record` while that daemon lives.
  * When the installed preset names a `start_command`, that runs first, and the daemon is given
  * the environment it built at its `nexus transit daemon`; a start command that does not get
  * there starts nothing and becomes a `daemon` hand-over item. A started daemon that exits
@@ -461,11 +468,14 @@ async function ensureDaemon(
     const group = groupOf(t, ctx, live.pid, recordedGroup(record, live.pid));
     const shared = sharedGroupHandOver(group, live.pid, host);
     if (shared !== null) handOver.push(shared);
+    const noUnit = record?.lastProvision.handOver.find((i) => i.kind === "daemon" && i.code === NO_OWN_UNIT_CODE && i.subject === String(live.pid));
+    if (noUnit !== undefined) handOver.push(noUnit);
     return {
       daemon: { running: true, pid: live.pid, env: daemonEnvOf(record, live.pid), group },
       startedPid: null,
       daemonEnv: null,
       provisionGroup: null,
+      daemonUnit: null,
       changes,
       handOver,
       hostCheck,
@@ -484,6 +494,7 @@ async function ensureDaemon(
         startedPid: null,
         daemonEnv: null,
         provisionGroup: null,
+        daemonUnit: null,
         changes: [],
         hostCheck:
           check === null
@@ -518,12 +529,22 @@ async function ensureDaemon(
     const item = hostCheckHandOver(hostCheck, { project, host, livePid: null });
     if (item !== null) {
       // A host the preset says cannot do the work gets no daemon to claim cards that would stall.
-      return { daemon: { ...NO_DAEMON }, startedPid: null, daemonEnv: null, provisionGroup: null, changes, handOver: [item], hostCheck };
+      return { daemon: { ...NO_DAEMON }, startedPid: null, daemonEnv: null, provisionGroup: null, daemonUnit: null, changes, handOver: [item], hostCheck };
     }
   }
   const logFrom = fileSize(logFile);
-  const pid = await t.startDaemon({ projectDir: project, presetFile: presetArg(project, presetFile), logFile, maxCapsules: target.maxCapsules, env });
-  changes.push(`started the daemon (pid ${pid})`);
+  const start = { projectDir: project, presetFile: presetArg(project, presetFile), logFile, maxCapsules: target.maxCapsules, env };
+  const inUnit: UnitStart = await t.startDaemonInUnit({ ...start, board, held: () => t.driverAlive(project) !== null });
+  const daemonUnit = inUnit.kind === "started" ? ownUnitService(board) : null;
+  /** Null for a daemon that had already exited when systemd was asked for its pid. */
+  const pid = inUnit.kind === "started" ? inUnit.pid : await t.startDaemon(start);
+  const who = pid === null ? "the daemon" : `the daemon (pid ${pid})`;
+  if (inUnit.kind !== "started") changes.push(`started ${who}`);
+  else if (inUnit.adopted) changes.push(`used the daemon already starting in ${daemonUnit}${pid === null ? "" : ` (pid ${pid})`}`);
+  else changes.push(`started ${who} in ${daemonUnit}`);
+  if (inUnit.kind === "started" && inUnit.skipped.length > 0) changes.push(`started it without ${inUnit.skipped.join(", ")}, which systemd does not take as variable names`);
+  const noUnitItem = (daemonPid: number): HandOverItem[] =>
+    inUnit.kind === "unavailable" ? [noOwnUnitHandOver({ reason: inUnit.reason, detail: inUnit.detail, board, pid: daemonPid, host })] : [];
   const provisionGroup = controlGroupOf(t.procRoot, "self");
   const restart = `nexus transit daemon --project ${shellQuote([project])}`;
   const exited = (what: string): DaemonOutcome => {
@@ -533,6 +554,7 @@ async function ensureDaemon(
       startedPid: pid,
       daemonEnv: names,
       provisionGroup,
+      daemonUnit,
       changes,
       hostCheck,
       handOver: [
@@ -540,7 +562,7 @@ async function ensureDaemon(
           kind: "daemon",
           code: DAEMON_EXITED_CODE,
           subject: null,
-          why: `the daemon (pid ${pid}) ${what}${reason === null ? "" : `: ${reason}`}; what it said is in ${logFile}`,
+          why: `${who} ${what}${reason === null ? "" : `: ${reason}`}; what it said is in ${logFile}`,
           command: restart,
           runOn: host,
         },
@@ -550,7 +572,7 @@ async function ensureDaemon(
   const deadline = Date.now() + t.daemonStartWaitMs;
   let holder = t.driverAlive(project);
   while (holder === null) {
-    if (!t.pidAlive(pid)) return exited("exited before it took the board");
+    if (pid === null || !t.pidAlive(pid)) return exited("exited before it took the board");
     if (Date.now() >= deadline) break;
     await sleep(t.pollMs);
     holder = t.driverAlive(project);
@@ -561,6 +583,7 @@ async function ensureDaemon(
       startedPid: pid,
       daemonEnv: names,
       provisionGroup,
+      daemonUnit,
       changes,
       hostCheck,
       handOver: [
@@ -568,10 +591,11 @@ async function ensureDaemon(
           kind: "daemon",
           code: null,
           subject: null,
-          why: `the daemon (pid ${pid}) did not take the board within ${Math.round(t.daemonStartWaitMs / 1000)} s; what it said is in ${logFile}`,
+          why: `${who} did not take the board within ${Math.round(t.daemonStartWaitMs / 1000)} s; what it said is in ${logFile}`,
           command: restart,
           runOn: host,
         },
+        ...noUnitItem(pid!),
       ],
     };
   }
@@ -587,8 +611,10 @@ async function ensureDaemon(
     startedPid: pid,
     daemonEnv: names,
     provisionGroup,
+    daemonUnit,
     changes,
-    handOver: shared === null ? [] : [shared],
+    // Another provision may have won the board with a daemon that is in the unit.
+    handOver: [...(shared === null ? [] : [shared]), ...(group?.unit === ownUnitService(board) ? [] : noUnitItem(holder.pid))],
     hostCheck,
   };
 }
@@ -944,6 +970,7 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
     repo: request.repo ?? null,
     daemonEnv: daemon.daemonEnv,
     provisionGroup: daemon.provisionGroup,
+    daemonUnit: daemon.daemonUnit,
     ...(daemon.hostCheck === null ? {} : { hostCheck: daemon.hostCheck }),
     unfinishedInstalls: outcome.artifacts
       .filter((a): a is PresetInstallArtifact & { status: "failed" | "to-do" } => a.status === "failed" || a.status === "to-do")
@@ -1094,10 +1121,11 @@ async function reprovision(
   });
   changes.push(...daemon.changes);
   handOver.push(...daemon.handOver, ...stillOpen(from.settingItems, { project, livePid: daemon.daemon.pid }));
-  if (daemon.startedPid !== null) {
+  if (daemon.startedPid !== null || daemon.daemonUnit !== null) {
     next.daemonPid = daemon.startedPid;
     next.daemonEnv = daemon.daemonEnv;
     next.provisionGroup = daemon.provisionGroup;
+    next.daemonUnit = daemon.daemonUnit;
   }
   // A check that ran is kept; a record's check the preset no longer names is cleared. Without either, the key is left as it was.
   let hostCheckWritten = false;
@@ -1480,7 +1508,12 @@ export async function teardownLocal(target: LocalTarget, request: TargetRequest,
 
   // 3. The daemon.
   const holder = t.driverAlive(project);
+  // Kept in the record, so a teardown that is run again still knows of a unit a person started the daemon in.
+  const unit = ownUnitService(request.board);
+  if (record.daemonUnit == null && holder !== null && groupOf(t, ctx, holder.pid, null)?.unit === unit) record = { ...record, daemonUnit: unit };
   if (holder !== null) {
+    // To the daemon alone, which then drains: `systemctl stop` signals every process in the
+    // unit, and kills them after 90 s in the middle of a drain.
     t.signal(holder.pid, "SIGTERM");
     const deadline = Date.now() + t.daemonStopWaitMs;
     let still = t.driverAlive(project);
@@ -1504,6 +1537,24 @@ export async function teardownLocal(target: LocalTarget, request: TargetRequest,
       return { code: 0, document: doc("needs-person", changes, handOver, await capJsonOf(project, null)) };
     }
     changes.push(`stopped the daemon (pid ${holder.pid})`);
+  }
+  if (record.daemonUnit != null) {
+    const ended = await t.stopDaemonUnit({ board: request.board, project, env: t.env });
+    if (ended === "stopped") changes.push(`stopped the unit ${unit}`);
+    if (ended === "still-running") {
+      writeTargetRecord(project, record);
+      const handOver: HandOverItem[] = [
+        {
+          kind: "daemon",
+          code: null,
+          subject: unit,
+          why: `the daemon let the board go, but its systemd unit ${unit} is still running after systemctl was asked to stop it; stop it, then run teardown again`,
+          command: `systemctl --user stop ${unit}`,
+          runOn: host,
+        },
+      ];
+      return { code: 0, document: doc("needs-person", changes, handOver, await capJsonOf(project, null)) };
+    }
   }
 
   // 4. Every card not archived, with the existing archive, which releases its clone.

@@ -18,12 +18,17 @@ import { CLONE_TIMEOUT_MS } from "./project.js";
 import { START_COMMAND_TIMEOUT_MS } from "./startCommand.js";
 import { readDriverLock } from "../run/driverLock.js";
 import type { TargetOperatorIo } from "./operator.js";
+import { startDaemonInUnit, stopDaemonUnit, type UnitStart, type UnitStartOptions } from "./ownUnit.js";
 import type { SpawnFn } from "./route.js";
 import { parseAllowedScopes } from "./scopes.js";
 
 export interface TargetIo {
   /** Starts the board's daemon detached and returns its pid; default `startDaemonDetached`. */
   startDaemon?: (opts: StartDaemonOptions) => number | Promise<number>;
+  /** Starts the board's daemon in a systemd user unit of its own, tried before `startDaemon`; default `startDaemonInUnit`. */
+  startDaemonInUnit?: (opts: UnitStartOptions) => Promise<UnitStart>;
+  /** Sees that unit gone, for teardown; default `stopDaemonUnit`. */
+  stopDaemonUnit?: (opts: { board: string; project: string; env?: NodeJS.ProcessEnv }) => Promise<"gone" | "stopped" | "still-running">;
   /** The live holder of the board's driver lock, or null; default `readDriverLock`. */
   driverAlive?: (projectDir: string) => { pid: number } | null;
   /** Sends `signal` to `pid`; default `process.kill`, ignoring a process already gone. */
@@ -68,6 +73,8 @@ const DAEMON_SETTLE_MS = 2_000;
 /** The seams with their defaults filled in. */
 export interface ResolvedTargetIo {
   startDaemon: (opts: StartDaemonOptions) => number | Promise<number>;
+  startDaemonInUnit: (opts: UnitStartOptions) => Promise<UnitStart>;
+  stopDaemonUnit: (opts: { board: string; project: string; env?: NodeJS.ProcessEnv }) => Promise<"gone" | "stopped" | "still-running">;
   driverAlive: (projectDir: string) => { pid: number } | null;
   signal: (pid: number, signal: NodeJS.Signals) => void;
   readiness: (preset: Preset, opts: { projectDir: string; host: string; programs: boolean }) => Promise<ReadinessReport>;
@@ -103,6 +110,8 @@ export function resolveTargetIo(io: Pick<TransitCliIo, "target">): ResolvedTarge
   const t = io.target ?? {};
   return {
     startDaemon: t.startDaemon ?? startDaemonDetached,
+    startDaemonInUnit: t.startDaemonInUnit ?? ((opts) => startDaemonInUnit(opts)),
+    stopDaemonUnit: t.stopDaemonUnit ?? ((opts) => stopDaemonUnit(opts)),
     driverAlive: t.driverAlive ?? ((projectDir) => readDriverLock({ paths: boardPaths(projectDir) })),
     signal: t.signal ?? defaultSignal,
     readiness:

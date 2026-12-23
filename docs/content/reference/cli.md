@@ -1737,7 +1737,8 @@ nexus transit target provision build-box --board app --preset local/preset-triag
 6. Runs `mur doctor --json` for each capsule the preset binds, and hands over each failed check.
 7. When the preset names a [`host_check`](#checking-the-host-host_check), runs it on the target. A
    check that does not pass is handed over, and no daemon is started.
-8. Starts `nexus transit daemon` in the background, logging to `.nexus/transit/board/daemon.log`,
+8. Starts `nexus transit daemon` in [a systemd unit of its own](#whether-the-daemon-outlives-provision),
+   or in the background where the host has none, logging to `.nexus/transit/board/daemon.log`,
    unless a daemon already drives the board. When the preset names a `start_command`, the daemon
    gets [the environment that command builds](#starting-the-daemon-the-boards-own-way). Provision
    then checks that the daemon [took the board and stays up](#whether-the-daemon-outlives-provision).
@@ -1916,7 +1917,7 @@ as `RUSTUP_HOME` and `CARGO_HOME`:
    `--max-capsules` are not used: the target's `max_capsules` applies.
 
 `changes` gains `the daemon has the environment of the board's start command, which sets <names>`
-before `started the daemon (pid <n>)`. The same names are in `daemon.env`, which `provision` and
+before the `started the daemon (pid <n>)` line. The same names are in `daemon.env`, which `provision` and
 `status` print. A value is never printed or stored.
 
 The command must start the daemon through the `nexus` found on `PATH`, within 1 hour. On a `command`
@@ -2005,9 +2006,37 @@ lines come back in the document.
 
 #### Whether the daemon outlives provision
 
-Provision starts the daemon in a session and process group of its own, with no terminal: its input
-is `/dev/null` and its output goes to `.nexus/transit/board/daemon.log`. Closing the terminal or the
-ssh session that ran provision does not stop it.
+On Linux, provision starts the daemon in a systemd user unit of its own, `nexus-transit-<id>`, in the
+board's folder, with its output going to `.nexus/transit/board/daemon.log`.
+
+| | |
+|---|---|
+| What it needs | systemd 250 or later, and a systemd user manager that outlives a logout: `loginctl enable-linger`, once per user on that host |
+| What it gives | The daemon keeps running when the login or service that ran provision ends. Its capsules' memory is [measured](../concepts/transit.md#how-a-run-is-measured), so [`capacity`](#what-capacity-prints) counts their runs, and a run killed at its `auto` limit [teaches the board a higher one](#memory-limits-the-board-learns) |
+
+The unit's environment, credentials included, is readable by the same user with
+`systemctl --user show nexus-transit-<id>.service`. A variable whose name starts with a digit, or holds
+anything but letters, digits and `_`, is left out of it, and `changes` names each one left out.
+
+Where a Linux host cannot run the unit, provision starts the daemon in a session and process group
+of its own instead, with no terminal, and `handOver` holds a `no-own-unit` item. A capsule run that
+stays in that daemon's control group is not measured, and its limits are not learned; a run that `mur`
+gives [a scope of its own](../concepts/transit.md#how-a-run-is-measured) still is. The item's `why` gives
+the reason:
+
+| Reason | `command` |
+|---|---|
+| The host has no `systemctl`, `loginctl` or `systemd-run` | `null` |
+| No systemd user manager answers | `loginctl enable-linger` |
+| The user's systemd user manager ends at logout | `loginctl enable-linger` |
+| A unit of that name already runs for another folder | `systemctl --user status nexus-transit-<id>.service` |
+| systemd did not start the unit, as on a host with systemd 249 or earlier; `why` quotes its error | `null` |
+
+Nexus never turns lingering on itself. Once the reason is dealt with, stop the daemon when no card is
+running (`kill <pid>`) and run `provision` again. `status`, `mv` and `retry` repeat the item until
+another daemon runs the board.
+
+On macOS and Windows the daemon always starts in a session of its own, and there is no item.
 
 Provision reports the daemon as running only once it has checked twice:
 
@@ -2032,15 +2061,16 @@ prints it as `daemon.group`:
 
 `daemon.group` is `null` when no daemon runs, and always `null` on macOS and Windows.
 
-What a shared group means depends on its unit:
+A daemon in its own unit has `"shared": false`. What a shared group means depends on its unit:
 
 | Provision ran in | `unit` | What happens to the daemon | Hand-over |
 |---|---|---|---|
-| A systemd service, such as a `systemd-run` job or a unit of yours | `<name>.service` | systemd stops it when that service ends | A `shared-group` item: `"state": "needs-person"` |
-| An ssh login, a terminal window or tmux | `session-<n>.scope`, `app-….scope`, `tmux-spawn-….scope` | It keeps running when that session ends, unless logind's `KillUserProcesses=yes` is set | None; `daemon.group` names the group |
+| A systemd service, such as a `systemd-run` job or a unit of yours | `<name>.service` | systemd stops it when that service ends | A `shared-group` item beside the `no-own-unit` one |
+| An ssh login, a terminal window or tmux | `session-<n>.scope`, `app-….scope`, `tmux-spawn-….scope` | It keeps running when that session ends, unless logind's `KillUserProcesses=yes` is set | The `no-own-unit` item, on Linux |
 
-The `shared-group` item's `subject` is the unit, and its `command` is the same line as
-`daemon.group.command`:
+For a daemon that already runs in a shared group, `daemon.group.command` is the line that moves it
+into a unit of its own. The `shared-group` item's `subject` is the shared unit, and its `command` is the
+same line:
 
 ```
 kill <pid> 2>/dev/null; while kill -0 <pid> 2>/dev/null; do sleep 1; done; systemd-run --user --unit=nexus-transit-<id> --collect --working-directory=<folder> -E PATH -E NEXUS_TRANSIT_MACHINE_FILE -- <daemon command>
@@ -2054,12 +2084,11 @@ kill <pid> 2>/dev/null; while kill -0 <pid> 2>/dev/null; do sleep 1; done; syste
 - `<daemon command>` is `/bin/sh -c '<start_command>'` when the preset names a
   [`start_command`](#starting-the-daemon-the-boards-own-way), else the `nexus transit daemon` line
   provision starts.
-- Nexus prints the command and never runs it. It needs a systemd user manager, and to keep the unit
-  running after you log out, `loginctl enable-linger`.
+- Run it when no card is running. It needs a systemd user manager, and to keep the unit running after
+  you log out, `loginctl enable-linger`.
 
-Once the daemon runs under its own unit, `status` shows `"shared": false` and drops the
-`shared-group` item. While no daemon runs, `status` keeps listing the item the last `provision`
-found.
+Once the daemon runs under its own unit, `status` shows `"shared": false` and drops both items. While
+no daemon runs, `status` keeps listing the items the last `provision` found.
 
 #### The board cap
 
@@ -2084,9 +2113,13 @@ The cap is kept in `.nexus/transit/board/cap.json` on that host, and every drive
 2. Stops each running card with [`stop`](#acting-on-a-card).
 3. Stops the daemon and waits up to 60 s for it to end. When it is still running, nothing is
    archived: `handOver` holds `kill <pid>`, and teardown carries on when run again.
-4. Archives every card with [`archive`](#what-archive-does-to-the-cards-workspace), which releases
+4. When the daemon ran in [its own unit](#whether-the-daemon-outlives-provision), waits up to 10 s for
+   the unit to end, then stops it. When the unit is still running after that, nothing is archived:
+   `handOver` holds `systemctl --user stop nexus-transit-<id>.service`, and teardown carries on when
+   run again.
+5. Archives every card with [`archive`](#what-archive-does-to-the-cards-workspace), which releases
    its workspace.
-5. Writes `torn down by nexus transit target teardown` to the [board's log](#the-boards-log).
+6. Writes `torn down by nexus transit target teardown` to the [board's log](#the-boards-log).
 
 The board's files stay on disk, and its id cannot be provisioned again. Teardown can run twice: the
 second prints `"changes": []`. `status` of a torn-down board prints `"state": "archived"`.
@@ -2130,9 +2163,10 @@ Each verb prints one JSON object, with these keys in this order:
 | `install` | An artifact install that failed; its `why` holds the [error line](#install-error-line) | The install command, in the capsule's folder |
 | `install` (code `file-kept`) | A changed setting is written in a file a person edited. The file was kept, and the new copy is beside it as `<file>.new`. Merge the two, remove the `.new` copy, then run `provision` again | `diff <file> <file>.new` |
 | `install` (code `file-blocked`) | A changed setting is written in a file that could not be placed; its `why` names what is in the way | `null` |
-| `daemon` | The daemon did not take the board within 10 s, or did not stop within 60 s | `nexus transit daemon --project <dir>`, or `kill <pid>` |
+| `daemon` | The daemon did not take the board within 10 s, or did not stop within 60 s, or its unit did not stop | `nexus transit daemon --project <dir>`, `kill <pid>`, or `systemctl --user stop nexus-transit-<id>.service` |
 | `daemon` (code `daemon-exited`) | The daemon provision started [exited](#whether-the-daemon-outlives-provision) before it took the board, or 2 s after | `nexus transit daemon --project <dir>` |
 | `daemon` (code `shared-group`) | The daemon is in the control group of the [systemd service that ran provision](#whether-the-daemon-outlives-provision), and stops when it ends | The `systemd-run --user` line of `daemon.group.command` |
+| `daemon` (code `no-own-unit`) | The daemon runs, but [not in a systemd unit of its own](#whether-the-daemon-outlives-provision): a capsule run that shares its control group is not measured, and its limits are not learned. `subject` is its pid | `loginctl enable-linger`, `systemctl --user status nexus-transit-<id>.service` or `null`, by reason |
 | `daemon` (code `start-command`) | The preset's `start_command` did not reach `nexus transit daemon` for this board | `cd <folder> && <start_command>` |
 | `daemon` (code `restart`) | The running daemon still briefs capsules with a template's text from before a [changed setting](#changing-a-setting). Stop it when no card is running, then run `provision` or `set` again, which starts another | `kill <pid>` |
 | `clone` | `git clone` of `--repo` failed | `git clone -- <repo> <folder>` |

@@ -8,123 +8,28 @@
 // Skips, naming why, on a host without delegated user cgroups.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 import { parse } from "yaml";
 
 import { cgroupReader, LEARNED_LIMITS_FILE, readLearnedLimits } from "../src/transit/resources/index.js";
-import { readRoster } from "../src/transit/preset/rosterMembers.js";
-import type { FormationLaunchRequest, LaunchedRun, RunEnd, RunLauncher } from "../src/transit/run/index.js";
-import { hex32 } from "./support/fakeLauncher.js";
 import { GiB, MiB, entriesOf, installedProject, raiseDriver, stubMur, transitPath } from "./support/memoryRaise.js";
-import { makeReportStore, reportFile } from "./support/reportStore.js";
-
-const STAND_IN = path.resolve(import.meta.dirname, "support", "memoryStandIn.mjs");
-
-/** Why this host cannot run the test; null when it can. */
-function skipReason(): string | null {
-  if (process.platform !== "linux") return `not Linux (${process.platform}): the kernel's cgroup memory limit is Linux's`;
-  const which = spawnSync("sh", ["-c", "command -v systemd-run"], { encoding: "utf8" });
-  if (which.status !== 0 || which.stdout.trim() === "") return "no systemd-run on PATH";
-  const probe = spawnSync("systemd-run", ["--user", "--scope", "--quiet", "-p", "MemoryMax=64M", "-p", "MemorySwapMax=0", "true"], { encoding: "utf8", timeout: 20_000 });
-  if (probe.status !== 0) {
-    const first = (probe.stderr ?? "").split("\n").find((l) => l.trim() !== "") ?? probe.error?.message ?? `exit ${probe.status}`;
-    return `systemd-run --user --scope with MemoryMax failed, so this host delegates no user cgroups: ${first}`;
-  }
-  let own = "";
-  try {
-    own = fs.readFileSync("/proc/self/cgroup", "utf8");
-  } catch {
-    // Read below as no line.
-  }
-  if (!own.split("\n").some((l) => l.startsWith("0::"))) return "/proc/self/cgroup has no 0:: line: no cgroup v2 hierarchy";
-  return null;
-}
+import { makeReportStore } from "./support/reportStore.js";
+import { killStandIns, scopeLauncher, userScopeSkipReason } from "./support/scopeLauncher.js";
 
 const children: ChildProcess[] = [];
 const made: string[] = [];
 const mur = stubMur();
 after(() => {
-  // Each stand-in leads its own process group, its child in it: stop them all.
-  for (const child of children) {
-    if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
-  }
+  killStandIns(children);
   mur.restore();
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * A RunLauncher that runs the stand-in under a transient user scope whose MemoryMax is the
- * `cgroup_memory_bytes` of the roster's lead manifest: what mur does with a member's limit.
- * `rosters` records each roster folder launched. The stand-in is detached, so it leads a
- * process group its child joins.
- */
-function scopeLauncher(reports: { stateDir: string }): RunLauncher & { limits: number[]; rosters: string[] } {
-  const limits: number[] = [];
-  const rosters: string[] = [];
-  let n = 0;
-  return {
-    limits,
-    rosters,
-    async launchFormation(request: FormationLaunchRequest): Promise<LaunchedRun> {
-      const lead = readRoster(path.join(request.rosterDir, "roster.yaml")).members.find((m) => m.entry);
-      assert.ok(lead !== undefined && lead.form === "source", "a source: lead");
-      const manifest = parse(fs.readFileSync(lead.manifest, "utf8")) as { capabilities: { resources: { cgroup_memory_bytes: number } } };
-      const bytes = manifest.capabilities.resources.cgroup_memory_bytes;
-      limits.push(bytes);
-      rosters.push(request.rosterDir);
-      const formationId = `frm_${hex32(++n)}`;
-      const sessionId = `ses_${hex32(n)}`;
-      const startedAt = Date.now();
-      // OOMPolicy=continue: systemd's default for a scope stops the whole unit once the kernel
-      // kills a process in it, which would end the stand-in before it reports the kill.
-      const scope = ["--user", "--scope", "--quiet", "-p", `MemoryMax=${bytes}`, "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue"];
-      const child = spawn("systemd-run", [...scope, process.execPath, STAND_IN], {
-        detached: true,
-        stdio: ["ignore", "ignore", "pipe"],
-        env: {
-          ...process.env,
-          STAND_IN_MIB: "700",
-          STAND_IN_REPORT_FILE: path.join(reports.stateDir, "reports", `${sessionId}.json`),
-          STAND_IN_REPORT_TEXT: JSON.stringify(reportFile(sessionId, { outcome: "success", summary: "built" })),
-        },
-      });
-      children.push(child);
-      let stderr = "";
-      child.stderr!.on("data", (c) => (stderr += c));
-      const ended = new Promise<RunEnd>((resolve) =>
-        child.on("close", (code, signal) =>
-          resolve({ exitCode: code, signal, firstError: stderr.split("\n").find((l) => l.trim() !== "") ?? null, stoppedByTransit: null, endedAt: Date.now() }),
-        ),
-      );
-      return {
-        pid: child.pid ?? null,
-        runId: { formationId },
-        sessions: [{ member: lead.name, entry: true, sessionId, recordsDir: null, workdirRoot: request.workdir ?? request.rosterDir, capsule: "mr-builder", version: "0.1.0" }],
-        reportSessionId: sessionId,
-        taskId: null,
-        deadlineEnforcedBy: "transit",
-        readiness: { startedAt, readyAt: startedAt },
-        ended,
-        async stop() {
-          if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM");
-          await ended;
-        },
-      };
-    },
-  };
-}
-
 test("S1: the kernel kills Build's command at its 512 MiB auto limit; the board raises it to 1 GiB, runs Build again, learns 1 GiB, and the card moves on", { timeout: 50_000 }, async (t) => {
-  const skip = skipReason();
+  const skip = userScopeSkipReason();
   if (skip !== null) {
     t.skip(skip);
     return;
@@ -135,7 +40,7 @@ test("S1: the kernel kills Build's command at its 512 MiB auto limit; the board 
   assert.equal(installed.capabilities.resources.cgroup_memory_bytes, 512 * MiB, "auto: (2 GiB − 1 GiB) ÷ 2");
   const store = makeReportStore();
   made.push(store.stateDir);
-  const launcher = scopeLauncher(store);
+  const launcher = scopeLauncher(store, { children });
   const d = await raiseDriver(dir, { hostGiB: 2, launcher, cgroups: cgroupReader(), sampleEveryMs: 200, reports: store.reader, clock: Date.now });
   try {
     const first = await d.engine.tick();

@@ -60,6 +60,12 @@ export interface TargetRecord {
    */
   provisionGroup?: string | null;
   /**
+   * The systemd user unit `daemonPid` was started in, `nexus-transit-<board>.service`; null
+   * when provision started it without one, absent on records written before it was kept (read
+   * as null).
+   */
+  daemonUnit?: string | null;
+  /**
    * The last run of the preset's `host_check` (redacted, as the document carries it); absent
    * or null when the preset has none or no check has run.
    */

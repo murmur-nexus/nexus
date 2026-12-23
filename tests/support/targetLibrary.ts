@@ -308,6 +308,12 @@ class Collect extends Writable {
   }
 }
 
+/** The unit seams of a host with no systemd units, for every test that does not test them. */
+export const NO_UNITS: Pick<TargetIo, "startDaemonInUnit" | "stopDaemonUnit"> = {
+  startDaemonInUnit: async () => ({ kind: "not-linux" }),
+  stopDaemonUnit: async () => "gone",
+};
+
 export interface TargetRun {
   code: number;
   out: string;
@@ -319,11 +325,13 @@ export interface TargetRun {
 /**
  * `nexus transit target <argv>` through runTransitCli, its output kept. The nexus version is
  * a fixed one unless `io` gives its own, so a provision starts no git to read the checkout's.
+ * No systemd unit is started or stopped unless `io.target` gives those seams: the daemon is
+ * started as on a host that is not Linux.
  */
 export async function runTarget(argv: string[], io: Partial<TransitCliIo> = {}): Promise<TargetRun> {
   const out = new Collect();
   const err = new Collect();
-  const code = await runTransitCli(["target", ...argv], { cwd: io.cwd ?? process.cwd(), stdout: out, stderr: err, interactive: false, nexusVersion: "1.0.0", ...io });
+  const code = await runTransitCli(["target", ...argv], { cwd: io.cwd ?? process.cwd(), stdout: out, stderr: err, interactive: false, nexusVersion: "1.0.0", ...io, target: { ...NO_UNITS, ...io.target } });
   let doc: any = null;
   try {
     doc = JSON.parse(out.text);
