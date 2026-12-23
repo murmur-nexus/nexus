@@ -119,9 +119,10 @@ A run is recorded as unmeasured, with a reason, when:
 - the run's own scope holds another run's scope:
   `cgroup <scope> holds <other scope>, the scope of pid <n>, which is not part of this run`.
 
-A daemon in a login's control group leaves its capsule runs unmeasured, because they stay in that group
-with it. `nexus transit target provision` starts the daemon
-[in a unit of its own](../reference/cli.md#whether-the-daemon-outlives-provision) where the host allows it.
+A run that gets no scope of its own stays in the daemon's control group, so it is unmeasured.
+`nexus transit target provision` starts the daemon
+[in a systemd user unit](../reference/cli.md#whether-the-daemon-outlives-provision) where the host allows
+it, and `mur` can then give each run a scope.
 
 An unmeasured run does not count toward the three, so its stage keeps using `expected_memory` or the
 capsule's caps.
