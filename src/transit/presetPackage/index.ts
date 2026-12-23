@@ -71,6 +71,7 @@ export { ARCHIVE_SUFFIX, ARCHIVE_TEMP_PREFIX, archiveName, openPresetArchive, ty
 export { crc32, DEFAULT_MAX_DECOMPRESSED_BYTES, MAX_DECOMPRESSED_ENV, maxDecompressedBytes, readZip, writeZip, type ZipEntry, type ZipRead } from "./zip.js";
 export {
   ARTIFACT_MANIFEST,
+  capsulePermissions,
   MEMBER_LOCK_FILE,
   normalizeArchivePath,
   presetArtifactManifest,
@@ -78,6 +79,7 @@ export {
   SUMMARY_FILE,
   SUMMARY_SCHEMA,
   summaryJson,
+  type Json,
   type PresetSummary,
 } from "./summary.js";
 export { artifactNameProblem, PRESET_NAME_PREFIX, runPresetPackCommand } from "./packCommand.js";
@@ -204,6 +206,15 @@ export {
   type PresetNeeds,
   type PresetNeedsDocument,
 } from "./needs.js";
+export {
+  allowedItems,
+  type CapsuleReach,
+  type MemberReach,
+  type PresetReach,
+  type RosterReach,
+  type ScriptCapsuleReach,
+  type TemplatedPermission,
+} from "./reach.js";
 export { runPresetNeedsCommand } from "./needsCommand.js";
 export {
   neededSystemPackages,

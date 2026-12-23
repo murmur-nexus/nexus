@@ -15,7 +15,7 @@ import { parse } from "yaml";
 
 import { errorMessage } from "../../util.js";
 import { PACKAGE_FILE, PackageError, parsePackageText, readPackage, type PresetPackage } from "./manifest.js";
-import { ARTIFACT_MANIFEST, presetArtifactManifest, presetSummary, SUMMARY_FILE } from "./summary.js";
+import { ARTIFACT_MANIFEST, presetArtifactManifest, presetSummary, SUMMARY_FILE, type Json } from "./summary.js";
 import { readZip } from "./zip.js";
 
 /** The file name ending of a packed preset. */
@@ -23,7 +23,12 @@ export const ARCHIVE_SUFFIX = ".mur.zip";
 /** The prefix of the temporary folder an archive's files are read from. */
 export const ARCHIVE_TEMP_PREFIX = "nexus-preset-";
 
-export type OpenedArchive = { ok: true; pkg: PresetPackage; release(): void } | { ok: false; problems: string[] };
+/**
+ * An archive opened as its package. `permissions` holds what each capsule may do, by its
+ * manifest's path in the package, from the summary made again from the archive's files, never
+ * from the packed one.
+ */
+export type OpenedArchive = { ok: true; pkg: PresetPackage; permissions: ReadonlyMap<string, Json>; release(): void } | { ok: false; problems: string[] };
 
 /** `<name>-<version>.mur.zip`: the archive's file name. */
 export function archiveName(name: string, version: string): string {
@@ -133,7 +138,7 @@ export function openPresetArchive(file: string, expect: { name: string; version:
       fs.writeFileSync(target, e.bytes, { mode: e.executable ? 0o755 : 0o644, flag: "wx" });
       fs.chmodSync(target, e.executable ? 0o755 : 0o644);
     }
-    return { ok: true, pkg: readPackage(dir), release };
+    return { ok: true, pkg: readPackage(dir), permissions: summary.permissions, release };
   } catch (err) {
     release();
     if (err instanceof PackageError) return refuse(...err.problems);

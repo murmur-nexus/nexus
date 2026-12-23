@@ -69,12 +69,12 @@ async function needsOf(flags: NeedsFlags, io: TransitCliIo): Promise<PresetNeeds
   const source = readPackageSource(flags.source, { cwd: io.cwd, library: io.presetLibrary ?? defaultPresetLibrary(), project: projectDir, home: io.presetNeeds?.env?.HOME });
   if (!source.ok) return source;
   try {
-    if (flags.project === null && flags.repo === null) return presetNeeds(source.pkg, flags.sets);
+    if (flags.project === null && flags.repo === null) return presetNeeds(source.pkg, flags.sets, null, source.permissions);
     const project = flags.repo !== null ? await recordOfRepo(flags.repo, io.presetNeeds) : recordOfFolder(projectDir!);
     if (!project.ok) return project;
     const refusal = project.record === null ? null : recordRefusal(source.pkg, project.record, project);
     if (refusal !== null) return { ok: false, problems: [refusal.message] };
-    const needs = presetNeeds(source.pkg, flags.sets, project.record);
+    const needs = presetNeeds(source.pkg, flags.sets, project.record, source.permissions);
     // A recorded value that is refused is printed, and may be a URL that holds a password.
     return needs.ok ? needs : { ok: false, problems: needs.problems.map(redactUrl) };
   } finally {

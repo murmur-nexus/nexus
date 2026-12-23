@@ -1,6 +1,8 @@
 // What a preset package needs before an install of it can run: the capsules its preset and
-// scripts run, the credentials those read, the harness logins their drivers use, the system
-// packages the project names and the mur and nexus versions it asks for. Worked out in memory from the package's own files, the
+// scripts run, the hosts and programs each may reach, the credentials those read, the harness
+// logins their drivers use, the system packages the project names and the mur and nexus versions
+// it asks for. Worked out in memory from the package's own files (for a packed preset the
+// permissions are the ones in the summary made again from its files), the
 // `--set` values, the values and credential variables a project recorded (projectRecord.ts
 // reads them) and the package's defaults: nothing is written, started or asked, no machine's
 // values, folders or environment are read, and a parameter with no value that decides part
@@ -24,10 +26,12 @@ import { parameterPlaceholders, textOf, type SubstitutionValue } from "./substit
 import { neededSystemPackages, type NeededSystemPackages } from "./systemPackages.js";
 import { packageValues } from "./values.js";
 import { boardShareOf, workOutAutoValues } from "./auto.js";
+import { allowedItems, type CapsuleReach, type MemberReach, type PresetReach, type RosterReach, type TemplatedPermission } from "./reach.js";
+import { capsulePermissions, type Json } from "./summary.js";
 import { errorMessage } from "../../util.js";
 
 /** The `schema` of `PresetNeedsDocument`. A change of the document's shape is a new number. */
-export const NEEDS_SCHEMA = 2;
+export const NEEDS_SCHEMA = 3;
 
 /** The one document `nexus transit preset needs --json` prints. */
 export interface PresetNeedsDocument {
@@ -35,6 +39,8 @@ export interface PresetNeedsDocument {
   package: { name: string; version: string | null };
   /** In preset order, then `script_capsules`. Each once. */
   capsules: NeededCapsule[];
+  /** What the capsules may reach: every member of every roster the preset binds, and the script capsules. */
+  reach: PresetReach;
   /** By name. */
   credentials: NeededCredential[];
   /** One per process driver, in capsule order. */
@@ -47,7 +53,7 @@ export interface PresetNeedsDocument {
   systemPackages: NeededSystemPackages[];
   /** The lowest versions the package declares, as written (">=1.2.0"); null when it names none. */
   requires: PackageRequires;
-  /** The parameters with no value that decide something above, in `package.yaml` order. */
+  /** The parameters with no value that decide something above, or stand in a permission or a `reads_lead`, in `package.yaml` order. */
   unresolved: string[];
 }
 
@@ -191,13 +197,21 @@ function manifestFacts(manifest: Record<string, unknown>): ManifestFacts {
   };
 }
 
+/** A member as its roster names it, before its permissions are read. */
+type ReachedMember = Omit<MemberReach, keyof CapsuleReach> & {
+  /** `reads_lead` as the package's `roster.yaml` writes it. */
+  readsLeadWritten: unknown;
+};
+
 function byName(a: { name: string }, b: { name: string }): number {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
 
 /**
  * What `pkg` needs with the `--set` values `sets`, else the values `record` holds, else each
- * parameter's `default`, and each credential's recorded variable, else its default. Reads
+ * parameter's `default`, and each credential's recorded variable, else its default.
+ * `permissions` is what each capsule of a packed preset may do, by manifest path
+ * (`PackageSource`); null reads it from the manifests of a folder. Reads
  * the package's files and nothing else. Refused, with every problem of the first step that
  * finds one, when the package, a value or the preset is wrong as `preset install` judges
  * it, or a capsule manifest the preset or `script_capsules` names cannot be read.
@@ -206,6 +220,7 @@ export function presetNeeds(
   pkg: PresetPackage,
   sets: ReadonlyMap<string, string>,
   record: Pick<InstallRecord, "values" | "credentials"> | null = null,
+  permissions: ReadonlyMap<string, Json> | null = null,
 ): PresetNeeds {
   const refused = (problems: readonly string[]): PresetNeeds => ({ ok: false, problems: [...problems] });
 
@@ -304,7 +319,12 @@ export function presetNeeds(
     problems.push(...pathProblem(rel, isMapping(written) ? placeholdersIn(written.capsule, written.version) : []));
     if (!capsules.some((c) => c.installed === installed)) capsules.push({ manifest: null, installed, driver: null });
   };
-  for (const { stage, track, reference } of bound) {
+  // Each roster with where it is bound and its members; step 7 reads their permissions. A stage
+  // or track is named as the preset with its path parameters left as written names it.
+  const raw = new Map(listed.files.map((f) => [f.rel, f.bytes.toString("utf8")]));
+  const openUses = new Map(presetRosterUses(pathsOpen.get(pkg.preset)!, where).uses.map((u) => [JSON.stringify(u.at), u]));
+  const rosters = new Map<string, { stages: RosterReach["stages"]; members: ReachedMember[] }>();
+  for (const { stage, track, at, reference } of bound) {
     const ref = reference!;
     // A roster is named by its folder or by the roster.yaml in it.
     const named = relOf(ref.abs);
@@ -318,12 +338,25 @@ export function presetNeeds(
       const members = rosterTextMembers(judgedFiles.get(rel) ?? file.bytes.toString("utf8"), rosterFile);
       if (typeof members === "string") problems.push(`${referenceWhere(stage, track)}: roster ${rel}: ${members.replace(`${rosterFile}: `, "")}`);
       else {
+        const recorded = rosters.get(rel);
+        const reached: ReachedMember[] = [];
+        const use = openUses.get(JSON.stringify(at));
+        const binding = { stage: use?.stage ?? null, track: use?.track ?? null };
+        if (recorded !== undefined) recorded.stages.push(binding);
+        else rosters.set(rel, { stages: [binding], members: reached });
         const open = rosterWrittenMembers(pathsOpen.get(rel)!);
+        const rawMembers = rosterWrittenMembers(raw.get(rel)!);
         members.forEach((m, i) => {
           const written = open[i] ?? {};
+          // A stand-in for a parameter with no value is not an answer.
+          const name = placeholdersIn(written.name).some((n) => unset.has(n)) ? String(written.name) : m.name;
+          const readsLead = undecided(placeholdersIn(written.reads_lead)) ? null : m.readsLead;
+          const member: ReachedMember = { name, manifest: null, installed: null, readsLead, readsLeadWritten: rawMembers[i]?.reads_lead };
+          reached.push(member);
           if (m.form === "installed") {
             if (undecided(placeholdersIn(written.capsule, written.version))) return;
             addInstalled(rel, m.capsule, m.version, written);
+            member.installed = `${m.capsule}@${m.version}`;
             return;
           }
           // A `source:` member is a manifest of the package, read as one the preset names.
@@ -336,11 +369,13 @@ export function presetNeeds(
           const manifest = relOf(m.manifest);
           if (!files.has(manifest)) problems.push(`${rel}: member ${m.name}: source ${m.source} holds no murmur.yaml in the package (${manifest})`);
           else addManifest(manifest);
+          member.manifest = manifest;
         });
       }
     }
   }
-  for (const rel of pkg.scriptCapsules) if (!leftOut.some((e) => covers(e.path, rel))) addManifest(rel);
+  const scriptCapsules = pkg.scriptCapsules.filter((rel) => !leftOut.some((e) => covers(e.path, rel)));
+  for (const rel of scriptCapsules) addManifest(rel);
   if (problems.length > 0) return refused([...new Set(problems)]);
 
   // 6. What each manifest reads.
@@ -392,12 +427,54 @@ export function presetNeeds(
   }
   if (problems.length > 0) return refused([...new Set(problems)]);
 
+  // 7. What each capsule may reach: its lists as the package writes them, and what the values
+  // make of each item that holds a template.
+  const templated = (items: readonly unknown[]): TemplatedPermission[] => {
+    const values = new Set(items.filter((i): i is string => typeof i === "string" && i.includes("{{")));
+    return [...values].map((value) => {
+      const settings = parameterPlaceholders(Buffer.from(value, "utf8"));
+      undecided(settings);
+      // A path belongs to one machine, and the document prints none.
+      if (settings.some((n) => unset.has(n) || paths.has(n))) return { value, settings, filled: null };
+      // Rendered as the one item of a list, by the renderer that fills the package's files.
+      const item: PackageFile = { rel: "item.yaml", bytes: Buffer.from(`${JSON.stringify([value])}\n`, "utf8"), executable: false };
+      const filled = parse(renderPackageFiles([item], typed, credentials).files[0].bytes.toString("utf8"), { logLevel: "error" }) as unknown[];
+      return { value, settings, filled: filled.map(String) };
+    });
+  };
+  /** The lists of the capsule whose manifest is `rel`; `readsLead` is what a member's roster writes for it. */
+  const reachOf = (rel: string, readsLead?: unknown): CapsuleReach => {
+    const held = permissions === null ? capsulePermissions(parse(raw.get(rel)!, { logLevel: "error" }) as Record<string, unknown>) : permissions.get(rel);
+    if (held === undefined) {
+      problems.push(`${rel}: the package's summary lists no such capsule`);
+      return { network: null, programs: null, templated: [] };
+    }
+    const network = allowedItems(held, "network");
+    const programs = allowedItems(held, "shell");
+    if (network === null) problems.push(`${rel}: capabilities.network.allow must be a list of names`);
+    if (programs === null) problems.push(`${rel}: capabilities.shell.allow must be a list of names`);
+    return { network, programs, templated: templated([readsLead, ...(network ?? []), ...(programs ?? [])]) };
+  };
+  const reach: PresetReach = {
+    rosters: [...rosters].map(([rel, { stages, members }]) => ({
+      path: rel.includes("/") ? path.posix.dirname(rel) : "",
+      stages,
+      members: members.map(({ readsLeadWritten, ...member }) => ({
+        ...member,
+        ...(member.manifest === null ? { network: null, programs: null, templated: templated([readsLeadWritten]) } : reachOf(member.manifest, readsLeadWritten)),
+      })),
+    })),
+    scriptCapsules: scriptCapsules.map((manifest) => ({ manifest, ...reachOf(manifest) })),
+  };
+  if (problems.length > 0) return refused([...new Set(problems)]);
+
   return {
     ok: true,
     document: {
       schema: NEEDS_SCHEMA,
       package: { name: pkg.name, version: pkg.version },
       capsules,
+      reach,
       credentials: [...needed.values()].sort(byName),
       harnessLogins: logins,
       systemPackages: neededSystemPackages(pkg.parameters, byParameter),

@@ -178,9 +178,9 @@ test("S1: preset-runtime-rust-sdlc from nexus's own library", async () => {
   const pkg = readPackage(dir);
   const io = { presetLibrary: undefined };
   const doc = await needs("preset-runtime-rust-sdlc", [], io);
-  assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved"]);
+  assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "reach", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved"]);
   assert.equal(doc.schema, NEEDS_SCHEMA);
-  assert.equal(NEEDS_SCHEMA, 2);
+  assert.equal(NEEDS_SCHEMA, 3);
   assert.deepEqual(doc.systemPackages, []);
   assert.deepEqual(doc.package, { name: "preset-runtime-rust-sdlc", version: pkg.version });
   const set1 = ROLES.map((r) => `capsules/set1-process/${r}/murmur.yaml`);

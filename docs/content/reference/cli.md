@@ -1069,12 +1069,12 @@ nexus transit preset needs <source> [--set <name>=<value>]... --json
 nexus transit preset needs <source> (--project <dir> | --repo <git url | absolute path>) [--set <name>=<value>]... --json
 ```
 
-`preset needs` prints what a preset package needs as one JSON document, so another program can
-check or provide it before an install. It lists the capsules, the credentials they read, the
-harness logins they use, the system packages the project names and the parameters still to be
-given. It writes nothing and asks nothing, and starts no process unless `--repo` is given. It
-reads no fact of this host: a parameter on [`auto`](preset.md#sizing-a-limit-from-the-host-auto)
-takes its `default`.
+`preset needs` prints what a preset package needs as one JSON document, so another program can check
+or provide it before an install. It lists the capsules, the network hosts and programs each one may
+reach, the credentials they read, the harness logins they use, the system packages the project names
+and the parameters still to be given. It writes nothing and asks nothing, and starts no process
+unless `--repo` is given. It reads no fact of this host: a parameter on
+[`auto`](preset.md#sizing-a-limit-from-the-host-auto) takes its `default`.
 
 | Argument or flag | Effect |
 |---|---|
@@ -1088,28 +1088,44 @@ takes its `default`.
 nexus transit preset needs <presets>/preset-runtime-rust-sdlc --set transport=set1-process --json
 ```
 
-The document is one line. It is wrapped here, with four of the six capsules left out:
+The document is one line. It is wrapped here. Four of the six capsules, five of the six rosters, 56 of
+the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
 
 ```json
-{"schema":2,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.27.0"},
+{"schema":3,
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.28.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
+ "reach":{
+  "rosters":[
+   {"path":"rosters/build",
+    "stages":[{"stage":"Build","track":null}],
+    "members":[
+     {"name":"builder","manifest":"capsules/set1-process/builder/murmur.yaml","installed":null,"readsLead":false,
+      "network":["api.anthropic.com"],
+      "programs":["bash","sh","{{ '{{ param.extra_programs }}' }}"],
+      "templated":[{"value":"{{ '{{ param.extra_programs }}' }}","settings":["extra_programs"],"filled":[]}]}]}],
+  "scriptCapsules":[
+   {"manifest":"capsules/github/murmur.yaml",
+    "network":["https://productionresultssa0.blob.core.windows.net","https://productionresultssa39.blob.core.windows.net"],
+    "programs":[],
+    "templated":[]}]},
  "credentials":[
   {"name":"GITHUB_TOKEN","declaredAs":["github"],"manifests":["capsules/set1-process/shipper/murmur.yaml","capsules/github/murmur.yaml"]}],
  "harnessLogins":[
   {"driver":"murmur/driver-claude-code","harness":"claude-code","tokenVariable":"CLAUDE_CODE_OAUTH_TOKEN","tokenNotAllowedIn":[]}],
  "systemPackages":[],
- "requires":{"mur":">=0.16.0","nexus":">=0.5.0"},
+ "requires":{"mur":">=0.18.0","nexus":">=0.7.0"},
  "unresolved":[]}
 ```
 
 | Key | Value |
 |---|---|
-| `schema` | `2`. A change of the document's shape changes this number |
+| `schema` | `3`. A change of the document's shape changes this number |
 | `package` | `name`, and `version`: `null` for a folder with no `package.yaml` |
 | `capsules` | Each capsule the preset's stages and tracks name, in preset order, then each one under [`script_capsules`](preset.md#capsules-only-a-script-runs). Each is listed once |
+| `reach` | [What the capsules may reach](#what-the-capsules-may-reach): `rosters`, one entry for each mur roster the preset's stages and tracks bind, in preset order, and `scriptCapsules`, one entry for each capsule under `script_capsules` |
 | `credentials` | Each variable that `package.yaml` declares, or that a listed manifest reads in a `gateway.api_key`, sorted by name |
 | `harnessLogins` | One entry per driver of the listed manifests with `inference.transport: process`, in capsule order |
 | `systemPackages` | One entry per [`system_packages`](preset.md#parameters) parameter whose value holds a package, in `package.yaml` order. `[]` when none does |
@@ -1174,6 +1190,8 @@ parameter with no value is named under `unresolved` when it decides:
 - whether a [`conditional_files`](preset.md#files-placed-only-for-some-values) entry is placed
 - a listed manifest's driver, its version, `inference.transport` or `capabilities.env.allow`
 - the `gateway.api_key` of an `artifacts` entry in a listed manifest
+- an item of a listed manifest's `capabilities.network.allow` or `capabilities.shell.allow`
+- a roster member's `reads_lead`
 
 A capsule or a value that such a parameter chooses is left out, or `null`. Give the parameter with
 `--set` to see it. A manifest under a `conditional_files` entry that is still undecided is listed.
@@ -1191,6 +1209,7 @@ A refusal prints one line per problem on stderr, and nothing on stdout. These ar
   package, or left out by
   `conditional_files` under the values given
 - a manifest or `roster.yaml` the package does not hold, or a manifest that is not a YAML mapping
+- a manifest whose `capabilities.network.allow` or `capabilities.shell.allow` is not a list of names
 - a `path` parameter that names a capsule, a driver or a driver's version, because the value
   belongs to one machine
 - with `--project` or `--repo`, a [record](#what-the-project-recorded) that `preset install` refuses,
@@ -1204,6 +1223,59 @@ briefing template exists, and that a path is right for this machine.
 | 0 | The document is on stdout |
 | 1 | Refused |
 | 2 | A usage error: no `<source>` or more than one, an unknown flag, `--set` without `=` or with an empty name, the same `--set` name twice, `--project` together with `--repo`, a `--repo` that is not a git URL or an absolute or `~/` path or that holds a password, or no `--json` |
+
+##### What the capsules may reach
+
+`reach` says which network hosts each capsule may reach and which programs it may run, for the
+values given. For a packed preset the lists come from the summary nexus makes again from the
+archive's files, and an archive whose own `murmur-summary.json` differs from it is refused. For a
+folder they come from its own files.
+
+Each entry of `rosters`:
+
+| Key | Value |
+|---|---|
+| `path` | The roster's folder in the package |
+| `stages` | Each stage and track that binds the roster, in preset order: `stage`, and `track`, which is `null` for a stage's own executor |
+| `members` | The roster's members, in roster order |
+
+Each member:
+
+| Key | Value |
+|---|---|
+| `name` | The member's name |
+| `manifest` | The manifest's path in the package; `null` for an installed capsule |
+| `installed` | `<scope>/<name>@<version>` for a capsule the roster names by version; `null` for a manifest |
+| `readsLead` | Whether the roster gives the member `reads_lead`. `null` when a parameter with no value decides it |
+| `network` | The items of the manifest's `capabilities.network.allow`, as written and in its order. `[]` when it allows none, `null` when nexus does not know |
+| `programs` | The items of `capabilities.shell.allow`, in the same way |
+| `templated` | One entry for each different text that holds a template: the member's `reads_lead`, then the items of `network`, then those of `programs` |
+
+`manifest` and `installed` are both `null` for a member whose capsule a parameter with no value
+chooses. Its `network` and `programs` are `null` too.
+
+Each entry of `scriptCapsules` has `manifest`, `network`, `programs` and `templated`, as a member has.
+A capsule that [`conditional_files`](preset.md#files-placed-only-for-some-values) leaves out is not
+listed.
+
+Each entry of `templated`:
+
+| Key | Value |
+|---|---|
+| `value` | The text as the package writes it, and as it stands in `network` or `programs` |
+| `settings` | The parameters that fill it |
+| `filled` | What the values given make of it, as a list: `["just","python3"]` for `--set extra_programs=just,python3`, `[]` for an empty list. `null` when a parameter in it has no value or is a `path`, which belongs to one machine |
+
+A capsule can reach or run more than these lists show in these cases:
+
+- an installed capsule, whose lists are `null`. That means not known, not nothing: its manifest is
+  inside the artifact, which nexus does not read
+- an artifact with a `gateway.endpoint`: the endpoint needs no entry in `network.allow`
+- an `artifacts` entry with its own `capabilities.network`
+- a capsule with `capabilities.filesystem.workdir_exec: true`, which can run any program it writes
+  into its work folder
+- a capsule with `capabilities.network.unix_sockets: true`, which can reach the machine's local
+  sockets
 
 ##### What the project recorded
 
