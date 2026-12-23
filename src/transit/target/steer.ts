@@ -14,6 +14,7 @@ import { presetFileReferences } from "../preset/index.js";
 import { installSource, readRegularFile, type PlaceOutcome } from "../presetPackage/files.js";
 import { parameterPlaceholders } from "../presetPackage/substitute.js";
 import type { HandOverItem } from "./document.js";
+import { NO_OWN_UNIT_CODE } from "./ownUnit.js";
 
 /** An `install` item: the setting is written in a file a person changed, which the install kept. */
 export const FILE_KEPT_CODE = "file-kept";
@@ -117,12 +118,14 @@ export function isSettingItem(item: HandOverItem): boolean {
 
 /**
  * `items` without those a person has settled since: a `file-kept` one whose `.new` copy is
- * gone, and a `restart` one about another daemon than the live one. Every other item stays.
+ * gone, a `restart` one about another daemon than the live one, and a `no-own-unit` one once
+ * another daemon runs. Every other item stays.
  */
 export function stillOpen(items: readonly HandOverItem[], at: { project: string; livePid: number | null }): HandOverItem[] {
   return items.filter((i) => {
     if (i.kind === "install" && i.code === FILE_KEPT_CODE && i.subject !== null) return fs.existsSync(path.join(at.project, ...`${i.subject}.new`.split("/")));
     if (i.kind === "daemon" && i.code === DAEMON_RESTART_CODE) return at.livePid !== null && i.subject === String(at.livePid);
+    if (i.kind === "daemon" && i.code === NO_OWN_UNIT_CODE) return at.livePid === null || i.subject === String(at.livePid);
     return true;
   });
 }

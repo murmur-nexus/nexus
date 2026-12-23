@@ -1,10 +1,11 @@
 // The control group a board's daemon runs in, read from `/proc/<pid>/cgroup` (Linux only),
 // and whether it is still the group of the provision process that started it. A daemon is
-// started in its own session (../run/daemonStart.ts), so a hang-up does not reach it, but
-// systemd stops every process in a service's control group when the service ends
-// (`KillMode=control-group`): a daemon started by a provision that ran in a systemd service
-// dies with that service. Nexus prints the `systemd-run --user` line that moves the daemon
-// into a unit of its own and never runs it.
+// started in a systemd unit of its own (./ownUnit.ts), and shares no group then. Where that
+// cannot be done it is started detached (../run/daemonStart.ts): a hang-up does not reach it,
+// but systemd stops every process in a service's control group when the service ends
+// (`KillMode=control-group`), so a daemon started by a provision that ran in a systemd service
+// dies with that service. Nexus moves no daemon that already runs: for one in a shared group
+// it prints the `systemd-run --user` line that moves it into a unit of its own.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -12,16 +13,12 @@ import path from "node:path";
 import { shellQuote } from "../host/shell.js";
 import { cgroupV2Path } from "../resources/host.js";
 import type { HandOverItem, TargetDaemonGroup } from "./document.js";
+import { ownUnitName } from "./ownUnit.js";
 
 /** The `daemon` hand-over code of a daemon in the control group of a systemd service it shares with provision. */
 export const SHARED_GROUP_CODE = "shared-group";
 /** The `daemon` hand-over code of a daemon provision started that exited, before or just after it took the board. */
 export const DAEMON_EXITED_CODE = "daemon-exited";
-
-/** The systemd unit the printed command starts the board's daemon under. Board ids are valid unit names. */
-function ownUnitName(board: string): string {
-  return `nexus-transit-${board}`;
-}
 
 /** The control group path in a `/proc/<pid>/cgroup` text: the cgroup v2 `0::` line, else v1's `name=systemd` line; null without either. */
 export function parseControlGroup(text: string): string | null {

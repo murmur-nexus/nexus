@@ -5,9 +5,11 @@
 // script again (`… targetChild.ts transit daemon …`), so it is a real grandchild process.
 // A non-empty $TARGET_CHILD_PROC_ROOT is the proc root its target verbs read control groups under, and
 // $TARGET_CHILD_DAEMON_START_WAIT_MS how long provision waits for the daemon to take the board.
+// It starts and stops no systemd unit.
 import fs from "node:fs";
 
 import { runTransitCli } from "../../src/transit/cli.js";
+import { NO_UNITS } from "./targetLibrary.js";
 
 const dump = process.env.TARGET_CHILD_ENV_DUMP;
 const argv = [process.execPath, ...process.execArgv, process.argv[1], ...process.argv.slice(2)];
@@ -21,6 +23,6 @@ const code = await runTransitCli(args, {
   stdout: process.stdout,
   stderr: process.stderr,
   interactive: false,
-  target: { ...(procRoot === "" ? {} : { procRoot }), ...(startWait === "" ? {} : { daemonStartWaitMs: Number(startWait) }) },
+  target: { ...NO_UNITS, ...(procRoot === "" ? {} : { procRoot }), ...(startWait === "" ? {} : { daemonStartWaitMs: Number(startWait) }) },
 });
 process.exit(code);

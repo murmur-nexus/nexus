@@ -96,9 +96,9 @@ export interface TargetSpendJson {
 /**
  * The control group a live daemon runs in, read from `/proc/<pid>/cgroup` (Linux only).
  * `unit`: its innermost `.service` or `.scope`, or null. `shared`: whether it is still the
- * group of the provision process that started the daemon. `command`: when shared, the line
- * that stops the daemon and starts it again under the systemd user unit
- * `nexus-transit-<board>`; null otherwise.
+ * group of the provision process that started the daemon, which one started in its own unit
+ * (./ownUnit.ts) never is. `command`: when shared, the line a person runs to stop the daemon
+ * and start it again under the systemd user unit `nexus-transit-<board>`; null otherwise.
  */
 export interface TargetDaemonGroup {
   path: string;

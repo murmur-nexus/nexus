@@ -3,7 +3,8 @@
 // board go, archives every card with the existing `archive` (which gives each workspace
 // back), writes the board log entry and marks target.json archived; it keeps every file.
 // A second teardown changes nothing. A daemon that keeps the board leaves the cards as
-// they are, with a `kill <pid>` hand-over, and a later teardown finishes. The daemon and
+// they are, with a `kill <pid>` hand-over, and a later teardown finishes. A daemon in a
+// systemd unit of its own has that unit seen gone too (96117c75). The daemon and
 // the operator are fakes; card 2 runs under the fake launcher; the workspaces are real.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,7 +23,7 @@ import { machineWith } from "./support/intervene.js";
 import { installMurStub } from "./support/murStub.js";
 import { NO_REPORT_STORE, PASSING_PREFLIGHT } from "./support/reportStore.js";
 import { dmn, seedCards } from "./support/transitRun.js";
-import { demoPackage, fakeDaemon, runTarget, writePackage } from "./support/targetLibrary.js";
+import { demoPackage, fakeDaemon, fakeProcRoot, runTarget, writePackage } from "./support/targetLibrary.js";
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-target-teardown-")));
 const MACHINE_DIR = path.join(TMP, "machine");
@@ -238,6 +239,80 @@ test("a daemon that keeps the board leaves the cards for a person, and a later t
   assert.equal(done.code, 0, done.out + done.err);
   assert.equal(done.doc.state, "archived");
   assert.deepEqual(done.doc.changes, ["archived card 1", `wrote the board log entry "${TEARDOWN_LOG_ENTRY}"`]);
+});
+
+test("teardown sees the daemon's own unit gone once the board is let go, and leaves the cards when it is not", async () => {
+  const unitIo = (daemon: ReturnType<typeof fakeDaemon>, answers: ("gone" | "stopped" | "still-running")[], procRoot?: string) => {
+    const asked: { board: string; project: string }[] = [];
+    return {
+      asked,
+      io: {
+        cwd: TMP,
+        machineFile: MACHINE_FILE,
+        presetLibrary: LIBRARY,
+        hostName: "host-t",
+        target: {
+          ...daemon.io,
+          ...(procRoot === undefined ? {} : { procRoot }),
+          stopDaemonUnit: async (o: { board: string; project: string }) => {
+            assert.equal(daemon.io.driverAlive!(o.project), null, "after the daemon let the board go");
+            asked.push({ board: o.board, project: o.project });
+            return answers.shift()!;
+          },
+        },
+      },
+    };
+  };
+  const inUnit = (daemon: ReturnType<typeof fakeDaemon>, pid: number) => ({
+    startDaemonInUnit: async (o: { projectDir: string }) => {
+      daemon.hold(o.projectDir, pid);
+      return { kind: "started" as const, pid, adopted: false, skipped: [] };
+    },
+  });
+  const log = `wrote the board log entry "${TEARDOWN_LOG_ENTRY}"`;
+
+  for (const [board, answer, changes] of [
+    ["u-gone", "gone", ["stopped the daemon (pid 4960)", log]],
+    ["u-stopped", "stopped", ["stopped the daemon (pid 4960)", `stopped the unit nexus-transit-u-stopped.service`, log]],
+  ] as const) {
+    const daemon = fakeDaemon();
+    const { io, asked } = unitIo(daemon, [answer]);
+    await runTarget(["provision", "local", "--board", board, "--preset", "demo"], { ...io, target: { ...io.target, ...inUnit(daemon, 4960) } });
+    const r = await runTarget(["teardown", "local", "--board", board], io);
+    assert.deepEqual([r.code, r.doc.state, r.doc.changes, r.doc.handOver], [0, "archived", changes, []], r.out);
+    assert.deepEqual(asked, [{ board, project: project(board) }]);
+    assert.deepEqual(daemon.signals, [{ pid: 4960, signal: "SIGTERM" }]);
+  }
+
+  // A person started the daemon in the unit with the printed line: its control group says so.
+  const daemon = fakeDaemon(4970);
+  const procRoot = fakeProcRoot(path.join(TMP, "proc"), { 4970: "/user.slice/app.slice/nexus-transit-u-still.service" });
+  const { io, asked } = unitIo(daemon, ["still-running", "gone"], procRoot);
+  await runTarget(["provision", "local", "--board", "u-still", "--preset", "demo"], io);
+  assert.equal(readTargetRecord(project("u-still"))!.daemonUnit, null);
+  const board = await openBoard({ projectDir: project("u-still"), mustExist: true });
+  try {
+    await seedCards(board, [{ title: "resting", stage: "Backlog" }]);
+  } finally {
+    await board.close();
+  }
+  const held = await runTarget(["teardown", "local", "--board", "u-still"], io);
+  assert.deepEqual([held.code, held.doc.state, held.doc.changes], [0, "needs-person", ["stopped the daemon (pid 4970)"]], held.out);
+  assert.deepEqual(
+    held.doc.handOver.map((h: any) => [h.kind, h.code, h.subject, h.command, h.runOn]),
+    [["daemon", null, "nexus-transit-u-still.service", "systemctl --user stop nexus-transit-u-still.service", "host-t"]],
+  );
+  assert.equal(readTargetRecord(project("u-still"))!.state, "provisioned");
+  const done = await runTarget(["teardown", "local", "--board", "u-still"], io);
+  assert.deepEqual([done.doc.state, done.doc.changes], ["archived", ["archived card 1", log]], done.out);
+  assert.equal(asked.length, 2, "asked again, with no daemon alive");
+
+  // A board whose daemon had no unit never asks.
+  const bare = fakeDaemon(4980);
+  const none = unitIo(bare, []);
+  await runTarget(["provision", "local", "--board", "u-none", "--preset", "demo"], none.io);
+  const r = await runTarget(["teardown", "local", "--board", "u-none"], none.io);
+  assert.deepEqual([r.doc.state, none.asked], ["archived", []]);
 });
 
 test("teardown of an unknown id refuses with no-board", async () => {

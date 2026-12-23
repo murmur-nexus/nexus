@@ -199,7 +199,20 @@ Board demo runs on box board-demo (bx-2f40a925), nexus target mcc-bx-2f40a925. I
 The box compiles the project's tests once before the daemon starts, so this can take as long as a full
 build.
 
-The board now runs on the box, with its daemon started. mcc also set up two things on your machine:
+The board now runs on the box, with its daemon started. When the box's systemd user manager outlives a
+logout, the daemon runs in a systemd unit of its own, `nexus-transit-<board id>`, and the board measures
+the memory each capsule uses. Otherwise the send prints a `no-own-unit` item: the board works, but its
+runs are not measured and no memory limits are learned. To fix it:
+
+1. Run `ssh board-demo loginctl enable-linger`.
+2. When no card is running, stop the daemon: `ssh board-demo kill <pid>`, with the pid the item names.
+3. Run provision again from your machine, with the `--repo` and `--set` values you sent the board with:
+   `nexus transit target provision mcc-<box id> --board demo --preset preset-runtime-rust-sdlc --repo <repository>`.
+
+See [Whether the daemon outlives provision](../reference/cli.md#whether-the-daemon-outlives-provision)
+for the other reasons the item can give.
+
+mcc also set up two things on your machine:
 
 - `ssh board-demo` reaches the box. mcc keeps the alias in `~/.mcc/ssh_config` and adds
   `Include ~/.mcc/ssh_config` at the top of `~/.ssh/config`.
