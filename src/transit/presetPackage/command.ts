@@ -293,10 +293,10 @@ export type PresetInstallMode = { kind: "first" } | { kind: "upgrade"; from: str
 
 /** What `installPresetPackage` installs, and the seams it runs through. */
 export interface PresetInstallInput {
-  /** A folder, a file in it, `<name>[@<version>]`, a packed `<file>.mur.zip` or a stored `<scope>/<name>@<version>`; with `libraryOnly`, only `<name>[@<version>]`. */
+  /** A folder, a file in it, `<name>[@<version>]`, a packed `<file>.mur.zip` or a stored `<scope>/<name>@<version>`; with `namesOnly`, only `<name>[@<version>]` or `<scope>/<name>@<version>`. */
   source: string;
-  /** Resolve `source` in the library alone, never as a path (`target provision`). Default false. */
-  libraryOnly?: boolean;
+  /** Take `source` as a name, never a path: from the library, or from the user's mur store alone (`target provision`). Default false. */
+  namesOnly?: boolean;
   projectDir: string;
   /** What a relative `source` resolves against. */
   cwd: string;
@@ -501,7 +501,7 @@ async function installOpened(input: PresetInstallInput, sink: (line: string) => 
   const transitDir = path.join(projectDir, ".nexus", "transit");
 
   // 1. The package, its source, and the record.
-  const source = readPackageSource(input.source, { cwd: input.cwd, library: input.library, libraryOnly: input.libraryOnly === true, project: projectDir, home: input.home });
+  const source = readPackageSource(input.source, { cwd: input.cwd, library: input.library, namesOnly: input.namesOnly === true, project: projectDir, home: input.home });
   if (!source.ok) return refused(source.problems);
   opened.push(source);
   const pkg = source.pkg;

@@ -140,7 +140,7 @@ function parse(verb: TargetVerb, args: readonly string[]): Parsed | "help" {
     if (values["from-main"] === true) request.fromMain = true;
   }
   if (verb === "provision") {
-    if (typeof values.preset !== "string") throw new Usage(`${PREFIX} provision: --preset <name>[@<version>] is required`);
+    if (typeof values.preset !== "string") throw new Usage(`${PREFIX} provision: --preset <name>[@<version>] or <scope>/<name>@<version> is required`);
     const ref = parsePresetRef(values.preset);
     if ("problem" in ref) throw new Usage(`${PREFIX} provision: ${ref.problem}`);
     request.preset = ref;

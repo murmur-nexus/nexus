@@ -901,6 +901,9 @@ folder:
 | `<file>.mur.zip` | That file |
 | `<scope>/<name>@<version>` | `~/.murmur/artifacts/<scope>/<name>/<version>/<name>-<version>.mur.zip`, where `mur install -g` stores it; else the same under `<project>/.murmur/artifacts/`. `mur install <file>` stores a local file under the scope `local` |
 
+[`target provision`](#where-a-target-finds-a-preset) takes `<scope>/<name>@<version>` too, from the
+first of the two paths only.
+
 A bare `<name>[@<version>]` stays a package of `presets/transit/`. Before any value is filled, the
 archive is checked whole, and refused when any check fails:
 
@@ -919,7 +922,8 @@ nothing was written
 ```
 
 A reference with no version is refused with the versions the stores hold; one that is in neither
-store is refused naming both paths and the `mur install -g <reference>` that stores it. An accepted
+store is refused naming both paths and the command that stores it: `mur install -g <folder>/<name>-<version>.mur.zip`
+for the scope `local`, which mur fills only from files, else `mur install -g <reference>`. An accepted
 archive installs exactly as its folder would, and nexus records the archive's path, so a later [`preset verify`](#verifying-an-installed-preset), `nexus transit
 capacity` and a memory raise read the same archive again.
 
@@ -1518,9 +1522,9 @@ with `nexus transit prove: the judge's verdict is measured; this canary stops he
 ### Running a board on a named target
 
 ```
-nexus transit target provision <target> --board <id> --preset <name>[@<version>] [--set <name>=<value>]...
-                               [--operator] [--max-cards <n>|none] [--max-tokens <n>|none]
-                               [--repo <git url | path>]
+nexus transit target provision <target> --board <id> --preset <name>[@<version>]|<scope>/<name>@<version>
+                               [--set <name>=<value>]... [--operator]
+                               [--max-cards <n>|none] [--max-tokens <n>|none] [--repo <git url | path>]
 nexus transit target set       <target> --board <id> --set <name>=<value>... [--reason <text>]
 nexus transit target mv        <target> <card> <stage>[.<track>] --board <id> [--yes] [--dry-run]
                                [--reason <text>]
@@ -1531,8 +1535,8 @@ nexus transit target teardown  <target> --board <id>
 ```
 
 `target` makes, steers, reads and removes a board on a named target: this host (`local`) or another host
-reached by a command you set up, such as `ssh`. The caller names a board id and a preset from the
-target's own library, and needs no credential: a remote target uses its own. Each verb prints one
+reached by a command you set up, such as `ssh`. The caller names a board id and a preset
+[the target holds](#where-a-target-finds-a-preset), and needs no credential: a remote target uses its own. Each verb prints one
 JSON document on stdout. The board lives in `<boards_dir>/<id>/` on the target, so these commands
 take no `--project`.
 
@@ -1543,6 +1547,7 @@ take no `--project`.
 | `<card>` | `mv`, `retry` | The card: its number or its `crd_` id |
 | `<stage>[.<track>]` | `mv` | Where the card goes |
 | `--preset <name>[@<version>]` | `provision` | A preset package in the target's library, by its `package.yaml` name. A path is a usage error |
+| `--preset <scope>/<name>@<version>` | `provision` | A packed preset in [the target's mur store](#where-a-target-finds-a-preset). The version is required |
 | `--set <name>=<value>` | `provision`, `set` | A value for one of the package's parameters, as in [`preset install`](#installing-a-preset). Repeatable; `set` needs at least one. `target` never prints a `--set` value |
 | `--operator` | `provision` | Also start the board's [operator](#operators) |
 | `--max-cards <n>\|none` | `provision` | How many cards the board may start ([the board cap](#the-board-cap)). `none` removes the limit; left out, the limit stays as it is |
@@ -1579,7 +1584,7 @@ targets:
 |---|---|---|---|
 | `type` | both | required | `local` or `command` |
 | `boards_dir` | `local` | `boards` beside the machine file | Boards are built in `<boards_dir>/<id>/` |
-| `presets` | `local` | where [`preset install`](#installing-a-preset) looks up a name | The folder `--preset` names are looked up in. Set it when nexus comes from npm, which holds no presets |
+| `presets` | `local` | where [`preset install`](#installing-a-preset) looks up a name | The folder a `--preset <name>` is looked up in. Set it when nexus comes from npm, which holds no presets |
 | `scopes` | `local` | no limit | The registry scopes a board here may need. A preset that needs another is refused with `scope-refused`, and nothing is written |
 | `programs` | `local` | `false` | Readiness runs `mur doctor --json --programs` |
 | `max_capsules` | `local` | none | Passed to the daemon as `--max-capsules` |
@@ -1599,7 +1604,7 @@ settings from that host's `targets.yaml`:
 - With `set`, `mv` and `retry` the document also names who ran the command, and the board's history
   there records that name.
 - The other host's nexus must have the verb too. One without it answers `usage`, naming the verbs it
-  has.
+  has. One that takes no stored preset answers `bad-request` to `<scope>/<name>@<version>`.
 - Its environment holds only `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and `TMPDIR` from yours, plus
   the target's `env`. No key, token or SSH agent socket in your environment reaches it.
 - Its stderr is shown on yours, and its answer is printed with `"route": "command"`.
@@ -1607,14 +1612,45 @@ settings from that host's `targets.yaml`:
 `--request -` is that receiving side, and is not for direct use. It is refused for a `command`
 target, so a request is never passed on a second time.
 
+#### Where a target finds a preset
+
+| `--preset` | Read on the target from | Recorded as |
+|---|---|---|
+| `<name>[@<version>]` | `<presets>/<name>/`, the package folder in the target's library | `{"name": "<name>", "version": "<version>"}` |
+| `<scope>/<name>@<version>` | `~/.murmur/artifacts/<scope>/<name>/<version>/<name>-<version>.mur.zip`, the packed preset in the mur store of the user nexus runs as there | `{"name": "<scope>/<name>", "version": "<version>"}` |
+
+To bring a packed preset to a target, put the file [`preset pack`](#packing-a-preset) wrote on that
+host and store it there. mur files it under the scope `local`. Give the file with its folder, `./` for
+the current one:
+
+```bash
+mur install -g ./preset-triage-1.2.0.mur.zip
+```
+
+Then provision a board from it, on that host or from another one:
+
+```bash
+nexus transit target provision build-box --board app --preset local/preset-triage@1.2.0
+```
+
+- For a `command` target the store is the other host's, never the caller's.
+- The board's folder is never searched, so a repository cloned with `--repo` cannot supply the preset.
+- The archive passes [every check of `preset install`](#installing-a-packed-preset), the `mur` and nexus it
+  needs included, before any value is filled.
+- The board keeps the recorded name: the two forms name different presets, and `provision` of a board
+  that holds the other one refuses with `board-exists`.
+- `target set` installs the same stored preset again, so keep the archive in the store.
+
 #### What provision does
 
 1. Refuses an id that was torn down (`board-archived`), or one that exists with another preset,
    version or `--set` value (`board-exists`; the message names what differs, never a value). When
    only `--set` values differ, the message gives the [`target set`](#changing-a-setting) command that
    changes them.
-2. Refuses with `preset` when the target's `mur` or nexus is lower than
-   [the package needs](preset.md#the-versions-a-package-needs). Nothing is cloned, made or started.
+2. Refuses with `preset`, with nothing cloned, made or started, when:
+    - the preset is not in the target's library or store, or cannot be read;
+    - a stored preset fails [a check](#installing-a-packed-preset);
+    - the target's `mur` or nexus is lower than [the package needs](preset.md#the-versions-a-package-needs).
 3. Creates `<boards_dir>/<id>/`, or with `--repo` [clones the project](#cloning-the-project-repo)
    into it, and installs the preset package into it, as `preset install` does, without asking. A
    required value with no default and no `--set` refuses with `preset`, and the folder is removed
@@ -1647,8 +1683,8 @@ then run the same `provision` again to carry on.
 
 Running `provision` again with the same id, preset and values prints `"changes": []` and
 `"retried": []` when there is nothing to do, and writes no file. It refuses with `preset` first when the
-library still holds the board's package version and the target's `mur` or nexus is now lower than that
-package needs. Otherwise it:
+target still holds the board's package version, in its library or its store, and the target's `mur` or
+nexus is lower than that package needs. A preset that is gone from there refuses nothing. Otherwise it:
 
 1. applies a new `--max-cards` or `--max-tokens`;
 2. checks scopes again;
@@ -1672,9 +1708,11 @@ nexus transit target set build-box --board app --set transport=set2-http --reaso
 
 What it does:
 
-1. Installs the board's own preset version again from the target's library, with the named values
-   changed and every other value kept. It refuses with `preset`, and writes nothing, when the
-   package does not take a value, or when the library now holds another version of the package.
+1. Installs the board's own preset version again from [where the target found it](#where-a-target-finds-a-preset),
+   with the named values changed and every other value kept. It refuses with `preset`, and writes nothing, when:
+    - the package does not take a value;
+    - the library holds another version of the package;
+    - a stored preset's archive is gone from the store, or fails a check.
 2. Records the change in the board's log, as you, such as
    `changed the setting transport with nexus transit target set`.
 3. When step 1 changed a value or a file, runs the artifact install of each capsule the preset
@@ -1993,7 +2031,7 @@ Each verb prints one JSON object, with these keys in this order:
 | `repo` | The project the folder is a clone of, as `--repo` gave it, or `null` |
 | `host` | The target host's name |
 | `state` | `ready`, `needs-person` (when `handOver` is not empty) or `archived`. It does not count what `needsYou` lists, so it stays `ready` with a stalled card or an `unready` stage |
-| `preset` | `{name, version}` |
+| `preset` | `{name, version}`. `name` is `<scope>/<name>` for [a stored preset](#where-a-target-finds-a-preset) |
 | `parameters` | `[{name, source}]`, where each value came from: `set`, `recorded`, `default-from` or `default`. When this board's first provision cloned the repository, a `recorded` entry also has `value`, the value committed there: `{"name":"transport","source":"recorded","value":"set2-http"}`. The user name and password of a URL in it are hidden. A `path`, a value from any other source and a value recorded in a folder that was already there have no `value` |
 | `changes` | What this run did, in order; `[]` when nothing |
 | `retried` | `provision` and `set`: each install a repeat run [ran again](#running-a-failed-install-again), in preset order, as `{step, subject, what, result, detail}`: `step` is `install`, `subject` the capsule, `what` the install command, `result` `done` or `failed`, and `detail` the [error line](#install-error-line) when it failed, else `null`. `[]` on a first provision and for every other verb |
@@ -2035,14 +2073,14 @@ Each verb prints one JSON object, with these keys in this order:
 
 | `code` | When |
 |---|---|
-| `usage` | An unknown verb or flag, a missing target, `--board`, `--preset`, card or stage, `set` without `--set`, `--dry-run` with `--from-main`, a bad board id, a path as `--preset`, a limit that is not a positive whole number or `none`, or a `--repo` that is [refused](#cloning-the-project-repo) |
+| `usage` | An unknown verb or flag, a missing target, `--board`, `--preset`, card or stage, `set` without `--set`, `--dry-run` with `--from-main`, a bad board id, a path or a stored reference without a version as `--preset`, a limit that is not a positive whole number or `none`, or a `--repo` that is [refused](#cloning-the-project-repo) |
 | `unknown-target` | No target of that name; the message lists the targets |
 | `bad-target-config` | `targets.yaml` does not parse, or a key in it is unknown or of the wrong type |
 | `bad-request` | The request on stdin is not one the verb takes, or `--request` was given for a `command` target |
 | `board-exists` | `provision`: the id exists with another preset, version or `--set` value. [`target set`](#changing-a-setting) changes a value |
 | `board-archived` | `provision`, `set`, `mv` or `retry` of an id that was torn down |
 | `scope-refused` | The preset, or the preset with the values `set` was given, needs a registry scope the target's `scopes` does not list |
-| `preset` | The preset package could not be installed, refuses a `--set` value, or needs a [later `mur` or nexus](preset.md#the-versions-a-package-needs) than the target has |
+| `preset` | The preset is not in the target's library or store, could not be read or installed, fails [a check](#installing-a-packed-preset), refuses a `--set` value, or needs a [later `mur` or nexus](preset.md#the-versions-a-package-needs) than the target has |
 | `other-project` | With `--repo`: the board's folder holds another project, a clone with no `origin`, or no git clone |
 | `no-board` | Any verb but `provision` on an id that was never provisioned |
 | `no-card` | `mv` or `retry` of a card the board does not have |

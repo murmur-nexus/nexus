@@ -50,7 +50,7 @@ export const TRANSIT_USAGE = `
     $ nexus transit preset needs <source> (--project <dir> | --repo <git url | absolute path>) [--set <name>=<value>]... --json
     $ nexus transit preset pack <source> [--out <dir>]
     $ nexus transit prove        <preset> [--set <name>=<value>]... [--live] [--repeat <n>] [--deadline <secs>] [--out <dir>] [--keep] [--json]
-    $ nexus transit target provision <target> --board <id> --preset <name>[@<version>] [--set <name>=<value>]... [--operator] [--max-cards <n>|none] [--max-tokens <n>|none] [--repo <git url | absolute path>]
+    $ nexus transit target provision <target> --board <id> --preset <name>[@<version>]|<scope>/<name>@<version> [--set <name>=<value>]... [--operator] [--max-cards <n>|none] [--max-tokens <n>|none] [--repo <git url | absolute path>]
     $ nexus transit target set       <target> --board <id> --set <name>=<value>... [--reason <text>]
     $ nexus transit target mv        <target> <card> <stage>[.<track>] --board <id> [--yes] [--dry-run] [--reason <text>]
     $ nexus transit target retry     <target> <card> --board <id> [--yes] [--from-main | --dry-run] [--reason <text>]
@@ -275,10 +275,12 @@ export const TRANSIT_USAGE = `
              created is removed. Exit 0 when every canary that ran met its expectation.
     target   Make, steer, read and remove a board on a named target: local (this host) or one targets.yaml (beside the
              machine file) names, whose command reaches another host's nexus over SSH or the like. provision builds
-             <boards_dir>/<id>/ from a preset package in the target's library, starts its daemon, and hands over
-             each scope, credential or readiness fix a person must give; status reads it; teardown stops it and
-             archives every card. Each prints one JSON document on stdout; exit 0 done (a hand-over included),
-             1 refused or failed, 2 usage. Caller values travel only as data: --preset is never a path.
+             <boards_dir>/<id>/ from a preset, starts its daemon, and hands over each scope, credential or readiness
+             fix a person must give; status reads it; teardown stops it and archives every card. Each prints one
+             JSON document on stdout; exit 0 done (a hand-over included), 1 refused or failed, 2 usage. Caller
+             values travel only as data.
+             --preset names a package in the target's library, or as <scope>/<name>@<version> a packed preset that
+             mur install -g stored on the target (a stored file has the scope local); it is never a path.
              --repo makes <boards_dir>/<id>/ a git clone of that project (a git url, or an absolute or ~/ path on
              the target), keeps a clone of the same project as it is, and refuses a folder holding anything else.
              When the preset names a start_command (the board's own start), provision runs it in the board folder

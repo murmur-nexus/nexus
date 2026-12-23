@@ -220,6 +220,42 @@ for up to 7 days. A held box is still billed, at a lower price per day.
 | `mcc box keep <alias>` | It keeps running until its lifetime ends, and every hour is billed |
 | `mcc box release <alias>` | Ends the box at once and deletes its disk. This cannot be undone |
 
+### Send a packed preset
+
+`mcc board send` also takes a preset packed into one file with
+[`nexus transit preset pack`](../reference/cli.md#packing-a-preset). It needs nexus 0.7.0 or later on
+your machine:
+
+| Preset | What mcc sends |
+|---|---|
+| `<package folder>` | The folder |
+| `<folder>/<name>-<version>.mur.zip` | That file's preset |
+| `<scope>/<name>@<version>` | The packed preset `mur install -g` stored on your machine. A file you stored has the scope `local` |
+
+### Put a second board on the box
+
+A box you already have can run another board from a packed preset. Pack the preset, copy the file to the
+box, store it there with mur, and provision the board from your machine:
+
+```bash
+mkdir -p dist
+nexus transit preset pack <package folder> --out dist
+scp dist/<name>-<version>.mur.zip board-demo:
+ssh board-demo mur install -g ./<name>-<version>.mur.zip
+nexus transit target provision mcc-<box id> --board <second id> --preset local/<name>@<version> \
+  --repo https://github.com/<owner>/<repo>
+```
+
+- Keep the `./` before the file name: mur reads a name without a folder as an artifact's name, and
+  refuses it.
+- Add `--set` for each of the preset's parameters, as with `mcc board send`.
+- The nexus on the box must take a stored preset. One that does not answers `bad-request`. See
+  [Where a target finds a preset](../reference/cli.md#where-a-target-finds-a-preset).
+
+`mcc board home` brings home only the board `mcc board send` made. Releasing the box, which
+`mcc board home` does at its end, deletes every board on it, so copy what you need from the second
+board first.
+
 ## Step 5 — add a card and approve it
 
 The board's folder on the box is `~/.nexus/transit/boards/<id>`. Open a shell on the box and add a
@@ -348,6 +384,7 @@ To end a board without its results, run `mcc box release board-demo`; that leave
 | Another token name | `--credential GITHUB_TOKEN=<LOCAL>` sends `LOCAL` as `GITHUB_TOKEN` |
 | Check the token | `board.sh preflight` in a clone with the preset installed asks GitHub whether the token works, before you pay for a box |
 | Send | `mcc board send <presets>/preset-runtime-rust-sdlc --board <id> --repo <url> --set github_repo=<owner>/<repo>` prints a plan and asks one yes, on a terminal |
+| Second board | `scp` the packed preset to the box, `mur install -g ./<file>` there, then `nexus transit target provision mcc-<box id> --board <second id> --preset local/<name>@<version>` from your machine. `mcc board home` does not bring it home |
 | Box | Sized by the preset's capsules. small, medium or large. `preset-runtime-rust-sdlc` takes a large box |
 | Lifetime | At most 24 hours, then the box stops itself. It also stops 30 minutes after it loses contact with MCC |
 | Idle box | Released with its disk at the end of a paid hour, unless you ran `mcc box hold board-<id>` or `mcc box keep board-<id>` |

@@ -4,7 +4,9 @@
 // `<boards_dir>/<board>`. A card, a stage or a reason reaches a board command run in this
 // process only as `--name=value` or after `--`, so none is read as a flag there.
 
+import { ARCHIVE_SUFFIX } from "../presetPackage/archive.js";
 import { PACKAGE_NAME, PACKAGE_VERSION } from "../presetPackage/manifest.js";
+import { STORE_REFERENCE } from "../presetPackage/readSource.js";
 import { parseCardRef } from "../command.js";
 import type { TargetVerb } from "./document.js";
 import { parseRepo } from "./project.js";
@@ -22,6 +24,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 export interface TargetRequest {
   board: string;
+  /** `name` is a library package's, or `<scope>/<name>` for a preset in the target's mur store. */
   preset?: { name: string; version: string | null };
   /** `--set` values by name. */
   set?: Record<string, string>;
@@ -73,18 +76,26 @@ export function boardIdProblem(id: string): string | null {
 }
 
 /**
- * `<name>` or `<name>@<version>` from the target's preset library. Anything holding `/` or
- * `\`, or starting with `.` or `~`, is a path, and refused: a path would let the caller
- * choose which scripts the target runs.
+ * `<name>[@<version>]` from the target's library, or `<scope>/<name>@<version>` from its mur
+ * store (the `name` then holds the scope). Any other text holding `/` or `\`, starting with `.`
+ * or `~`, or naming an archive file is a path, and refused: a path would let the caller choose
+ * which scripts the target runs.
  */
 export function parsePresetRef(text: string): { name: string; version: string | null } | { problem: string } {
-  if (text.includes("/") || text.includes("\\") || text.startsWith(".") || text.startsWith("~")) {
-    return { problem: `--preset takes a package name from the target's library (<name> or <name>@<version>), never a path; got ${JSON.stringify(text)}` };
+  const file = text.endsWith(ARCHIVE_SUFFIX);
+  const stored = file ? null : STORE_REFERENCE.exec(text);
+  if (stored !== null && stored[3] === undefined) return { problem: `--preset: ${text} names no version: give ${text}@<version>` };
+  if (stored === null && (file || text.includes("/") || text.includes("\\") || text.startsWith(".") || text.startsWith("~"))) {
+    return {
+      problem:
+        "--preset takes <name>[@<version>], a package in the target's library, or <scope>/<name>@<version>, " +
+        `a packed preset mur install -g stored on the target, never a path; got ${JSON.stringify(text)}`,
+    };
   }
   const at = text.indexOf("@");
   const name = at < 0 ? text : text.slice(0, at);
   const version = at < 0 ? null : text.slice(at + 1);
-  if (!PACKAGE_NAME.test(name)) return { problem: `--preset: ${JSON.stringify(name)} is not a package name` };
+  if (stored === null && !PACKAGE_NAME.test(name)) return { problem: `--preset: ${JSON.stringify(name)} is not a package name` };
   if (version !== null && !PACKAGE_VERSION.test(version)) return { problem: `--preset: the version must be MAJOR.MINOR.PATCH, got ${JSON.stringify(version)}` };
   return { name, version };
 }

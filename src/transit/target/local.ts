@@ -1,6 +1,7 @@
-// The verbs on a `local` target: a board under `<boards_dir>/<board>/`, built from a package in the target's preset library, driven by a
-// detached daemon, and described by the record `.nexus/transit/board/target.json`. Board
-// writes go through the board service: the cap's event in the engine, and here
+// The verbs on a `local` target: a board under `<boards_dir>/<board>/`, built from a package in
+// the target's preset library or a packed preset in its user's mur store, driven by a detached
+// daemon, and described by the record `.nexus/transit/board/target.json`. Board writes go
+// through the board service: the cap's event in the engine, and here
 // the existing `resolve`, `stop`, `archive`, `mv` and `retry` verbs and the board log entry.
 // `set` installs the board's own package again with the named values changed, then goes the
 // way of a repeat provision; `mv` and `retry` are the board's own commands. Nothing here
@@ -693,7 +694,7 @@ function operatorInput(project: string, presetFile: string, host: string, t: Res
   };
 }
 
-/** What a provision or a `set` installs: the library package, the library it is in, and the nexus installing it. */
+/** What a provision or a `set` installs: the library package or stored preset, the library, and the nexus installing it. */
 function installSourceOf(target: LocalTarget, preset: NonNullable<TargetRequest["preset"]>, io: TransitCliIo): { source: string; library: string | null; nexusVersion: string } {
   return {
     source: preset.version === null ? preset.name : `${preset.name}@${preset.version}`,
@@ -703,18 +704,19 @@ function installSourceOf(target: LocalTarget, preset: NonNullable<TargetRequest[
 }
 
 /**
- * The versions the package asked for needs and this host lacks, one sentence each. A package
- * the install would refuse, or one at another version than the board `record` describes,
- * gives none: the install words its own refusals, and another version says nothing about
- * the board.
+ * Why the package asked for cannot be installed here, read before anything is made: what is
+ * wrong with it, or the versions it needs and this host lacks as one problem. For a board that
+ * is there already (`record`), a package that does not read, or one at another version than
+ * the board's, gives none: neither says anything about the board.
  */
-async function unmetRequirements(from: ReturnType<typeof installSourceOf>, project: string, record: TargetRecord | null): Promise<string[]> {
-  const read = readPackageSource(from.source, { cwd: project, library: from.library, libraryOnly: true });
-  if (!read.ok) return [];
+async function packageProblems(from: ReturnType<typeof installSourceOf>, project: string, record: TargetRecord | null): Promise<readonly string[]> {
+  const read = readPackageSource(from.source, { cwd: project, library: from.library, namesOnly: true });
+  if (!read.ok) return record === null ? read.problems : [];
   read.release();
   const { pkg } = read;
-  if (record !== null && (pkg.name !== record.preset.name || pkg.version !== record.preset.version)) return [];
-  return requirementProblems(pkg, { nexusVersion: from.nexusVersion });
+  if (record !== null && pkg.version !== record.preset.version) return [];
+  const unmet = await requirementProblems(pkg, { nexusVersion: from.nexusVersion });
+  return unmet.length === 0 ? [] : [unmet.join(" ")];
 }
 
 /**
@@ -732,7 +734,7 @@ function targetParameter(p: PresetInstallOutcome["parameters"][number], cloned: 
 type BoardInstall = { ok: true; outcome: PresetInstallOutcome; needed: string[] } | { ok: false; refusal: TargetResult };
 
 /**
- * Installs the library package `from` into the board's folder, asking nothing: refused when
+ * Installs the package `from` into the board's folder, asking nothing: refused when
  * its capsules need a scope the target does not allow (`scope-refused`) or the install refuses
  * it (`preset`, worded without any value of `hidden`). `needed` is the scopes they need.
  */
@@ -750,7 +752,7 @@ async function installOnBoard(
     outcome = await installPresetPackage(
       {
         ...from,
-        libraryOnly: true,
+        namesOnly: true,
         projectDir: opts.project,
         cwd: opts.project,
         sets: new Map(Object.entries(opts.sets)),
@@ -839,10 +841,10 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
     }
   }
 
-  // The versions the package needs, before anything is cloned, made or started.
+  // The package and the versions it needs, before anything is cloned, made or started.
   const from = installSourceOf(target, preset, io);
-  const unmet = await unmetRequirements(from, project, record);
-  if (unmet.length > 0) return refused("preset", presetRefusal([unmet.join(" ")], sets));
+  const problems = await packageProblems(from, project, record);
+  if (problems.length > 0) return refused("preset", presetRefusal(problems, sets));
   if (record !== null) {
     const again: Reprovision = { verb: "provision", changes: [], settingItems: record.lastProvision.handOver.filter(isSettingItem), fresh: new Set(), hidden: sets };
     return reprovision(target, request, io, record, project, t, ops, host, now, again);
@@ -883,7 +885,7 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
   const changes: string[] = [];
   if (cloned) changes.push(`cloned ${request.repo} into ${project}`);
   else if (made) changes.push(`created the board folder ${project}`);
-  changes.push(`installed ${outcome.package!.name}${outcome.package!.version === null ? "" : ` ${outcome.package!.version}`} into ${boardPaths(project).transitDir}`);
+  changes.push(`installed ${preset.name}${outcome.package!.version === null ? "" : ` ${outcome.package!.version}`} into ${boardPaths(project).transitDir}`);
   for (const a of outcome.artifacts) if (a.status === "done") changes.push(`pinned the artifacts of ${a.label} (${a.what.split(" (")[0]})`);
 
   // 2 (the allow list) and 3 (failed pins) as hand-over items.
@@ -933,7 +935,7 @@ export async function provisionLocal(target: LocalTarget, request: TargetRequest
     board: request.board,
     boardId,
     state: "provisioned",
-    preset: { name: outcome.package!.name, version: outcome.package!.version },
+    preset: { name: preset.name, version: outcome.package!.version },
     presetFile,
     valueDigests: valueDigests(sets),
     parameters: outcome.parameters.map((p) => targetParameter(p, cloned)),
@@ -1206,7 +1208,7 @@ export async function setLocal(target: LocalTarget, request: TargetRequest, io: 
 
   // 3. The install. A library package that has a version the board's has not would change the version too.
   const from = installSourceOf(target, record.preset, io);
-  const source = record.preset.version === null ? readPackageSource(from.source, { cwd: project, library: from.library, libraryOnly: true }) : null;
+  const source = record.preset.version === null ? readPackageSource(from.source, { cwd: project, library: from.library, namesOnly: true }) : null;
   if (source?.ok === true) source.release();
   if (source?.ok === true && source.pkg.version !== null) {
     return refused("preset", `the preset could not be installed: the library holds ${packageTitle(source.pkg.name, source.pkg.version)}, not ${record.preset.name} with no version`);
