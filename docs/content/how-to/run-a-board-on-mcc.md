@@ -249,7 +249,8 @@ nexus transit target provision mcc-<box id> --board <second id> --preset local/<
 - Keep the `./` before the file name: mur reads a name without a folder as an artifact's name, and
   refuses it.
 - Add `--set` for each of the preset's parameters, as with `mcc board send`.
-- The nexus on the box must take a stored preset. One that does not answers `bad-request`. See
+- The box needs mur 0.18.0 or later to store a preset, and a nexus that takes a stored one. A nexus that
+  does not answers `bad-request`. See
   [Where a target finds a preset](../reference/cli.md#where-a-target-finds-a-preset).
 
 `mcc board home` brings home only the board `mcc board send` made. Releasing the box, which

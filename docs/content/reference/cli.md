@@ -1620,8 +1620,8 @@ target, so a request is never passed on a second time.
 | `<scope>/<name>@<version>` | `~/.murmur/artifacts/<scope>/<name>/<version>/<name>-<version>.mur.zip`, the packed preset in the mur store of the user nexus runs as there | `{"name": "<scope>/<name>", "version": "<version>"}` |
 
 To bring a packed preset to a target, put the file [`preset pack`](#packing-a-preset) wrote on that
-host and store it there. mur files it under the scope `local`. Give the file with its folder, `./` for
-the current one:
+host and store it there, with mur 0.18.0 or later. mur files it under the scope `local`. Give the file
+with its folder, `./` for the current one:
 
 ```bash
 mur install -g ./preset-triage-1.2.0.mur.zip
@@ -1684,7 +1684,8 @@ then run the same `provision` again to carry on.
 Running `provision` again with the same id, preset and values prints `"changes": []` and
 `"retried": []` when there is nothing to do, and writes no file. It refuses with `preset` first when the
 target still holds the board's package version, in its library or its store, and the target's `mur` or
-nexus is lower than that package needs. A preset that is gone from there refuses nothing. Otherwise it:
+nexus is lower than that package needs. When the target no longer holds the preset, `provision` still runs.
+It then:
 
 1. applies a new `--max-cards` or `--max-tokens`;
 2. checks scopes again;
