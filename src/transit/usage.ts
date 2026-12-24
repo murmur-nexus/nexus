@@ -199,7 +199,8 @@ export const TRANSIT_USAGE = `
              preset <file>.mur.zip (preset pack), or <scope>/<name>@<version>, the packed preset mur install -g stored
              in ~/.murmur/artifacts/ (else in <project>/.murmur/artifacts/). A packed preset is checked whole before
              any value is filled (the .sha256 beside it, every entry, its murmur.yaml and murmur-summary.json made
-             again from its files) and refused if it differs; it then installs as its folder would. The package's
+             again from its files, or the summary nexus 0.7 and 0.8 wrote) and refused if it differs; it then
+             installs as its folder would. The package's
              package.yaml declares its parameters; each value comes from --set <name>=<value>, the value an earlier
              install recorded, an answer (at a terminal, without --yes), default_from, then default, and is checked
              against its type. A missing or wrong value, a package error, or a preset that does not load once its
@@ -228,14 +229,17 @@ export const TRANSIT_USAGE = `
              included). A machine file is judged against .preset-install.local.json; without that record (a fresh
              clone) it is missing or changed, and the install to run is named. With --package <source> (what preset install takes) it also renders that package with this
              board's recorded values and credential variables, then --set, then default_from, then default, never
-             asking, and says of each file same, differs, missing or not in package. --json prints the lists as one
-             document. Writes nothing; never opens the board or starts mur. Exits 0 when everything matches, 1 when
-             anything differs, 2 on a usage error, 3 when there is nothing to compare with: no record, a record that
-             does not read, or a --package that does not read or render.
+             asking, and says of each file same, differs, missing or not in package. A script stage or track of the installed
+             preset without a valid purpose (one line of at most 120 characters that says what the script does) is
+             listed as refused under preset. --json prints the lists as one document. Writes nothing; never opens the
+             board or starts mur. Exits 0 when everything matches, 1 when anything differs or a script has no
+             purpose, 2 on a usage error, 3 when there is nothing to compare with: no record, a record that
+             does not read, or a --package that does not read or render or has a script without a purpose.
     preset needs  Print what a preset package needs, as one JSON document: the capsules its stages, tracks and
              script_capsules name, what each may reach (its network hosts, its programs, and whether a member reads
-             the lead), the credentials they read, the harness logins they use, and the parameters that decide one
-             of these and have no value. <source> is what preset install takes, a packed preset included. Each parameter takes its
+             the lead), the credentials they read, the harness logins they use, the parameters that decide one
+             of these and have no value (unresolved), and the parameters with no value that works everywhere, each
+             with the reason (firstInstall). <source> is what preset install takes, a packed preset included. Each parameter takes its
              --set value, else its default; nothing is asked, and no recorded value, default_from or folder of this
              machine is read. Writes nothing and starts no process. With --project or --repo, the values and
              credential variables in that project's .nexus/transit/.preset-install.json come after --set and before
@@ -248,14 +252,15 @@ export const TRANSIT_USAGE = `
     preset pack  Pack a preset package into one artifact, <out>/<name>-<version>.mur.zip (--out defaults to the
              current folder), which mur install stores as it is. <source> is a package folder or <name>[@<version>].
              The archive holds a murmur.yaml made from package.yaml (name, version, description, runtime: preset,
-             requires as exact versions), murmur-summary.json (the settings, credentials, rosters with one variant per
-             value of a setting their sources name, script capsules and scripts, templates unfilled), package.yaml and
+             requires as exact versions), murmur-summary.json (the stages in order with what serves each, the settings,
+             credentials, rosters with one variant per value of a setting their sources name, script capsules and
+             scripts with their purpose, templates unfilled and the parameters each names), package.yaml and
              every package file; the same package gives the same bytes. Refused, naming every problem and writing
              nothing, for a name that does not start with preset-, a root murmur.yaml or murmur-summary.json, any
              problem preset install finds, a capsule folder without a murmur.lock pinning each artifact its
              murmur.yaml names, a templated artifact name or version, a templated roster path, a source outside the
-             package, a setting in a source path that is not a select or a boolean, or a \${VAR} no credential
-             declares. Exits 0 packed, 1 refused, 2 on a usage error.
+             package, a setting in a source path that is not a select or a boolean, a \${VAR} no credential
+             declares, or a script stage or track without a purpose of one line and at most 120 characters. Exits 0 packed, 1 refused, 2 on a usage error.
     prove    Run the preset's own proving folder (proving/ beside the preset file: project/, cards/*.toml canaries,
              fixtures/) on a throwaway board in a private temporary folder, and report every stage, track, outcome,
              loop, forward exit, cap and gate as exercised or not, each canary against its expectation, and what was

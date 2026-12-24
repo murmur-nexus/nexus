@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.29.0. Overview: README.md. Design: DESIGN.md. Settings: package.yaml.
+# preset-runtime-rust-sdlc 0.30.0. Overview: README.md. Design: DESIGN.md. Settings: package.yaml.
 version: 2
 name: "Rust SDLC: plan, build, review, verify, ship"
 description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship merges; Observe checks main."
@@ -135,6 +135,7 @@ stages:
   - name: Route
     executor:
       type: script
+      purpose: Rebases the branch, seals the plan's contract and picks how carefully to review
       apply: |
         export RSDLC_BOARD="$(cd "$(dirname "$TRANSIT_DELIVERABLES")/../.." && pwd)"
         exec bash "$workspace/.transit/route.sh"
@@ -241,6 +242,7 @@ stages:
   - name: Guard
     executor:
       type: script
+      purpose: Checks that the sealed contract is untouched and that no test that passed on the trunk now fails
       apply: |
         export RSDLC_BOARD="$(cd "$(dirname "$TRANSIT_DELIVERABLES")/../.." && pwd)"
         exec bash "$workspace/.transit/guard.sh"
@@ -301,6 +303,7 @@ stages:
       - name: script
         executor:
           type: script
+          purpose: Pushes the branch, opens the pull request, waits for CI, and merges only when allow_merge is true
           apply: |
             export RSDLC_BOARD="$(cd "$(dirname "$TRANSIT_DELIVERABLES")/../.." && pwd)"
             exec bash "$workspace/.transit/ship.sh"
@@ -338,6 +341,7 @@ stages:
     workspace_provider: { type: tmpdir }
     executor:
       type: script
+      purpose: Checks the merged code on the trunk and proposes follow-up cards
       apply: |
         T="$(cd "$(dirname "$TRANSIT_DELIVERABLES")/../.." && pwd)"
         exec bash "$T/scripts/observe.sh"

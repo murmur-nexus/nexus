@@ -149,7 +149,7 @@ test("S3: an unknown key on a roster or a script executor; no stage-level model 
     find("Plan", "executor.reasoning_effort")?.message,
     'unknown key "reasoning_effort" (allowed: type, roster, template, stage_intent, config, timeout_secs)',
   );
-  assert.match(find("Script", "executor.reasoning_effort")?.message ?? "", /^unknown key "reasoning_effort" \(allowed: type, apply, reverse, timeout_secs\)$/);
+  assert.match(find("Script", "executor.reasoning_effort")?.message ?? "", /^unknown key "reasoning_effort" \(allowed: type, apply, reverse, timeout_secs, purpose\)$/);
   assert.match(find("Stage", "model")?.message ?? "", /^unknown key "model"/);
   assert.match(find(undefined, "models")?.message ?? "", /^unknown key "models"/);
 });

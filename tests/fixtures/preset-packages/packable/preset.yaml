@@ -23,6 +23,7 @@ stages:
   - name: Route
     executor:
       type: script
+      purpose: Picks the route for the card
       apply: "bash scripts/route.sh {{ param.repo }}"
       reverse: "true"
       timeout_secs: 60

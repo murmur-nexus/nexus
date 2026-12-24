@@ -62,7 +62,7 @@ stages:
     executor: null
     advance_on: manual
   - name: Build
-    executor: { type: script, apply: "true", reverse: "true" }
+    executor: { type: script, purpose: "Does nothing", apply: "true", reverse: "true" }
     advance_on: executor_success
   - name: Done
     executor: null
@@ -185,7 +185,7 @@ stages:
     executor: null
     advance_on: manual
   - name: Build
-${build}    executor: { type: script, apply: "sh .nexus/transit/transports/{{ param.transport }}/run.sh", reverse: "true" }
+${build}    executor: { type: script, purpose: "Runs the chosen transport", apply: "sh .nexus/transit/transports/{{ param.transport }}/run.sh", reverse: "true" }
     advance_on: executor_success
   - name: Done
     executor: null

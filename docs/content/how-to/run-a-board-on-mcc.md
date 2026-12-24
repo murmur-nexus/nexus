@@ -156,7 +156,7 @@ terminal, mcc stops with `MCC-BOARD-NO-TTY` and creates nothing.
 |---|---|
 | `--board <id>` | The board's name: lowercase letters, digits and `-`. The box's SSH alias is `board-<id>` |
 | `--repo <url>` | The repository the box clones. On a `https://github.com/` URL, git on the box reads it with `GITHUB_TOKEN`, so a private repository works too |
-| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). A parameter you leave out takes the value committed in the repository's `.nexus/transit/.preset-install.json`, or its default when the repository holds none. Add `--set allow_merge=false` to merge the pull requests yourself |
+| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). A parameter you leave out takes the value committed in the repository's `.nexus/transit/.preset-install.json`, or its default when the repository holds none. Add `--set allow_merge=true` to let the board merge its pull requests |
 | `--credential <NAME>=<LOCAL>` | Sends the credential `LOCAL` from your machine as `NAME` on the box |
 
 mcc asks your nexus what the preset needs, with
@@ -241,7 +241,7 @@ for up to 7 days. A held box is still billed, at a lower price per day.
 
 `mcc board send` also takes a preset packed into one file with
 [`nexus transit preset pack`](../reference/cli.md#packing-a-preset). It needs nexus 0.7.0 or later on
-your machine:
+your machine. A preset packed by nexus 0.9.0 or later also needs nexus 0.9.0 or later on the box:
 
 | Preset | What mcc sends |
 |---|---|
@@ -307,8 +307,8 @@ too. An older one answers with an error naming the verbs it has; in that case ru
 `nexus transit mv 1 Plan --project .` in the board's folder on the box.
 
 From there the card runs on its own: Plan, Route, Build, Review, Guard, Verify, Ship and Observe.
-Ship opens the pull request and merges it unless you set `allow_merge=false`. A small change takes
-a few minutes.
+Ship opens the pull request, and merges it only when the board was installed with `allow_merge=true`.
+Otherwise the card waits at Ship until you merge the pull request. A small change takes a few minutes.
 
 ## Step 6 — follow the board
 

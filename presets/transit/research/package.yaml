@@ -2,9 +2,9 @@
 # files in <project>/.nexus/transit/. It asks nothing: it has no parameters.
 format: 1
 name: research
-version: "0.1.0"
+version: "0.2.0"
 description: "A Transit board that answers a research question: gather and cite sources, write a synthesis, have an editor judge it, and publish it once a person approves."
 preset: preset.yaml
 requires:
   mur: ">=0.18.0"
-  nexus: ">=0.6.0"
+  nexus: ">=0.9.0"

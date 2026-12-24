@@ -28,8 +28,8 @@ The presets pin different drivers, and each driver needs its own `mur`:
 
 | Preset | Driver its capsules pin | `mur` it needs |
 |---|---|---|
-| `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.18.0 or later, and nexus 0.6.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing |
-| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.7.0 or later, refused the same way |
+| `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.18.0 or later, and nexus 0.9.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing |
+| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.9.0 or later, refused the same way |
 
 Research's capsules run Claude Code on your login. Install, once per machine,
 the exact versions its capsule manifests pin:
@@ -73,20 +73,45 @@ every default. The repository defaults to the project's github.com `origin`, and
 head branch:
 
 ```bash
-nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set allow_merge=false
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project>
 ```
+
+Two settings have no value that works everywhere:
+
+| Setting | Give it when |
+|---|---|
+| `github_repo` | The project is not a clone of a github.com repository: `--set github_repo=<owner/name>` |
+| `rustup_home` | rustup's folder is neither `$RUSTUP_HOME` nor `~/.rustup`: `--set rustup_home=<path>` |
+
+### Who merges
+
+| `allow_merge` | Ship |
+|---|---|
+| `false` (the default) | Opens the pull request, and the card waits at Ship until you merge it |
+| `true` | Opens the pull request and merges it once its checks have passed |
+
+```bash
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set allow_merge=true
+```
+
+A later install keeps the value the project recorded, `true` as well as `false`. See what a board has
+with `jq .values.allow_merge .nexus/transit/.preset-install.json`, and change it with `--set`.
+
+### Pack the preset
 
 To install it on a machine without the clone, [pack it](../reference/cli.md#packing-a-preset) into
 one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.29.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.29.0 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.30.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.30.0 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
 `murmur.lock`.
+
+### Which manifest set runs
 
 Both manifest sets are installed, so switching the set that runs changes only the six rosters'
 `source:` lines, `scripts/board.conf` and `.preset-install.json`, and checks only the new set's login
@@ -204,8 +229,8 @@ What the card does depends on that job, on the pull request's latest commit:
 | The job | The card |
 |---|---|
 | Is not named by any file under `.github/workflows/` | Goes back to Plan |
-| Has not finished | Waits at Ship, unmerged |
-| Succeeded, and its log shows the line | Merges and leaves Ship |
+| Has not finished | Waits at Ship |
+| Succeeded, and its log shows the line | Leaves Ship once the pull request is merged: by Ship with `allow_merge=true`, else by you |
 | Failed, and the change can have caused it | Goes back to Build, with the log in `.transit/ci-failure.log`, at most three times |
 | Failed, and the change cannot have caused it | Waits at Ship for you, after one rerun of the failed jobs. Its log says why and what you can do |
 | Did not run, was skipped, or succeeded without the line | Stops at Ship for a person |

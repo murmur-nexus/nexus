@@ -1,4 +1,4 @@
-// 0411579a: `preset needs` lists what each capsule of a package may reach (`reach`, schema 3):
+// 0411579a: `preset needs` lists what each capsule of a package may reach (`reach`, schema 4):
 // the hosts, the programs, and a member's `reads_lead`. A packed preset's lists come from the
 // summary nexus makes again from its files, a folder's from its own manifests. Runs `preset
 // pack` and `preset needs` alone, so it needs no mur, with a scratch HOME and TMPDIR.
@@ -165,8 +165,8 @@ function makePackage(rest: string, files: Record<string, string> = {}): string {
 
 test("(a) the packed shipped package: every roster, member and script capsule", async () => {
   const doc = await needs(RUST_ZIP);
-  assert.equal(doc.schema, 3);
-  assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "reach", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved"]);
+  assert.equal(doc.schema, 4);
+  assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "reach", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved", "firstInstall"]);
   assert.deepEqual(Object.keys(doc.reach), ["rosters", "scriptCapsules"]);
   assert.deepEqual(Object.keys(doc.reach.rosters[0]), ["path", "stages", "members"]);
   assert.deepEqual(Object.keys(members(doc)[0]), ["name", "manifest", "installed", "readsLead", "network", "programs", "templated"]);

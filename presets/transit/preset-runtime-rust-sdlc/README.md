@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.29.0
+# preset-runtime-rust-sdlc 0.30.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -121,7 +121,7 @@ with tabs between the fields:
 
 ## What you need
 
-- `mur` from murmur v0.18.0 or later, and nexus 0.6.0 or later
+- `mur` from murmur v0.18.0 or later, and nexus 0.9.0 or later
 - rustup with `rustfmt` and `clippy`, `git`, `jq` and a C compiler
 - The system libraries the project links, such as `libseccomp-dev`. Name them in `apt_packages`
   ("System packages")
@@ -129,6 +129,22 @@ with tabs between the fields:
 - A GitHub token for the project's repository
 
 The project is a GitHub repository with a committed `Cargo.lock` and an `AGENTS.md`.
+
+## Before the first install
+
+Two settings have no value that works everywhere. An install fails, and writes nothing, when it finds
+no right value for one of them:
+
+| Setting | What it must be | Its default, and when that fails | Give it with |
+|---|---|---|---|
+| `github_repo` | The GitHub repository Ship pushes to, as `owner/name` | The project's `origin` on github.com. It fails when the project is not a clone, or its `origin` is elsewhere | `--set github_repo=<owner/name>` |
+| `rustup_home` | rustup's folder, which must exist and hold `toolchains/` | `$RUSTUP_HOME`, else `~/.rustup`. It fails on a machine where rustup is not installed, or is installed elsewhere | `--set rustup_home=<path>` |
+
+`nexus transit preset needs <this folder> --json` gives the same list under `firstInstall`.
+
+The board does not merge. Ship opens the pull request and waits until you merge it. To let the board
+merge a verified pull request itself, install with `--set allow_merge=true`. A later install keeps the
+value the project has. To turn merging off again, set `allow_merge` to `false` the same way.
 
 ## Install and start
 

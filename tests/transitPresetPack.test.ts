@@ -67,6 +67,7 @@ stages:
   - name: Ship
     executor:
       type: script
+      purpose: Says go
       apply: "sh scripts/go.sh"
       reverse: "true"
       timeout_secs: 60
@@ -159,7 +160,16 @@ test("S1: a package packs into one archive, byte for byte the same each time", a
   assert.equal(entry("package.yaml"), PACKAGE);
   assert.equal(entry("capsules/agent/murmur.yaml"), MANIFEST, "templates stay unfilled");
   const summary = JSON.parse(entry("murmur-summary.json"));
-  assert.deepEqual(summary.scripts, [{ stage: "Ship", track: null, apply: "sh scripts/go.sh", reverse: "true", timeout_secs: 60, templated: [] }]);
+  assert.deepEqual(summary.scripts, [{ stage: "Ship", track: null, apply: "sh scripts/go.sh", reverse: "true", timeout_secs: 60, purpose: "Says go", templated: [], templated_parameters: {} }]);
+  assert.deepEqual(
+    summary.stages.map((s: { name: string; kind: string; roster: string | null; script: number | null }) => [s.name, s.kind, s.roster, s.script]),
+    [
+      ["Backlog", "person", null, null],
+      ["Work", "roster", "rosters/agent", null],
+      ["Ship", "script", null, 0],
+      ["Done", "resting", null, null],
+    ],
+  );
 });
 
 test("S1: --out defaults to the current folder; an archive, a store reference or a missing --out is a usage error", async () => {
@@ -259,7 +269,7 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   const r = await cli(["preset", "pack", pkg, "--out", out]);
   assert.equal(r.code, 0, r.err);
   const version = fs.readFileSync(path.join(pkg, "VERSION"), "utf8").trim();
-  assert.equal(version, "0.29.0");
+  assert.equal(version, "0.30.0");
   const zip = path.join(out, `preset-runtime-rust-sdlc-${version}.mur.zip`);
   assert.match(r.out, new RegExp(zip.replaceAll(".", "\\.")));
   const read = readZip(fs.readFileSync(zip));
@@ -290,6 +300,23 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
     doc.scripts.map((s: { stage: string; track: string | null }) => ({ stage: s.stage, track: s.track })),
     scripts,
   );
+  for (const s of doc.scripts) assert.ok(s.purpose.length > 0 && s.purpose.length <= 120, s.stage);
+  // The stages of preset.yaml in order, each reference resolving, and every roster and script referred to.
+  type Ref = { name: string; kind: string; roster: string | null; script: number | null };
+  const stages = doc.stages as (Ref & { tracks: (Ref & { default: boolean })[] })[];
+  assert.deepEqual(stages.map((s) => s.name), preset.stages.map((s) => s.name));
+  assert.deepEqual(
+    stages.map((s) => s.kind),
+    ["person", "roster", "script", "roster", "roster", "person", "script", "roster", "script", "script", "resting"],
+  );
+  const refs = stages.flatMap((s) => [s, ...s.tracks]);
+  assert.deepEqual([...new Set(refs.flatMap((r) => (r.roster === null ? [] : [r.roster])))].sort(), doc.rosters.map((r: { path: string }) => r.path));
+  assert.deepEqual(refs.flatMap((r) => (r.script === null ? [] : [r.script])), doc.scripts.map((_: unknown, i: number) => i));
+  assert.deepEqual(stages.find((s) => s.name === "Ship")!.tracks, [
+    { default: true, kind: "script", name: "script", roster: null, script: 2 },
+    { default: false, kind: "roster", name: "rescue", roster: "rosters/ship-rescue", script: null },
+  ]);
+  assert.deepEqual(doc.scripts[0].templated_parameters, { "/timeout_secs": ["route_timeout_secs"] });
   assert.deepEqual(
     doc.credentials.map((c: { name: string; when: unknown }) => ({ name: c.name, when: c.when })),
     [

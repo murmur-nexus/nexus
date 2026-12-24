@@ -42,7 +42,7 @@ test("--json --out writes report.md, report.json and evidence/, and a second run
   assert.equal(run.code, 0, run.err);
   const doc = JSON.parse(run.out);
   for (const key of ["preset", "proving", "live", "repeat", "handovers", "canaries", "coverage", "judges", "cleanup", "exitCode"]) assert.ok(key in doc, key);
-  assert.deepEqual(doc.package, { name: "research", version: "0.1.0", dir: RESEARCH, parameters: [] }, "research is a package with no parameters");
+  assert.deepEqual(doc.package, { name: "research", version: "0.2.0", dir: RESEARCH, parameters: [] }, "research is a package with no parameters");
   assert.equal(doc.exitCode, 0);
   assert.equal(doc.live, false);
   assert.deepEqual(doc.coverage.totals.stages, { exercised: 7, of: 7 });

@@ -6,7 +6,8 @@
 // `--set` values, the values and credential variables a project recorded (projectRecord.ts
 // reads them) and the package's defaults: nothing is written, started or asked, no machine's
 // values, folders or environment are read, and a parameter with no value that decides part
-// of the answer is named in `unresolved`, never guessed. Anything wrong with the package
+// of the answer is named in `unresolved`, never guessed. `firstInstall` names the parameters with
+// no value that works on every machine and project, and why. Anything wrong with the package
 // or a value is refused in the words `preset install` uses.
 
 import path from "node:path";
@@ -24,14 +25,14 @@ import { CREDENTIAL_VARIABLE, type PackageParameter, type PackageRequires, type 
 import { isInside, machineParameters, outsideProblem, packageFileProblems, referenceWhere, renderPackageFiles, sourceOutsideProblem, typedValues } from "./render.js";
 import { parameterPlaceholders, textOf, type SubstitutionValue } from "./substitute.js";
 import { neededSystemPackages, type NeededSystemPackages } from "./systemPackages.js";
-import { packageValues } from "./values.js";
+import { packageValues, valueText, type ResolvedValue } from "./values.js";
 import { boardShareOf, workOutAutoValues } from "./auto.js";
 import { allowedItems, type CapsuleReach, type MemberReach, type PresetReach, type RosterReach, type TemplatedPermission } from "./reach.js";
 import { capsulePermissions, type Json } from "./summary.js";
 import { errorMessage } from "../../util.js";
 
 /** The `schema` of `PresetNeedsDocument`. A change of the document's shape is a new number. */
-export const NEEDS_SCHEMA = 3;
+export const NEEDS_SCHEMA = 4;
 
 /** The one document `nexus transit preset needs --json` prints. */
 export interface PresetNeedsDocument {
@@ -55,6 +56,18 @@ export interface PresetNeedsDocument {
   requires: PackageRequires;
   /** The parameters with no value that decide something above, or stand in a permission or a `reads_lead`, in `package.yaml` order. */
   unresolved: string[];
+  /**
+   * The parameters with no value that works everywhere, in `package.yaml` order: a `path` that
+   * must exist already, until `--set` gives it, and any other with no `--set`, recorded or
+   * default value.
+   */
+  firstInstall: FirstInstallValue[];
+}
+
+export interface FirstInstallValue {
+  parameter: string;
+  /** One sentence: what the value must be, where an install takes it from and when that fails, and its `--set`. */
+  reason: string;
 }
 
 /** Exactly one of `manifest` and `installed` is set. */
@@ -195,6 +208,36 @@ function manifestFacts(manifest: Record<string, unknown>): ManifestFacts {
     driverPlaceholders,
     placeholders: [...driverPlaceholders, ...placeholders],
   };
+}
+
+/** Where an install takes a value from (`default_from`), and when that gives none. */
+function installTakes(p: PackageParameter): { from: string; fails: string } | null {
+  const from = p.defaultFrom;
+  if (from === null) return null;
+  if (from.kind === "env") return { from: `$${from.name}`, fails: "where that is not set" };
+  if (from.what === "origin-github-repo") return { from: "the project's github.com origin", fails: "outside a clone" };
+  if (from.what === "origin-head-branch") return { from: "the branch the project's origin/HEAD names", fails: "in a project without one" };
+  return { from: "git's user.email", fails: "where git has none" };
+}
+
+/** Why `p` has no value that works everywhere (`firstInstall`), or null when it has one. `value` is its resolved value, undefined when it has none. */
+function firstInstallReason(p: PackageParameter, value: ResolvedValue | undefined): string | null {
+  const needsPath = p.type === "path" && p.exists !== null && !p.create;
+  if (value !== undefined && (value.source.kind === "set" || !needsPath)) return null;
+  const clauses: string[] = [];
+  if (needsPath) {
+    const holds = p.contains.length === 0 ? "" : ` and holds ${p.contains.map((c) => `${c.replace(/\/+$/, "")}/`).join(", ")}`;
+    clauses.push(`it must be a ${p.exists === "directory" ? "folder" : "file"} that exists${holds}`);
+  }
+  const takes = installTakes(p);
+  const set = `--set ${p.name}=<${p.type === "path" ? "path" : "value"}>`;
+  if (value !== undefined) {
+    const fallback = valueText(p.default!);
+    clauses.push(`the default is ${takes === null ? fallback : `${takes.from}, else ${fallback}`}`, `give another with ${set}`);
+  } else {
+    clauses.push(takes === null ? "it has no default, and an install takes it from nowhere else" : `it has no default: an install takes it from ${takes.from}, so it fails ${takes.fails}`, `give it with ${set}`);
+  }
+  return clauses.join("; ");
 }
 
 /** A member as its roster names it, before its permissions are read. */
@@ -480,6 +523,10 @@ export function presetNeeds(
       systemPackages: neededSystemPackages(pkg.parameters, byParameter),
       requires: pkg.requires,
       unresolved: pkg.parameters.map((p) => p.name).filter((n) => unresolved.has(n)),
+      firstInstall: pkg.parameters.flatMap((p) => {
+        const reason = firstInstallReason(p, values.find((v) => v.name === p.name));
+        return reason === null ? [] : [{ parameter: p.name, reason }];
+      }),
     },
   };
 }

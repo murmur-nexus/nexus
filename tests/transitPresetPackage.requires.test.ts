@@ -191,7 +191,7 @@ stages:
     executor: null
     advance_on: manual
   - name: Build
-    executor: { type: script, apply: "true", reverse: "true" }
+    executor: { type: script, purpose: "Does nothing", apply: "true", reverse: "true" }
     advance_on: executor_success
   - name: Done
     executor: null

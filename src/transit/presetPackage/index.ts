@@ -72,6 +72,7 @@ export { crc32, DEFAULT_MAX_DECOMPRESSED_BYTES, MAX_DECOMPRESSED_ENV, maxDecompr
 export {
   ARTIFACT_MANIFEST,
   capsulePermissions,
+  executorsOf,
   MEMBER_LOCK_FILE,
   normalizeArchivePath,
   presetArtifactManifest,
@@ -79,9 +80,11 @@ export {
   SUMMARY_FILE,
   SUMMARY_SCHEMA,
   summaryJson,
+  type ExecutorAt,
   type Json,
   type PresetSummary,
 } from "./summary.js";
+export { PURPOSE_MAX, purposeProblems } from "./purpose.js";
 export { artifactNameProblem, PRESET_NAME_PREFIX, runPresetPackCommand } from "./packCommand.js";
 export { defaultPresetLibrary, resolveLibrarySource, resolveSource, type ResolvedSource } from "./source.js";
 export {
@@ -200,6 +203,7 @@ export { formatVerifyText, machineInstallHint, runPresetVerifyCommand, VERIFY_EX
 export {
   NEEDS_SCHEMA,
   presetNeeds,
+  type FirstInstallValue,
   type NeededCapsule,
   type NeededCredential,
   type NeededLogin,

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.0
+
+- **The board does not merge unless you turn that on.** `allow_merge` is `false` by default (was `true`): Ship opens the pull request, waits for CI, and leaves the merge to you. Install with `--set allow_merge=true` to let the board merge a verified pull request itself.
+- **Each script says what it does.** Route, Guard, Ship's `script` track and Observe have a `purpose`, one line that `murmur-summary.json` carries, so a page about the preset can show it. No script changes.
+- **README.md has a section "Before the first install".** It names the two settings with no value that works everywhere, `github_repo` and `rustup_home`, what each must be and when its default fails. `nexus transit preset needs … --json` lists them under `firstInstall`.
+- **`requires.nexus` is `">=0.9.0"`** (was `>=0.7.0`): an older nexus refuses the key `purpose`.
+- **Upgrading:** a project that recorded `allow_merge` keeps its value, also when that value was only the old default. So a board installed before 0.30.0 goes on merging until you turn that off. See what yours holds with `jq .values.allow_merge .nexus/transit/.preset-install.json`. Turn merging off with `--set allow_merge=false`, and on with `--set allow_merge=true`. Install again with nexus 0.9.0 or later, `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files: `preset.yaml` (the purposes and the version comment), `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. If you change `allow_merge`, `scripts/board.conf` and `capsules/github/murmur.yaml` change too. No script and no other manifest changes.
+
 ## 0.29.0
 
 - **A CI failure the card's change cannot have caused waits at Ship for the owner.** Until now every log that showed a failing test sent the card back to Build. Ship reads which tests, crates or files failed from the logs of every failed job, in every failed run of the commit. An item is unrelated when it is in a crate the change does not reach (the touch list, the diff, and every workspace crate that depends on them), or when it also fails on the trunk commit the pull request is based on. When every item is unrelated, Ship reruns the failed jobs once, and then leaves the card at Ship with one line in its log. One related item, or one Ship cannot place, sends the card to Build as before, at most three times. So does a log whose start was cut off, when a failure may be in the part that is gone.

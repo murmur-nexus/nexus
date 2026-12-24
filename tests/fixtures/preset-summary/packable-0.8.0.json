@@ -1,0 +1,376 @@
+{
+  "conditional_files": [],
+  "credentials": [
+    {
+      "default": "GH_TOKEN",
+      "description": "a token for {{ param.repo }}",
+      "name": "gh",
+      "when": null
+    },
+    {
+      "default": "KEY_VAR",
+      "description": "an API key, read by the set-b capsules",
+      "name": "key",
+      "when": {
+        "transport": "set-b"
+      }
+    }
+  ],
+  "description": "A preset that packs as one artifact.",
+  "name": "preset-packable",
+  "requires": {
+    "mur": "0.18.0"
+  },
+  "rosters": [
+    {
+      "path": "rosters/build",
+      "stages": [
+        {
+          "stage": "Build",
+          "track": null
+        }
+      ],
+      "variants": [
+        {
+          "roster": {
+            "members": [
+              {
+                "capsule": {
+                  "name": "pk-builder",
+                  "version": "0.1.0"
+                },
+                "entry": true,
+                "name": "builder",
+                "overrides": {
+                  "effort": "medium",
+                  "model": "claude-sonnet-5-5"
+                },
+                "permissions": {
+                  "network": {
+                    "allow": []
+                  },
+                  "resources": {
+                    "cgroup_memory_bytes": "{{ param.build_memory_bytes }}"
+                  },
+                  "shell": {
+                    "allow": [
+                      "bash",
+                      "git"
+                    ]
+                  }
+                },
+                "pins": [
+                  {
+                    "name": "murmur/driver-claude-code",
+                    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+                    "version": "0.16.0"
+                  },
+                  {
+                    "name": "murmur/tool-read",
+                    "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+                    "version": "0.6.0"
+                  },
+                  {
+                    "name": "murmur/tool-report",
+                    "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+                    "version": "0.10.0"
+                  }
+                ],
+                "reads_lead": false,
+                "requires": {},
+                "source": "capsules/set-a/builder"
+              }
+            ],
+            "reachability": "none"
+          },
+          "templated": [
+            "/members/0/permissions/resources/cgroup_memory_bytes"
+          ],
+          "when": {
+            "transport": "set-a"
+          }
+        },
+        {
+          "roster": {
+            "members": [
+              {
+                "capsule": {
+                  "name": "pk-builder",
+                  "version": "0.1.0"
+                },
+                "entry": true,
+                "name": "builder",
+                "overrides": {
+                  "effort": "medium",
+                  "model": "claude-sonnet-5-5"
+                },
+                "permissions": {
+                  "network": {
+                    "allow": []
+                  },
+                  "resources": {
+                    "cgroup_memory_bytes": "{{ param.build_memory_bytes }}"
+                  },
+                  "shell": {
+                    "allow": [
+                      "bash",
+                      "git"
+                    ]
+                  }
+                },
+                "pins": [
+                  {
+                    "name": "murmur/driver-anthropic",
+                    "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+                    "version": "0.26.0"
+                  },
+                  {
+                    "name": "murmur/tool-read",
+                    "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+                    "version": "0.6.0"
+                  },
+                  {
+                    "name": "murmur/tool-report",
+                    "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+                    "version": "0.10.0"
+                  }
+                ],
+                "reads_lead": false,
+                "requires": {},
+                "source": "capsules/set-b/builder"
+              }
+            ],
+            "reachability": "none"
+          },
+          "templated": [
+            "/members/0/permissions/resources/cgroup_memory_bytes"
+          ],
+          "when": {
+            "transport": "set-b"
+          }
+        }
+      ]
+    },
+    {
+      "path": "rosters/plan",
+      "stages": [
+        {
+          "stage": "Plan",
+          "track": null
+        }
+      ],
+      "variants": [
+        {
+          "roster": {
+            "members": [
+              {
+                "capsule": {
+                  "name": "pk-planner",
+                  "version": "0.1.0"
+                },
+                "entry": true,
+                "name": "planner",
+                "overrides": {
+                  "effort": "medium",
+                  "model": "claude-sonnet-5-5"
+                },
+                "permissions": {
+                  "network": {
+                    "allow": []
+                  },
+                  "resources": {
+                    "cgroup_memory_bytes": 1073741824
+                  },
+                  "shell": {
+                    "allow": [
+                      "bash",
+                      "git"
+                    ]
+                  }
+                },
+                "pins": [
+                  {
+                    "name": "murmur/driver-claude-code",
+                    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+                    "version": "0.16.0"
+                  },
+                  {
+                    "name": "murmur/tool-read",
+                    "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+                    "version": "0.6.0"
+                  },
+                  {
+                    "name": "murmur/tool-report",
+                    "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+                    "version": "0.10.0"
+                  }
+                ],
+                "reads_lead": false,
+                "requires": {},
+                "source": "capsules/set-a/planner"
+              }
+            ],
+            "reachability": "none"
+          },
+          "templated": [],
+          "when": {
+            "transport": "set-a"
+          }
+        },
+        {
+          "roster": {
+            "members": [
+              {
+                "capsule": {
+                  "name": "pk-planner",
+                  "version": "0.1.0"
+                },
+                "entry": true,
+                "name": "planner",
+                "overrides": {
+                  "effort": "medium",
+                  "model": "claude-sonnet-5-5"
+                },
+                "permissions": {
+                  "network": {
+                    "allow": []
+                  },
+                  "resources": {
+                    "cgroup_memory_bytes": 1073741824
+                  },
+                  "shell": {
+                    "allow": [
+                      "bash",
+                      "git"
+                    ]
+                  }
+                },
+                "pins": [
+                  {
+                    "name": "murmur/driver-anthropic",
+                    "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+                    "version": "0.26.0"
+                  },
+                  {
+                    "name": "murmur/tool-read",
+                    "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+                    "version": "0.6.0"
+                  },
+                  {
+                    "name": "murmur/tool-report",
+                    "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+                    "version": "0.10.0"
+                  }
+                ],
+                "reads_lead": false,
+                "requires": {},
+                "source": "capsules/set-b/planner"
+              }
+            ],
+            "reachability": "none"
+          },
+          "templated": [],
+          "when": {
+            "transport": "set-b"
+          }
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "script_capsules": [
+    {
+      "manifest": "capsules/tool/murmur.yaml",
+      "member": {
+        "capsule": {
+          "name": "pk-tool",
+          "version": "0.1.0"
+        },
+        "permissions": {
+          "network": {
+            "allow": [
+              "https://api.github.com"
+            ]
+          }
+        },
+        "pins": [
+          {
+            "name": "murmur/tool-github",
+            "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+            "version": "0.18.0"
+          }
+        ],
+        "requires": {},
+        "source": "capsules/tool"
+      },
+      "templated": []
+    }
+  ],
+  "scripts": [
+    {
+      "apply": "bash scripts/route.sh {{ param.repo }}",
+      "reverse": "true",
+      "stage": "Route",
+      "templated": [
+        "/apply"
+      ],
+      "timeout_secs": 60,
+      "track": null
+    }
+  ],
+  "settings": [
+    {
+      "auto": null,
+      "contains": null,
+      "create": null,
+      "default": "set-a",
+      "default_from": null,
+      "exists": null,
+      "machine": false,
+      "max": null,
+      "min": null,
+      "name": "transport",
+      "options": [
+        "set-a",
+        "set-b"
+      ],
+      "pattern": null,
+      "system_packages": null,
+      "type": "select"
+    },
+    {
+      "auto": null,
+      "contains": null,
+      "create": null,
+      "default": 2147483648,
+      "default_from": null,
+      "exists": null,
+      "machine": false,
+      "max": null,
+      "min": 536870912,
+      "name": "build_memory_bytes",
+      "options": null,
+      "pattern": null,
+      "system_packages": null,
+      "type": "integer"
+    },
+    {
+      "auto": null,
+      "contains": null,
+      "create": null,
+      "default": "acme/app",
+      "default_from": null,
+      "exists": null,
+      "machine": false,
+      "max": null,
+      "min": null,
+      "name": "repo",
+      "options": null,
+      "pattern": "^[a-z]+/[a-z]+$",
+      "system_packages": null,
+      "type": "text"
+    }
+  ],
+  "type": "preset",
+  "version": "0.3.0"
+}

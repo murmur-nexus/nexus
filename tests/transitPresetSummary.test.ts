@@ -1,7 +1,9 @@
 // b5adc4e3 S2 and S3: `murmur-summary.json` (src/transit/presetPackage/summary.ts). S2 holds a
 // roster's `roster` object to mur's own roster summary byte for byte; S3 shows the summary is a
 // function of the archive's files alone, lists one variant per value of a setting a member's
-// source names, and leaves every template unfilled.
+// source names, and leaves every template unfilled. 14b746ae: the stages in order, the parameters
+// each template names and each script's purpose, all new keys: without them the document is the
+// text nexus 0.8.0 makes of the same files.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { presetSummary, summaryJson } from "../src/transit/presetPackage/summary.js";
+import { earlierSummary } from "./support/packedPreset.js";
 import { listPackageFiles } from "../src/transit/presetPackage/files.js";
 
 // The golden constants LEAD, LOCK and EXPECTED of mur's roster summary tests, copied from
@@ -239,8 +242,8 @@ test("S3: the summary is the files' alone, lists every variant and leaves templa
   assert.ok(first.ok, JSON.stringify(first));
   assert.ok(second.ok);
   assert.equal(first.text, second.text, "the same text under another HOME, environment and folder");
-  // No absolute path: the only strings starting with / are the JSON pointers of `templated`.
-  assert.doesNotMatch(first.text.replace(/"templated": \[[^\]]*\]/g, ""), /"\//, "no absolute path");
+  // No absolute path: the only strings starting with / are the JSON pointers of `templated` and `templated_parameters`.
+  assert.doesNotMatch(first.text.replace(/"templated": \[[^\]]*\]/g, "").replace(/"templated_parameters": \{[^}]*\}/g, ""), /"\//, "no absolute path");
   assert.doesNotMatch(first.text, new RegExp(TMP));
   assert.doesNotMatch(first.text, /sk-secret-value/);
 
@@ -260,6 +263,7 @@ test("S3: the summary is the files' alone, lists every variant and leaves templa
   );
   for (const v of roster.variants) {
     assert.deepEqual(v.templated, ["/members/0/permissions/resources/cgroup_memory_bytes"]);
+    assert.deepEqual(v.templated_parameters, { "/members/0/permissions/resources/cgroup_memory_bytes": ["mem"] });
     assert.equal(v.roster.members[0].permissions.resources.cgroup_memory_bytes, "{{ param.mem }}");
   }
   assert.deepEqual(roster.variants[1].roster.members[0].pins, [{ name: "ana/driver-anthropic", sha256: "bbbb", version: "0.2.0" }]);
@@ -295,4 +299,104 @@ test("S3: a setting in a source path must declare its values, and the problem na
     ),
     JSON.stringify(summary),
   );
+});
+
+/** The summary of S3's files with `stages` as the preset's stages (YAML list items) and `extra` files. */
+function withStages(stages: string, extra: Record<string, string> = {}) {
+  const summary = presetSummary(files({ ...S3, "preset.yaml": `version: 2\nname: "Kinds"\nstages:\n${stages}`, ...extra }));
+  assert.ok(summary.ok, JSON.stringify(summary));
+  return { doc: JSON.parse(summary.text), summary };
+}
+
+const ROSTER_RUN = "{ type: roster, roster: { path: rosters/build }, template: templates/briefing.md }";
+const scriptRun = (more = "") => `{ type: script, purpose: "Runs it", apply: "true", reverse: "true"${more} }`;
+
+test("14b746ae: each stage has its kind and what serves it, in the preset's order", () => {
+  const { doc } = withStages(`  - { name: Start, executor: null, advance_on: manual }
+  - { name: Work, executor: ${ROSTER_RUN} }
+  - { name: Check, executor: ${scriptRun()} }
+  - name: ByScript
+    mode: branch
+    default_track: quick
+    tracks:
+      - { name: slow, executor: { type: roster, roster: { path: ./rosters/build/roster.yaml }, template: templates/briefing.md } }
+      - { name: quick, executor: ${scriptRun()} }
+  - name: Both
+    mode: fan_out
+    tracks:
+      - { name: a, executor: ${scriptRun()} }
+      - { name: b, executor: ${ROSTER_RUN} }
+  - name: Scripts
+    mode: fan_out
+    tracks: [{ name: a, executor: ${scriptRun()} }]
+  - { name: Chosen, executor: { type: "{{ param.transport }}" } }
+  - { name: Approve, executor: null, advance_on: manual }
+  - { name: Done, executor: null, advance_on: manual }
+`);
+  const none = { roster: null, script: null, tracks: [] };
+  const build = "rosters/build";
+  assert.deepEqual(doc.stages, [
+    { name: "Start", kind: "person", ...none },
+    { name: "Work", kind: "roster", ...none, roster: build },
+    { name: "Check", kind: "script", ...none, script: 0 },
+    {
+      name: "ByScript",
+      kind: "script",
+      ...none,
+      tracks: [
+        { name: "slow", kind: "roster", roster: build, script: null, default: false },
+        { name: "quick", kind: "script", roster: null, script: 1, default: true },
+      ],
+    },
+    {
+      name: "Both",
+      kind: "roster",
+      ...none,
+      tracks: [
+        { name: "a", kind: "script", roster: null, script: 2, default: false },
+        { name: "b", kind: "roster", roster: build, script: null, default: false },
+      ],
+    },
+    { name: "Scripts", kind: "script", ...none, tracks: [{ name: "a", kind: "script", roster: null, script: 3, default: false }] },
+    { name: "Chosen", kind: null, ...none },
+    { name: "Approve", kind: "person", ...none },
+    { name: "Done", kind: "resting", ...none },
+  ]);
+  assert.deepEqual(doc.rosters.map((r: { path: string }) => r.path), [build]);
+  assert.deepEqual(doc.scripts.map((s: { stage: string }) => s.stage), ["Check", "ByScript", "Both", "Scripts"]);
+
+  // The last stage rests only when nothing runs there.
+  const ends = withStages(`  - { name: Work, executor: ${ROSTER_RUN} }\n  - { name: End, executor: ${scriptRun()} }\n`).doc;
+  assert.deepEqual(ends.stages.map((s: { kind: string }) => s.kind), ["roster", "script"]);
+});
+
+test("14b746ae: templated_parameters names each template's parameters once, in order of first use, and earlierText has no new key", () => {
+  const { doc, summary } = withStages(
+    `  - { name: Work, executor: ${ROSTER_RUN} }
+  - { name: Two, executor: { type: script, purpose: "For {{ param.mem }}", apply: "a {{ param.transport }} {{param.mem}} {{ param.transport }}", reverse: "say {{ card }}", timeout_secs: "{{ param.mem }}" } }
+  - { name: Bare, executor: { type: script, apply: "true", reverse: "true" } }
+`,
+  );
+  assert.deepEqual(doc.scripts[0].templated, ["/apply", "/purpose", "/reverse", "/timeout_secs"]);
+  assert.deepEqual(doc.scripts[0].templated_parameters, { "/apply": ["transport", "mem"], "/purpose": ["mem"], "/reverse": [], "/timeout_secs": ["mem"] });
+  assert.equal(doc.scripts[0].purpose, "For {{ param.mem }}", "as written");
+  assert.equal(doc.scripts[1].purpose, null);
+  assert.deepEqual([doc.scripts[1].templated, doc.scripts[1].templated_parameters], [[], {}]);
+  const earlier = JSON.parse(summary.earlierText);
+  assert.equal(Object.hasOwn(earlier, "stages"), false);
+  assert.deepEqual(earlier.scripts[0].templated, ["/apply", "/reverse", "/timeout_secs"], "an earlier nexus reads no purpose");
+  assert.doesNotMatch(summary.earlierText, /templated_parameters|purpose/);
+});
+
+test("14b746ae: without the new keys the summary is the text nexus 0.8.0 makes of the same files", () => {
+  const dir = path.resolve(import.meta.dirname, "fixtures", "preset-packages", "packable");
+  const read = new Map<string, Buffer>([["package.yaml", fs.readFileSync(path.join(dir, "package.yaml"))]]);
+  for (const f of listPackageFiles(dir).files) read.set(f.rel, f.bytes);
+  const summary = presetSummary(read);
+  assert.ok(summary.ok, JSON.stringify(summary));
+  // What nexus 0.8.0 packed from tests/fixtures/preset-packages/packable: pack it with that release again when the fixture changes.
+  const packedBy080 = fs.readFileSync(path.resolve(import.meta.dirname, "fixtures", "preset-summary", "packable-0.8.0.json"), "utf8");
+  assert.equal(summary.earlierText, packedBy080);
+  assert.equal(earlierSummary(summary.text), packedBy080);
+  assert.equal(JSON.parse(summary.text).schema, 1);
 });
