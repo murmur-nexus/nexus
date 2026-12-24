@@ -8,7 +8,7 @@ team of one: its `roster.yaml` has one member, the stage's capsule.
 | Preset | Stages | A card carries |
 |---|---|---|
 | `research` | Requests, Gather, Synthesize, Edit, Approve, Publish, Done. Ends with a published document | `question` |
-| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to merged code | `request`, `kind` and `commit_type` |
+| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Guard, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to merged code | `request`, `kind` and `commit_type` |
 
 preset-runtime-rust-sdlc's `README.md`, in its folder, says what each stage does.
 

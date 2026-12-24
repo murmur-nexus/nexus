@@ -5,7 +5,7 @@ starts, so your own machine does not have to stay on. One command, `mcc board se
 sends your credentials to it and puts a preset's board on it, cloned from your GitHub repository.
 You add cards over SSH, follow the board from your machine, and bring the board and its records
 home when it is done. This article runs the shipped `preset-runtime-rust-sdlc` preset, which takes a change
-to a Rust command line project to a merged pull request.
+to a Rust command line project to a pull request that you merge.
 
 ??? definition "What is an MCC box?"
     An **MCC box** is a machine that MCC starts for one run, with mur, nexus, Claude Code, git and
@@ -24,7 +24,7 @@ to a Rust command line project to a merged pull request.
 
 | Program | Why |
 |---|---|
-| nexus newer than 0.3.0 | mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
+| nexus 0.9.0 or later | The preset needs it. mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
 | `mur` | Keeps the credentials mcc sends, in its config |
 | `ssh` | Reaches the box |
 | `cargo` | Builds `mcc` |
@@ -36,7 +36,7 @@ cargo install --locked --git https://github.com/murmur-nexus/mcc.git mcc
 ```
 
 mcc refuses a nexus whose [`preset needs`](../reference/cli.md#what-a-preset-package-needs) prints a
-`schema` it does not read. This nexus prints `3`. When mcc refuses it, run the same command again
+`schema` it does not read. This nexus prints `4`. When mcc refuses it, run the same command again
 to update mcc.
 
 Log in with the account token MCC gave you. `mcc login` asks for it at a hidden prompt, checks it
@@ -165,8 +165,8 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       preset-runtime-rust-sdlc@0.27.0, 6 capsules
-  Needs        mur >=0.16.0 and nexus >=0.5.0 on the box
+  Preset       preset-runtime-rust-sdlc@0.30.0, 6 capsules
+  Needs        mur >=0.18.0 and nexus >=0.9.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.
   Credentials  GITHUB_TOKEN, CLAUDE_CODE_OAUTH_TOKEN
