@@ -3,7 +3,12 @@
 // what the preset sets up, read from the archive's files and nothing else. `preset pack` writes
 // both; opening an archive (archive.ts) makes both again from the other entries and refuses an
 // archive whose packed copies differ. Neither reads a path, the environment, the clock or a
-// value: templates stay as written, and every value holding `{{` is listed in `templated`.
+// value: templates stay as written, every value holding `{{` is listed in `templated`, and
+// `templated_parameters` names the parameters each of them uses.
+//
+// The document stays `schema: 1`: a key is only ever added. `earlierText` is the text without
+// the keys nexus 0.9.0 added (`stages`, `templated_parameters` and a script's `purpose`), which
+// is what nexus 0.7 and 0.8 packed, so opening their archives compares with that.
 //
 // A roster's `roster` object is exactly what mur's roster summary gives for one roster folder
 // (`roster_object` in murmur-artifact's roster_summary.rs, murmur 513dfe17): members, `entry`,
@@ -18,6 +23,7 @@ import { parse } from "yaml";
 import { readRosterText, rosterWrittenMembers } from "../preset/rosterMembers.js";
 import { parsePresetText } from "../preset/parse.js";
 import { PackageError, parsePackageText, PACKAGE_FILE, type PackageParameter, type PresetPackage } from "./manifest.js";
+import { parameterPlaceholders } from "./substitute.js";
 import type { ParameterValue } from "./values.js";
 
 /** The root entry mur reads. */
@@ -84,17 +90,23 @@ function pointer(parts: readonly (string | number)[]): string {
   return parts.map((p) => `/${String(p).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
 }
 
-/** The sorted pointers, below `value`, of every string holding `{{`. */
-function templatedPointers(value: Json): string[] {
-  const out: string[] = [];
+/**
+ * The two keys that stand beside a value whose strings may hold templates: `templated`, the
+ * sorted pointers, below `value`, of every string holding `{{`, and `templated_parameters`, for
+ * each of those pointers the parameters its string names, each once, in order of first use.
+ */
+type Templated = { templated: string[]; templated_parameters: { [pointer: string]: string[] } };
+
+function templatedOf(value: Json): Templated {
+  const found: [string, string[]][] = [];
   const walk = (v: Json, at: (string | number)[]) => {
     if (typeof v === "string") {
-      if (v.includes("{{")) out.push(pointer(at));
+      if (v.includes("{{")) found.push([pointer(at), parameterPlaceholders(Buffer.from(v, "utf8"))]);
     } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...at, i]));
     else if (v !== null && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, [...at, k]);
   };
   walk(value, []);
-  return out.sort();
+  return { templated: found.map(([p]) => p).sort(), templated_parameters: Object.fromEntries(found) };
 }
 
 /** `value` as JSON: what a YAML value parses to, with anything JSON cannot hold as a string. */
@@ -137,11 +149,11 @@ export function capsulePermissions(manifest: Record<string, unknown>): Json {
 }
 
 /**
- * What `presetSummary` gives: the document's text with the `permissions` of every capsule
- * folder it lists, by its manifest's path in the package, or every problem, each naming its
- * file and field.
+ * What `presetSummary` gives: the document's text, `earlierText`, the same document as nexus 0.7
+ * and 0.8 wrote it, and the `permissions` of every capsule folder it lists, by its manifest's
+ * path in the package; or every problem, each naming its file and field.
  */
-export type PresetSummary = { ok: true; text: string; permissions: ReadonlyMap<string, Json> } | { ok: false; problems: string[] };
+export type PresetSummary = { ok: true; text: string; earlierText: string; permissions: ReadonlyMap<string, Json> } | { ok: false; problems: string[] };
 
 class Problems {
   readonly list: string[] = [];
@@ -290,15 +302,17 @@ function fillSource(source: string, when: ReadonlyMap<string, ParameterValue>): 
   return source.replace(PARAM, (whole, name: string) => (when.has(name) ? String(when.get(name)) : whole));
 }
 
-interface ExecutorAt {
+/** One executor of a preset, and where it is. */
+export interface ExecutorAt {
   stage: string | null;
   track: string | null;
   executor: Record<string, unknown>;
+  /** `stages[<i>].executor` or `stages[<i>].tracks[<j>].executor`, unique in the preset. */
   field: string;
 }
 
 /** Every executor of the preset `doc`, in preset order, with where it is. */
-function executorsOf(doc: Record<string, unknown>): ExecutorAt[] {
+export function executorsOf(doc: Record<string, unknown>): ExecutorAt[] {
   const out: ExecutorAt[] = [];
   (Array.isArray(doc.stages) ? doc.stages : []).forEach((s: unknown, i) => {
     if (!isMapping(s)) return;
@@ -311,6 +325,41 @@ function executorsOf(doc: Record<string, unknown>): ExecutorAt[] {
     }
   });
   return out;
+}
+
+/** What serves an executor, by its `field`: a roster's `path` in `rosters`, or a script's index in `scripts`. */
+interface Served {
+  roster: string | null;
+  script: number | null;
+}
+
+/** An executor's kind; null when a setting chooses its `type`. */
+function executorKind(executor: unknown): "roster" | "script" | null {
+  const type = isMapping(executor) ? executor.type : undefined;
+  return type === "roster" || type === "script" ? type : null;
+}
+
+/** `stages` of the summary: every stage of the preset `doc`, in order, with what `served` says serves it and its tracks. */
+function stagesJson(doc: Record<string, unknown>, served: ReadonlyMap<string, Served>): Json[] {
+  const all: unknown[] = Array.isArray(doc.stages) ? doc.stages : [];
+  const nameOf = (v: Record<string, unknown>): string | null => (typeof v.name === "string" ? v.name : null);
+  const refs = (field: string): { roster: string | null; script: number | null } => ({ roster: null, script: null, ...served.get(field) });
+  return all.flatMap((s, i): Json[] => {
+    if (!isMapping(s)) return [];
+    const tracks = (Array.isArray(s.tracks) ? s.tracks : []).flatMap((t: unknown, j) =>
+      isMapping(t) ? [{ name: nameOf(t), kind: executorKind(t.executor), ...refs(`stages[${i}].tracks[${j}].executor`), default: t.name !== undefined && t.name === s.default_track }] : [],
+    );
+    let kind: string | null;
+    if (tracks.length > 0) {
+      const chosen = tracks.find((t) => t.default);
+      // With no default track, a track whose type a setting chooses leaves the stage undecided too.
+      if (chosen !== undefined) kind = chosen.kind;
+      else if (tracks.some((t) => t.kind === "roster")) kind = "roster";
+      else kind = tracks.some((t) => t.kind === null) ? null : "script";
+    } else if (s.executor === null) kind = i === all.length - 1 ? "resting" : "person";
+    else kind = executorKind(s.executor);
+    return [{ name: nameOf(s), kind, ...refs(`stages[${i}].executor`), tracks }];
+  });
 }
 
 function settingJson(p: PackageParameter): Json {
@@ -336,10 +385,11 @@ function settingJson(p: PackageParameter): Json {
 /**
  * `murmur-summary.json` of the archive entries `files` (every entry but `murmur.yaml` and
  * `murmur-summary.json`, by archive name): `schema: 1`, `type: preset`, the package's name,
- * version, description and requires, its settings, credentials and conditional files, one
- * entry per roster folder the preset binds with a variant per value of the settings its
- * members' `source:` names, the script capsules and the script executors. Refused, every
- * problem naming its file and field, for a package that cannot be one artifact.
+ * version, description and requires, its settings, credentials and conditional files, its
+ * stages in order, each naming the roster or script that serves it, one entry per roster folder
+ * the preset binds with a variant per value of the settings its members' `source:` names, the
+ * script capsules and the script executors. Refused, every problem naming its file and field,
+ * for a package that cannot be one artifact.
  */
 export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary {
   const problems = new Problems();
@@ -365,16 +415,21 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
   // The executors: roster folders by path, scripts in order.
   const rosterUses = new Map<string, { stage: string | null; track: string | null }[]>();
   const scripts: Json[] = [];
+  const earlierScripts: Json[] = [];
+  const served = new Map<string, Served>();
   for (const { stage, track, executor, field } of executorsOf(parsed.value)) {
     if (executor.type === "script") {
-      const entry: { [key: string]: Json } = {
+      const earlier: { [key: string]: Json } = {
         stage,
         track,
         apply: asJson(executor.apply),
         reverse: asJson(executor.reverse),
         timeout_secs: asJson(executor.timeout_secs),
       };
-      scripts.push({ ...entry, templated: templatedPointers(entry) });
+      const entry = { ...earlier, purpose: asJson(executor.purpose) };
+      served.set(field, { roster: null, script: scripts.length });
+      scripts.push({ ...entry, ...templatedOf(entry) });
+      earlierScripts.push({ ...earlier, templated: templatedOf(earlier).templated });
       continue;
     }
     if (executor.type !== "roster") continue;
@@ -392,11 +447,13 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
     const folder = path.posix.basename(joined) === "roster.yaml" ? path.posix.dirname(joined).replace(/^\.$/, "") : joined;
     const uses = rosterUses.get(folder) ?? [];
     uses.push({ stage, track });
+    served.set(field, { roster: folder, script: null });
     rosterUses.set(folder, uses);
   }
 
   const permissions = new Map<string, Json>();
   const rosters: Json[] = [];
+  const earlierRosters: Json[] = [];
   for (const folder of [...rosterUses.keys()].sort()) {
     const rel = join(folder, "roster.yaml");
     const text = textAt(files, rel);
@@ -441,7 +498,7 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
     let variants: Map<string, ParameterValue>[] = [new Map()];
     for (const s of settings) variants = variants.flatMap((v) => valuesOf(s)!.map((value) => new Map([...v, [s.name, value]])));
 
-    const out: Json[] = [];
+    const out: ({ when: Json; roster: Json } & Templated)[] = [];
     for (const when of variants) {
       const members: Json[] = [];
       for (const m of read.members) {
@@ -468,12 +525,15 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
         members.push(object);
       }
       const roster: Json = { members, reachability: reachability! };
-      out.push({ when: Object.fromEntries(when) as { [key: string]: Json }, roster, templated: templatedPointers(roster) });
+      out.push({ when: Object.fromEntries(when) as { [key: string]: Json }, roster, ...templatedOf(roster) });
     }
-    rosters.push({ path: folder, stages: rosterUses.get(folder)!.map((u) => ({ stage: u.stage, track: u.track })), variants: out });
+    const entry = { path: folder, stages: rosterUses.get(folder)!.map((u) => ({ stage: u.stage, track: u.track })) };
+    rosters.push({ ...entry, variants: out });
+    earlierRosters.push({ ...entry, variants: out.map(({ when, roster, templated }) => ({ when, roster, templated })) });
   }
 
   const scriptCapsules: Json[] = [];
+  const earlierScriptCapsules: Json[] = [];
   for (const manifest of pkg.scriptCapsules) {
     const folder = path.posix.dirname(manifest) === "." ? "" : path.posix.dirname(manifest);
     if (path.posix.basename(manifest) !== ARTIFACT_MANIFEST) {
@@ -484,11 +544,13 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
     if (member === null) continue;
     permissions.set(join(folder, ARTIFACT_MANIFEST), member.permissions);
     const object: Json = { source: folder, ...member };
-    scriptCapsules.push({ manifest, member: object, templated: templatedPointers(object) });
+    const names = templatedOf(object);
+    scriptCapsules.push({ manifest, member: object, ...names });
+    earlierScriptCapsules.push({ manifest, member: object, templated: names.templated });
   }
 
   if (problems.list.length > 0) return { ok: false, problems: problems.list };
-  const document: Json = {
+  const shared: { [key: string]: Json } = {
     schema: SUMMARY_SCHEMA,
     type: "preset",
     name: pkg.name,
@@ -498,9 +560,11 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
     settings: pkg.parameters.map(settingJson),
     credentials: pkg.credentials.map((c) => ({ name: c.name, default: c.default, description: c.description, when: c.when === null ? null : ({ ...c.when } as { [key: string]: Json }) })),
     conditional_files: pkg.conditionalFiles.map((c) => ({ path: c.path, when: { ...c.when } as { [key: string]: Json } })),
-    rosters,
-    script_capsules: scriptCapsules,
-    scripts,
   };
-  return { ok: true, text: summaryJson(document), permissions };
+  return {
+    ok: true,
+    text: summaryJson({ ...shared, stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts }),
+    earlierText: summaryJson({ ...shared, rosters: earlierRosters, script_capsules: earlierScriptCapsules, scripts: earlierScripts }),
+    permissions,
+  };
 }

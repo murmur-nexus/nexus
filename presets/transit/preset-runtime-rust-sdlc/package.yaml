@@ -4,12 +4,12 @@
 # capsules' artifacts. Installing again keeps the values already given; --set <name>=<value> changes one.
 format: 1
 name: preset-runtime-rust-sdlc
-version: "0.29.0"
+version: "0.30.0"
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
 preset: preset.yaml
 requires:
   mur: ">=0.18.0"
-  nexus: ">=0.7.0"
+  nexus: ">=0.9.0"
 parameters:
   - name: transport
     type: select
@@ -142,7 +142,7 @@ parameters:
   - name: allow_merge
     type: boolean
     question: "May the board merge a verified pull request itself? (no: it opens the pull request and you merge it)"
-    default: true
+    default: false
   - name: trunk
     type: text
     pattern: '^[A-Za-z0-9._/-]+$'

@@ -5,7 +5,7 @@ starts, so your own machine does not have to stay on. One command, `mcc board se
 sends your credentials to it and puts a preset's board on it, cloned from your GitHub repository.
 You add cards over SSH, follow the board from your machine, and bring the board and its records
 home when it is done. This article runs the shipped `preset-runtime-rust-sdlc` preset, which takes a change
-to a Rust command line project to a merged pull request.
+to a Rust command line project to a pull request that you merge.
 
 ??? definition "What is an MCC box?"
     An **MCC box** is a machine that MCC starts for one run, with mur, nexus, Claude Code, git and
@@ -24,7 +24,7 @@ to a Rust command line project to a merged pull request.
 
 | Program | Why |
 |---|---|
-| nexus newer than 0.3.0 | mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
+| nexus 0.9.0 or later | The preset needs it. mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
 | `mur` | Keeps the credentials mcc sends, in its config |
 | `ssh` | Reaches the box |
 | `cargo` | Builds `mcc` |
@@ -36,7 +36,7 @@ cargo install --locked --git https://github.com/murmur-nexus/mcc.git mcc
 ```
 
 mcc refuses a nexus whose [`preset needs`](../reference/cli.md#what-a-preset-package-needs) prints a
-`schema` it does not read. This nexus prints `3`. When mcc refuses it, run the same command again
+`schema` it does not read. This nexus prints `4`. When mcc refuses it, run the same command again
 to update mcc.
 
 Log in with the account token MCC gave you. `mcc login` asks for it at a hidden prompt, checks it
@@ -156,7 +156,7 @@ terminal, mcc stops with `MCC-BOARD-NO-TTY` and creates nothing.
 |---|---|
 | `--board <id>` | The board's name: lowercase letters, digits and `-`. The box's SSH alias is `board-<id>` |
 | `--repo <url>` | The repository the box clones. On a `https://github.com/` URL, git on the box reads it with `GITHUB_TOKEN`, so a private repository works too |
-| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). A parameter you leave out takes the value committed in the repository's `.nexus/transit/.preset-install.json`, or its default when the repository holds none. Add `--set allow_merge=false` to merge the pull requests yourself |
+| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). A parameter you leave out takes the value committed in the repository's `.nexus/transit/.preset-install.json`, or its default when the repository holds none. Add `--set allow_merge=true` to let the board merge its pull requests |
 | `--credential <NAME>=<LOCAL>` | Sends the credential `LOCAL` from your machine as `NAME` on the box |
 
 mcc asks your nexus what the preset needs, with
@@ -165,8 +165,8 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       preset-runtime-rust-sdlc@0.27.0, 6 capsules
-  Needs        mur >=0.16.0 and nexus >=0.5.0 on the box
+  Preset       preset-runtime-rust-sdlc@0.30.0, 6 capsules
+  Needs        mur >=0.18.0 and nexus >=0.9.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.
   Credentials  GITHUB_TOKEN, CLAUDE_CODE_OAUTH_TOKEN
@@ -241,7 +241,7 @@ for up to 7 days. A held box is still billed, at a lower price per day.
 
 `mcc board send` also takes a preset packed into one file with
 [`nexus transit preset pack`](../reference/cli.md#packing-a-preset). It needs nexus 0.7.0 or later on
-your machine:
+your machine. A preset packed by nexus 0.9.0 or later also needs nexus 0.9.0 or later on the box:
 
 | Preset | What mcc sends |
 |---|---|
@@ -307,8 +307,8 @@ too. An older one answers with an error naming the verbs it has; in that case ru
 `nexus transit mv 1 Plan --project .` in the board's folder on the box.
 
 From there the card runs on its own: Plan, Route, Build, Review, Guard, Verify, Ship and Observe.
-Ship opens the pull request and merges it unless you set `allow_merge=false`. A small change takes
-a few minutes.
+Ship opens the pull request, and merges it only when the board was installed with `allow_merge=true`.
+Otherwise the card waits at Ship until you merge the pull request. A small change takes a few minutes.
 
 ## Step 6 — follow the board
 

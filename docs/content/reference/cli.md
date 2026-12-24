@@ -583,7 +583,7 @@ picks up any edit to it. The package format is in
 | `--no-install` | Skips the artifacts. Run `mur install` in each capsule folder later |
 
 ```bash
-nexus transit preset install <presets>/preset-runtime-rust-sdlc --set allow_merge=false
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --set allow_merge=true
 nexus transit preset install ./my-preset --project ~/src/app --yes
 ```
 
@@ -695,11 +695,11 @@ recorded.
 #### What it prints
 
 ```text
-nexus transit preset install: preset-runtime-rust-sdlc 0.27.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.30.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
-  allow_merge   false            --set
+  allow_merge   false            default
 credentials
   github  GITHUB_TOKEN  default  not set
 files
@@ -913,11 +913,12 @@ archive is checked whole, and refused when any check fails:
    deflated only;
 3. its `murmur.yaml` declares `runtime: preset`, and it holds `package.yaml`;
 4. its `murmur.yaml` and `murmur-summary.json` are exactly what [`preset pack`](#packing-a-preset)
-   makes of its other files;
+   makes of its other files. A summary without the key `stages` was packed by nexus 0.7 or 0.8, and is
+   compared with what those make: an archive they packed still opens;
 5. a store reference names the package and version the archive holds.
 
 ```text
-nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.29.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.30.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
 nothing was written
 ```
 
@@ -944,6 +945,10 @@ it: a committed file with `.nexus/transit/.preset-install.json`, a
 `preset install <source> --yes` would for this board and compares every file with that render. It
 writes nothing: no file, no record, no board state, no temporary folder. It never opens the board
 or starts `mur`.
+
+It also checks that each script stage and track of the installed preset has a valid
+[`purpose`](preset.md#executors). A board without one keeps running: only `preset verify` and
+[`preset pack`](#packing-a-preset) ask for it.
 
 | Flag | Effect |
 |---|---|
@@ -977,9 +982,9 @@ this machine has no .preset-install.local.json, so its machine files are not ins
 ```
 
 Lines run in the order of the tables below, by
-path within each. The `package` section appears only with `--package`. The last line is
-`matches: <n> files as installed` (with `--package`, `… as installed and as in the package`), or
-`differs:` with the counts that are not zero.
+path within each. The `preset` section appears only when a script has no valid `purpose`, and the
+`package` section only with `--package`. The last line is `matches: <n> files as installed` (with
+`--package`, `… as installed and as in the package`), or `differs:` with the counts that are not zero.
 
 Under `files`, each file is compared with the record:
 
@@ -993,6 +998,17 @@ Under `files`, each file is compared with the record:
 Only bytes are compared: a file whose executable bit was lost is still `same`. Without
 `.preset-install.local.json`, a machine file has no recorded sha256: it is `missing` when absent and
 `changed` when present.
+
+Under `preset`, after `files`, each script stage or track without a valid `purpose` has one line, and
+the last line ends with their count:
+
+```text
+preset
+  refused   preset.yaml: stage "Ship", track "script": executor.purpose is missing; write one line, at most 120 characters, that says what the script does
+differs: 1 script without a purpose
+```
+
+A preset file that is `missing` has no line here.
 
 Under `package`, each file of the rendered package is compared with the file on disk:
 
@@ -1031,7 +1047,7 @@ capsule's `murmur.lock` in the package.
 With `--json`, stdout holds one line whatever the exit, and stderr nothing:
 
 ```json
-{"transitDir":"/home/u/src/tally/.nexus/transit","installed":{"package":"preset-runtime-rust-sdlc","version":"0.8.0","source":"/home/u/pkgs/preset-runtime-rust-sdlc"},"machine":{"recorded":true,"parameters":["rustup_home"],"files":["capsules/planner/murmur.yaml"]},"files":{"same":["capsules/planner/murmur.yaml"],"changed":["scripts/lib.sh"],"missing":[],"extra":[]},"package":null,"matches":false,"exitCode":1}
+{"transitDir":"/home/u/src/tally/.nexus/transit","installed":{"package":"preset-runtime-rust-sdlc","version":"0.8.0","source":"/home/u/pkgs/preset-runtime-rust-sdlc"},"machine":{"recorded":true,"parameters":["rustup_home"],"files":["capsules/planner/murmur.yaml"]},"files":{"same":["capsules/planner/murmur.yaml"],"changed":["scripts/lib.sh"],"missing":[],"extra":[]},"presetProblems":[],"package":null,"matches":false,"exitCode":1}
 ```
 
 | Key | Value |
@@ -1040,6 +1056,7 @@ With `--json`, stdout holds one line whatever the exit, and stderr nothing:
 | `installed` | `package` and `version` (`null` when none) as `.preset-install.json` holds them, and `source`: the folder this machine installed from, `""` when not recorded |
 | `machine` | `recorded`: whether this machine has its `.preset-install.local.json`; `parameters` and `files`: the machine parameters and machine files `.preset-install.json` names |
 | `files` | `same`, `changed`, `missing` and `extra`, each a list of paths. `extra` includes the `.new` fresh copies, unmarked |
+| `presetProblems` | The lines of the `preset` section, without `refused`. `[]` when every script has a valid `purpose` |
 | `package` | `null` without `--package`; else `dir`, `name`, `version`, `same`, `differs`, `missing` and `notInPackage` |
 | `matches` | `true` when the exit is 0 |
 | `exitCode` | The exit code, 0 or 1 |
@@ -1052,15 +1069,15 @@ When there is nothing to compare with, `preset verify` refuses, lists no file an
 | `workspace-project` | `--project` names a card's workspace |
 | `no-install-record` | No project folder, or no `.nexus/transit/.preset-install.json`: the files were not placed by `preset install` |
 | `bad-install-record` | The record is there but does not read |
-| `bad-package` | The `--package` source does not resolve, its `package.yaml` does not read, or it does not render with this board's values (a new required parameter with no value, say). Every problem is one line |
+| `bad-package` | The `--package` source does not resolve, its `package.yaml` does not read, or it does not render with this board's values (a new required parameter with no value, say), or a script stage or track of its preset has no valid `purpose`. Every problem is one line |
 | `usage` | A usage error (exit 2) |
 
 | Exit | When |
 |---|---|
-| 0 | Every recorded file `same`, nothing `extra`, and with `--package` every package file `same` and nothing `not in package` |
+| 0 | Every recorded file `same`, nothing `extra`, a valid `purpose` on every script, and with `--package` every package file `same` and nothing `not in package` |
 | 1 | Anything else that was compared |
 | 2 | A usage error: an unknown flag, an argument, `--set` without `=` or with an empty name, the same `--set` name twice, `--set` without `--package` |
-| 3 | Nothing to compare with: no record, a record that does not read, or a `--package` that does not read or render |
+| 3 | Nothing to compare with: no record, a record that does not read, or a `--package` that does not read or render or whose preset has a script without a valid `purpose` |
 
 #### What a preset package needs
 
@@ -1071,10 +1088,10 @@ nexus transit preset needs <source> (--project <dir> | --repo <git url | absolut
 
 `preset needs` prints what a preset package needs as one JSON document, so another program can check
 or provide it before an install. It lists the capsules, the network hosts and programs each one may
-reach, the credentials they read, the harness logins they use, the system packages the project names
-and the parameters still to be given. It writes nothing and asks nothing, and starts no process
-unless `--repo` is given. It reads no fact of this host: a parameter on
-[`auto`](preset.md#sizing-a-limit-from-the-host-auto) takes its `default`.
+reach, the credentials they read, the harness logins they use, the system packages the project names,
+the parameters still to be given, and those a first install needs a value for. It writes nothing and
+asks nothing, and starts no process unless `--repo` is given. It reads no fact of this host: a
+parameter on [`auto`](preset.md#sizing-a-limit-from-the-host-auto) takes its `default`.
 
 | Argument or flag | Effect |
 |---|---|
@@ -1092,8 +1109,8 @@ The document is one line. It is wrapped here. Four of the six capsules, five of 
 the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
 
 ```json
-{"schema":3,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.29.0"},
+{"schema":4,
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.30.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -1116,13 +1133,16 @@ the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
  "harnessLogins":[
   {"driver":"murmur/driver-claude-code","harness":"claude-code","tokenVariable":"CLAUDE_CODE_OAUTH_TOKEN","tokenNotAllowedIn":[]}],
  "systemPackages":[],
- "requires":{"mur":">=0.18.0","nexus":">=0.7.0"},
- "unresolved":[]}
+ "requires":{"mur":">=0.18.0","nexus":">=0.9.0"},
+ "unresolved":[],
+ "firstInstall":[
+  {"parameter":"rustup_home","reason":"it must be a folder that exists and holds toolchains/; the default is $RUSTUP_HOME, else ~/.rustup; give another with --set rustup_home=<path>"},
+  {"parameter":"github_repo","reason":"it has no default: an install takes it from the project's github.com origin, so it fails outside a clone; give it with --set github_repo=<value>"}]}
 ```
 
 | Key | Value |
 |---|---|
-| `schema` | `3`. A change of the document's shape changes this number |
+| `schema` | `4`. A change of the document's shape changes this number |
 | `package` | `name`, and `version`: `null` for a folder with no `package.yaml` |
 | `capsules` | Each capsule the preset's stages and tracks name, in preset order, then each one under [`script_capsules`](preset.md#capsules-only-a-script-runs). Each is listed once |
 | `reach` | [What the capsules may reach](#what-the-capsules-may-reach): `rosters`, one entry for each mur roster the preset's stages and tracks bind, in preset order, and `scriptCapsules`, one entry for each capsule under `script_capsules` |
@@ -1130,7 +1150,8 @@ the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
 | `harnessLogins` | One entry per driver of the listed manifests with `inference.transport: process`, in capsule order |
 | `systemPackages` | One entry per [`system_packages`](preset.md#parameters) parameter whose value holds a package, in `package.yaml` order. `[]` when none does |
 | `requires` | `mur` and `nexus`: the lowest versions [the package needs](preset.md#the-versions-a-package-needs), as `package.yaml` writes them, such as `">=0.16.0"`. `null` for one it does not name. They are not compared with this machine |
-| `unresolved` | The parameters that still need a value, in `package.yaml` order |
+| `unresolved` | The parameters with no value that decide something above, in `package.yaml` order |
+| `firstInstall` | The parameters with [no value that works everywhere](#what-a-first-install-needs), in `package.yaml` order: `parameter`, its name, and `reason`, one sentence |
 
 Each entry of `capsules`:
 
@@ -1223,6 +1244,23 @@ briefing template exists, and that a path is right for this machine.
 | 0 | The document is on stdout |
 | 1 | Refused |
 | 2 | A usage error: no `<source>` or more than one, an unknown flag, `--set` without `=` or with an empty name, the same `--set` name twice, `--project` together with `--repo`, a `--repo` that is not a git URL or an absolute or `~/` path or that holds a password, or no `--json` |
+
+##### What a first install needs
+
+`firstInstall` names each parameter an install can fail on when nobody gives it a value:
+
+| Listed | Until | The reason says |
+|---|---|---|
+| A `path` with `exists` and without `create: true` | `--set` gives it. A recorded path belongs to one machine, so it does not count | Which folder or file must exist, what it must hold, the defaults, and its `--set` |
+| Any other parameter with no `default` | `--set` or the project's record gives it | Where an install takes it from ([`default_from`](preset.md#parameters)) and when that fails, and its `--set` |
+
+It looks at no folder, git origin or environment variable, so a parameter is listed also on a machine
+where the install would find its value.
+
+| List | A parameter is in it when | For `preset-runtime-rust-sdlc` |
+|---|---|---|
+| `unresolved` | It has no value here, and part of this document depends on it | `[]` |
+| `firstInstall` | An install may not find a right value for it, whether or not this document depends on it | `rustup_home`, `github_repo` |
 
 ##### What the capsules may reach
 
@@ -1336,19 +1374,34 @@ stores the archive as it is and reads only its root `murmur.yaml`; nexus reads t
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
-mur install -g dist/preset-runtime-rust-sdlc-0.29.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.29.0 --project ~/src/app
+mur install -g dist/preset-runtime-rust-sdlc-0.30.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.30.0 --project ~/src/app
 ```
 
 ```text
-packed preset-runtime-rust-sdlc 0.29.0
-  /home/u/dist/preset-runtime-rust-sdlc-0.29.0.mur.zip
-  sha256:85f8fcc2e1c413c6f6ef3a782396dbcb26cb0c9d81c057e5580269d125226f44  223 files
+packed preset-runtime-rust-sdlc 0.30.0
+  /home/u/dist/preset-runtime-rust-sdlc-0.30.0.mur.zip
+  sha256:88fe54c094b5af76a6a59ff695fe69099fdcf324ddaafc2e98ea7bcc25203a3d  223 files
 ```
 
-What the archive holds is in [Packed presets](preset.md#packed-presets). A package that cannot be
-one artifact is refused, each problem on its own line after `nexus transit preset pack: `, and
-nothing is written:
+What the archive holds is in [Packed presets](preset.md#packed-presets). Its
+[`murmur-summary.json`](preset.md#murmur-summaryjson) alone says enough to describe the preset:
+
+| Key | What a page can show from it |
+|---|---|
+| `stages` | The stages in order, and whether a team, a script or a person serves each |
+| `templated_parameters` | Which settings fill each templated value |
+| `scripts[].purpose` | What each script does, in one line |
+
+Every key but `stages`, `templated_parameters` and `purpose` is the same in a summary packed by nexus
+0.7 or 0.8. Those three are new keys, so `schema` stays `1`, and a reader that ignores unknown keys
+still reads the file.
+
+An archive packed by nexus 0.9.0 or later needs nexus 0.9.0 or later to install: an earlier one refuses
+its summary.
+
+A package that cannot be one artifact is refused, each problem on its own line after
+`nexus transit preset pack: `, and nothing is written:
 
 | Refused | Because |
 |---|---|
@@ -1357,6 +1410,7 @@ nothing is written:
 | `package.yaml: version is required to pack` | The archive is named by its version |
 | `murmur.yaml: the package holds a root murmur.yaml; …`, and the same for `murmur-summary.json` | Pack makes both |
 | Any problem [`preset install`](#installing-a-preset) finds in the files | |
+| `<preset file>: stage "<name>", track "<name>": executor.purpose <why>; write one line, at most 120 characters, that says what the script does` | A script stage or track whose [`purpose`](preset.md#executors) is missing, blank, not text, holds a line break or is longer than 120 characters. `preset install` does not ask for one |
 | `<roster.yaml>: member <name>: the package holds no <folder>/murmur.lock; …` | Every capsule folder a roster or `script_capsules` names ships its `murmur.lock` |
 | `<folder>/murmur.lock: artifacts: pins no '<artifact>', which <folder>/murmur.yaml artifacts[<i>] names; …` | The lock must pin every artifact without `source:` |
 | `<folder>/murmur.lock: <artifact>: resolved_version <v> is not the version <w> that <folder>/murmur.yaml artifacts[<i>].version names; …` | The lock must pin it at the manifest's version |

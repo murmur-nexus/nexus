@@ -296,7 +296,7 @@ test("S2: research installs from the repo by path and loads with no issue and no
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
   const { warnings } = await loadPreset(transit(project, "preset.yaml"));
   assert.deepEqual(warnings, []);
-  assert.deepEqual(record(project).package, { name: "research", version: "0.1.0" });
+  assert.deepEqual(record(project).package, { name: "research", version: "0.2.0" });
 });
 
 test("S2: a stage naming a roster outside the package is refused before writing, naming the stage and the path", async () => {

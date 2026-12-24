@@ -92,6 +92,7 @@ stages:
   - name: Publish
     executor:
       type: script
+      purpose: Publishes the approved synthesis as one Markdown file, with its question and its sources
       apply: |
         set -eu
         synthesis="synthesis/card-${number}.md"

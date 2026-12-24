@@ -15,7 +15,7 @@ import { parse as parseYaml } from "yaml";
 import { buildInfo } from "../src/buildInfo.js";
 import { runTransitCli } from "../src/transit/cli.js";
 import { loadPreset, readManifestConversation } from "../src/transit/preset/index.js";
-import { compareVersions, INSTALL_RECORD, MACHINE_INSTALL_RECORD, readPackage } from "../src/transit/presetPackage/index.js";
+import { compareVersions, INSTALL_RECORD, MACHINE_INSTALL_RECORD, presetNeeds, readPackage } from "../src/transit/presetPackage/index.js";
 import { installMurStub } from "./support/murStub.js";
 
 const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
@@ -80,7 +80,7 @@ test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders 
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /preset-runtime-rust-sdlc 0\.29\.0 into .* \(first install\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.30\.0 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
@@ -183,19 +183,28 @@ test("every agent capsule of both manifest sets keeps its conversation, so a ret
   }
 });
 
+test("14b746ae: README.md says what a first install needs, naming what preset needs lists", () => {
+  const section = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Before the first install\n([^]*?)^## Install and start$/m)![1];
+  const doc = presetNeeds(readPackage(PACKAGE), new Map());
+  assert.ok(doc.ok);
+  assert.deepEqual(doc.document.firstInstall.map((f) => f.parameter), ["rustup_home", "github_repo"]);
+  for (const { parameter } of doc.document.firstInstall) assert.ok(section.includes(`\`--set ${parameter}=<`), parameter);
+  assert.ok(section.includes("`--set allow_merge=true`"));
+});
+
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "preset-runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.29.0");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.29.0");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.29\.0\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.29.0");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.29.0");
+  assert.equal(pkg.version, "0.30.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.30.0");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.30\.0\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.30.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.30.0");
   const buildOutput = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Build output\n([^]*?)^## /m)![1];
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
   assert.equal(pkg.requires.mur, ">=0.18.0");
-  assert.equal(pkg.requires.nexus, ">=0.7.0");
+  assert.equal(pkg.requires.nexus, ">=0.9.0");
   assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version.replace(/-dev$/, ""), pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
     { path: "proving/", when: { proving: true } },
@@ -227,7 +236,7 @@ test("S7: the package declares every parameter with a question, and carries no i
   assert.equal(byName.get("vendor_dir")!.create, true);
   assert.equal(byName.get("github_repo")!.pattern, "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
   assert.deepEqual(byName.get("github_repo")!.defaultFrom, { kind: "git", what: "origin-github-repo" });
-  assert.equal(byName.get("allow_merge")!.default, true);
+  assert.equal(byName.get("allow_merge")!.default, false);
   assert.equal(byName.get("proving")!.type, "boolean");
   assert.equal(byName.get("proving")!.default, false);
   // ec4ba9a4: installed sets and the active set are separate choices.
@@ -394,6 +403,35 @@ test("7eeef3bb S9: signoff, release_note and allow_merge on render into board.co
   const shipper = parseYaml(fs.readFileSync(path.join(transit, "capsules", "set2-http", "shipper", "murmur.yaml"), "utf8")) as Manifest;
   // The rescue capsule never merges (0.9.3): with allow_merge on, only `ship.sh check` merges, after CI.
   assert.equal(shipper.artifacts.find((a) => a.name === "murmur/tool-github")!.config!.allow_merge, false);
+});
+
+test("14b746ae: merging is off by default, a recorded value is kept, and only --set changes it", async () => {
+  const project = path.join(TMP, "merge-default");
+  fs.mkdirSync(project);
+  execFileSync("git", ["init", "-q", "-b", "trunk", project]);
+  const { allow_merge: _given, ...sets } = SETS;
+  const transit = path.join(project, ".nexus", "transit");
+  const recordFile = path.join(transit, INSTALL_RECORD);
+  const merging = () => {
+    const record = JSON.parse(fs.readFileSync(recordFile, "utf8")) as { values: { allow_merge: unknown } };
+    const conf = execFileSync("bash", ["-c", `. "${path.join(transit, "scripts", "board.conf")}"; printf '%s' "$RSDLC_MERGE"`], { encoding: "utf8" });
+    const github = parseYaml(fs.readFileSync(path.join(transit, "capsules", "github", "murmur.yaml"), "utf8")) as Manifest;
+    return [record.values.allow_merge, conf, github.artifacts.find((a) => a.name === "murmur/tool-github")!.config!.allow_merge];
+  };
+  const ok = async (given: Record<string, string>): Promise<string> => {
+    const r = await installRust(project, given);
+    assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+    return r.out;
+  };
+  assert.match(await ok(sets), /^ {2}allow_merge +false +default$/m);
+  assert.deepEqual(merging(), [false, "owner", false]);
+  await ok({ ...sets, allow_merge: "true" });
+  assert.deepEqual(merging(), [true, "auto", true]);
+  // A record that holds true, as one written under the old default does: the next install keeps it.
+  assert.match(await ok(sets), /^ {2}allow_merge +true +recorded$/m);
+  assert.deepEqual(merging(), [true, "auto", true]);
+  await ok({ ...sets, allow_merge: "false" });
+  assert.deepEqual(merging(), [false, "owner", false]);
 });
 
 test("e05f7857: no file of the package, and no file of src/transit/presetPackage/, installs a package or runs as root", () => {

@@ -178,9 +178,9 @@ test("S1: preset-runtime-rust-sdlc from nexus's own library", async () => {
   const pkg = readPackage(dir);
   const io = { presetLibrary: undefined };
   const doc = await needs("preset-runtime-rust-sdlc", [], io);
-  assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "reach", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved"]);
+  assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "reach", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved", "firstInstall"]);
   assert.equal(doc.schema, NEEDS_SCHEMA);
-  assert.equal(NEEDS_SCHEMA, 3);
+  assert.equal(NEEDS_SCHEMA, 4);
   assert.deepEqual(doc.systemPackages, []);
   assert.deepEqual(doc.package, { name: "preset-runtime-rust-sdlc", version: pkg.version });
   const set1 = ROLES.map((r) => `capsules/set1-process/${r}/murmur.yaml`);
@@ -203,6 +203,16 @@ test("S1: preset-runtime-rust-sdlc from nexus's own library", async () => {
   assert.match(doc.requires.nexus ?? "", REQUIRED_VERSION);
   assert.deepEqual(doc.requires, pkg.requires, "as package.yaml declares them");
   assert.deepEqual(doc.unresolved, []);
+  assert.deepEqual(doc.firstInstall, [
+    {
+      parameter: "rustup_home",
+      reason: "it must be a folder that exists and holds toolchains/; the default is $RUSTUP_HOME, else ~/.rustup; give another with --set rustup_home=<path>",
+    },
+    {
+      parameter: "github_repo",
+      reason: "it has no default: an install takes it from the project's github.com origin, so it fails outside a clone; give it with --set github_repo=<value>",
+    },
+  ]);
 
   const bytes = (await cli(["preset", "needs", "preset-runtime-rust-sdlc", "--json"], io)).out;
   assert.equal((await cli(["preset", "needs", "preset-runtime-rust-sdlc", "--set", "transport=set1-process", "--json"], io)).out, bytes);
@@ -428,7 +438,8 @@ test("S6: nothing on disk changes, nothing of this machine is read or printed, a
     else process.env.TMPDIR = env.TMPDIR;
   }
   assert.deepEqual(snapshot(pkg, work, home, tmp), before);
-  assert.deepEqual(doc, plain, "the install record and the path values change nothing");
+  assert.deepEqual(plain.firstInstall.map((f) => f.parameter), ["tools", "file"]);
+  assert.deepEqual(doc, { ...plain, firstInstall: [] }, "the install record changes nothing, and a path given with --set only leaves firstInstall");
   const text = JSON.stringify(doc);
   for (const dir of [pkg, work, home, tmp, TMP, "/home/none"]) assert.ok(!text.includes(dir), dir);
 });
@@ -473,10 +484,59 @@ inference: { transport: process }
   const elsewhere = await printed("/srv/x");
   for (const repo of ["/work", "/worker", "/"]) assert.equal(await printed(repo), elsewhere, repo);
   assert.deepEqual(manifests(JSON.parse(elsewhere) as PresetNeedsDocument), ["local/worker@0.1.0", "local/work@0.1.0", "capsules/agent/murmur.yaml"]);
-  assert.equal(await printed("/work"), JSON.stringify(await needs(pkg)), "and no value is needed");
+  const { firstInstall, ...rest } = await needs(pkg);
+  assert.deepEqual(firstInstall, [{ parameter: "repo", reason: "it has no default, and an install takes it from nowhere else; give it with --set repo=<path>" }]);
+  assert.equal(elsewhere, JSON.stringify({ ...rest, firstInstall: [] }), "and no value is needed to read the rest");
   const project = freshDir("project");
   const r = await cli(["preset", "install", pkg, "--project", project, "--no-install", "--set", "repo=/work"]);
   assert.ok(fs.existsSync(path.join(project, ".nexus/transit/preset.yaml")), r.err);
+});
+
+test("firstInstall: each parameter with no value that works everywhere, in package.yaml order, and why", async () => {
+  const pkg = makePackage({
+    "package.yaml": packageYaml(
+      "parameters:\n" +
+        TEXT("plain", ", default: x") +
+        TEXT("bare") +
+        TEXT("from_env", ", default_from: env:SOME_NAME") +
+        TEXT("both", ", default: x, default_from: env:SOME_NAME") +
+        TEXT("origin", ', default_from: "git:origin-github-repo"') +
+        TEXT("branch", ', default_from: "git:origin-head-branch"') +
+        TEXT("email", ', default_from: "git:user-email"') +
+        '  - { name: made, type: path, question: "Made?", default: ~/made, exists: directory, create: true }\n' +
+        '  - { name: anywhere, type: path, question: "Where?", default: ~/any }\n' +
+        '  - { name: tools, type: path, question: "Tools?", default: ~/tools, exists: directory, contains: [bin, lib] }\n' +
+        '  - { name: key, type: path, question: "Key?", exists: file }\n' +
+        '  - { name: home, type: path, question: "Home?", default: ~/h, default_from: env:SOME_HOME, exists: directory }\n' +
+        '  - { name: mem, type: integer, question: "Memory?", auto: memory, default: 1073741824 }\n',
+    ),
+    "capsules/agent/murmur.yaml": `${PLAIN}capabilities: { resources: { cgroup_memory_bytes: "{{ param.mem }}" } }\n`,
+  });
+  const doc = await needs(pkg);
+  assert.deepEqual(doc.firstInstall, [
+    { parameter: "bare", reason: "it has no default, and an install takes it from nowhere else; give it with --set bare=<value>" },
+    { parameter: "from_env", reason: "it has no default: an install takes it from $SOME_NAME, so it fails where that is not set; give it with --set from_env=<value>" },
+    { parameter: "origin", reason: "it has no default: an install takes it from the project's github.com origin, so it fails outside a clone; give it with --set origin=<value>" },
+    { parameter: "branch", reason: "it has no default: an install takes it from the branch the project's origin/HEAD names, so it fails in a project without one; give it with --set branch=<value>" },
+    { parameter: "email", reason: "it has no default: an install takes it from git's user.email, so it fails where git has none; give it with --set email=<value>" },
+    { parameter: "tools", reason: "it must be a folder that exists and holds bin/, lib/; the default is ~/tools; give another with --set tools=<path>" },
+    { parameter: "key", reason: "it must be a file that exists; it has no default, and an install takes it from nowhere else; give it with --set key=<path>" },
+    { parameter: "home", reason: "it must be a folder that exists; the default is $SOME_HOME, else ~/h; give another with --set home=<path>" },
+  ]);
+  // The environment changes nothing; a --set takes its parameter out, and so does a recorded value that is not a path.
+  process.env.SOME_NAME = "x";
+  process.env.SOME_HOME = TMP;
+  try {
+    assert.deepEqual(await needs(pkg), doc);
+  } finally {
+    delete process.env.SOME_NAME;
+    delete process.env.SOME_HOME;
+  }
+  const names = (d: PresetNeedsDocument) => d.firstInstall.map((f) => f.parameter);
+  assert.deepEqual(names(await needs(pkg, ["--set", "tools=/opt/tools", "--set", "bare=1"])), ["from_env", "origin", "branch", "email", "key", "home"]);
+  const recorded = presetNeeds(readPackage(pkg), new Map(), { values: { bare: "1", from_env: "1", origin: "a/b", branch: "main", email: "e", tools: "/opt/tools", key: "/k", home: "/h" }, credentials: {} });
+  assert.ok(recorded.ok);
+  assert.deepEqual(names(recorded.document), ["tools", "key", "home"], "a recorded path belongs to one machine");
 });
 
 test("S7: usage errors exit 2 with an empty stdout, and --help prints the usage", async () => {

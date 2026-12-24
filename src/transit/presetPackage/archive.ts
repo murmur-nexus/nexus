@@ -3,8 +3,9 @@
 // checked whole: the `.sha256` beside it when there is one, every entry under mur's rules
 // (zip.ts), its root `murmur.yaml` (`runtime: preset`), and both generated entries made again
 // from the other files (summary.ts) and compared byte for byte, so an archive edited after it
-// was packed is refused. Only then are its files written to a temporary folder, read there as
-// the package folder they were packed from. `release()` removes that folder.
+// was packed is refused. A summary packed by nexus 0.7 or 0.8 is compared with what those wrote.
+// Only then are its files written to a temporary folder, read there as the package folder they
+// were packed from. `release()` removes that folder.
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -46,6 +47,16 @@ function firstDifference(packed: string, made: string): string {
     }
   }
   return "they differ in bytes that are not lines";
+}
+
+/** Whether the packed summary `text` has the key `stages`, which nexus 0.9.0 and later write and no earlier one does. */
+function hasStages(text: string): boolean {
+  try {
+    const doc: unknown = JSON.parse(text);
+    return typeof doc === "object" && doc !== null && Object.hasOwn(doc, "stages");
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -118,8 +129,9 @@ export function openPresetArchive(file: string, expect: { name: string; version:
   const summary = presetSummary(files);
   if (!summary.ok) return refuse(...summary.problems.map((p) => `${file}: ${p}`));
   const packedSummaryText = packedSummary.bytes.toString("utf8");
-  if (packedSummaryText !== summary.text) {
-    return refuse(`${file}: ${SUMMARY_FILE} does not match the package's files: ${firstDifference(packedSummaryText, summary.text)}`);
+  const madeSummaryText = hasStages(packedSummaryText) ? summary.text : summary.earlierText;
+  if (packedSummaryText !== madeSummaryText) {
+    return refuse(`${file}: ${SUMMARY_FILE} does not match the package's files: ${firstDifference(packedSummaryText, madeSummaryText)}`);
   }
 
   // 5. The package the reference names.

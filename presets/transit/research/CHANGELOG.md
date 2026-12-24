@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- **Publish says what it does.** Its script has a `purpose`, one line that `nexus transit preset verify` asks
+  for. The script does not change.
+- **`requires.nexus` is `">=0.9.0"`** (was `>=0.6.0`): an older nexus refuses the key `purpose`.
+- **Upgrading:** install again with nexus 0.9.0 or later,
+  `nexus transit preset install research --project <project>`, and commit the changed files: `preset.yaml`,
+  `.preset-install.json` and this file.
+
 ## 0.1.0
 
 - **The first version with a number.** `research` is a preset package: `package.yaml` names it, and

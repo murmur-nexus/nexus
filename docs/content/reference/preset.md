@@ -1790,10 +1790,32 @@ restart; got "merge"`.
 | `type` | Keys |
 |---|---|
 | `roster` | `roster`: `{ path: <roster folder> }`, the folder holding `roster.yaml`, or that file (a [team](#a-team-stage)). `template`: the briefing template, required. `stage_intent`: text for `{{ '{{stage_intent}}' }}`. `timeout_secs`. The model, effort and thinking are set in `roster.yaml`; see [Choosing the model, effort and thinking for a stage or track](#choosing-the-model-for-a-stage-or-track) |
-| `script` | `apply` and `reverse`: shell scripts run on the host in the card's workspace. `timeout_secs`. `apply` exiting 0 is a success; exiting 99 sends the card back on a stage that [routes its refusal](#sending-a-card-back-from-a-script-stage); any other end stalls the card |
+| `script` | `apply` and `reverse`: shell scripts run on the host in the card's workspace. `timeout_secs`. `purpose`: [what the script does](#what-a-script-is-for), in one line. `apply` exiting 0 is a success; exiting 99 sends the card back on a stage that [routes its refusal](#sending-a-card-back-from-a-script-stage); any other end stalls the card |
 
 A script runs outside any capsule, with your environment and credentials, so a preset is trusted
 like any code in the repository.
+
+### What a script is for: `purpose` { #what-a-script-is-for }
+
+```yaml
+executor:
+  type: script
+  purpose: Publishes the approved synthesis as one Markdown file
+  apply: bash scripts/publish.sh
+  reverse: bash scripts/unpublish.sh
+```
+
+`purpose` is one line of text, at most 120 characters. A person who reads about the preset sees it
+beside the script, in [`murmur-summary.json`](#murmur-summaryjson).
+
+| Command | A script without a valid `purpose` |
+|---|---|
+| [`preset pack`](cli.md#packing-a-preset) | Refuses the package |
+| [`preset verify`](cli.md#verifying-an-installed-preset) | Lists the script and exits 1. Refuses it in a `--package`, with exit 3 |
+| `preset install`, `tick`, `run`, `daemon`, `prove` | Accept it. Only a `purpose` that is not text stops the preset from loading |
+
+A preset that uses the key needs nexus 0.9.0 or later: an older nexus refuses it as an unknown key.
+Set `requires: { nexus: ">=0.9.0" }` in [`package.yaml`](#the-versions-a-package-needs).
 
 ### A team stage { #a-team-stage }
 
@@ -2015,7 +2037,7 @@ parameters:
   - name: allow_merge
     type: boolean
     question: "May the board merge a pull request itself?"
-    default: true
+    default: false
 credentials:
   - name: github
     default: GITHUB_TOKEN
@@ -2209,7 +2231,7 @@ starts with `{`, which YAML reads as a mapping, so quote it:
 
 ```yaml
 dirs: ["{{ '{{ param.rustup_home }}' }}"]
-allow_merge: "{{ '{{ param.allow_merge }}' }}"   # installed as allow_merge: true
+allow_merge: "{{ '{{ param.allow_merge }}' }}"   # installed as allow_merge: false
 cgroup_cpu_percent: "{{ '{{ param.cpu_percent }}' }}"   # installed as cgroup_cpu_percent: 600
 allow: [bash, "{{ '{{ param.programs }}' }}"]   # installed as allow: [bash, python3, cmake]
 ```
@@ -2365,17 +2387,17 @@ executable once installed.
 | Entry | What it is |
 |---|---|
 | `murmur.yaml` | Made from `package.yaml`: `name`, `version`, `description`, `runtime: preset` and `requires`, each version written out. It is the only entry `mur` reads |
-| `murmur-summary.json` | What the package needs, read from its files alone; below |
+| `murmur-summary.json` | What the package sets up and needs, read from its files alone; below |
 | `package.yaml` and every other file | The package as it is, templates unfilled |
 
 ```yaml
 name: preset-runtime-rust-sdlc
-version: 0.29.0
+version: 0.30.0
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
 runtime: preset
 requires:
   mur: 0.18.0
-  nexus: 0.7.0
+  nexus: 0.9.0
 ```
 
 The same package always gives the same bytes: the entries are sorted by name and dated 1980-01-01,
@@ -2397,16 +2419,51 @@ The summary is a JSON object with its keys sorted, `schema: 1`:
 | `settings` | Every parameter with every key, `null` where unset. `machine` is `true` for a `path` or one with `auto`: its value differs from machine to machine |
 | `credentials` | Every credential: `name`, `default`, `description` and `when` |
 | `conditional_files` | Each entry: `path` and `when` |
+| `stages` | Each stage, in the order of the preset file: `name`, `kind`, `roster`, `script` and `tracks`; below |
 | `rosters` | Each roster folder a stage or track binds: `path`, `stages` (each `stage` and `track` that binds it, `track` `null` for a stage) and `variants` |
-| `script_capsules` | Each entry: `manifest`, its `member` (`source`, `capsule`, `requires`, `pins`, `permissions`) and `templated` |
-| `scripts` | Each script executor: `stage`, `track`, `apply`, `reverse`, `timeout_secs` and `templated` |
+| `script_capsules` | Each entry: `manifest`, its `member` (`source`, `capsule`, `requires`, `pins`, `permissions`), `templated` and `templated_parameters` |
+| `scripts` | Each script executor: `stage`, `track`, `purpose`, `apply`, `reverse`, `timeout_secs`, `templated` and `templated_parameters` |
+
+Every key but `stages`, `templated_parameters` and `purpose` is the same in a summary packed by nexus
+0.7 or 0.8. Those three are new keys, so `schema` stays `1`, and a reader that ignores unknown keys
+still reads the file.
+
+Each entry of `stages`:
+
+| Key | What it holds |
+|---|---|
+| `name` | The stage's name |
+| `kind` | What serves the stage, from the table below |
+| `roster` | The `path` of the entry of `rosters` that serves it, else `null` |
+| `script` | The position in `scripts`, counted from 0, of the script that serves it, else `null` |
+| `tracks` | One entry per track, in order: `name`, `kind`, `roster`, `script`, and `default`, `true` for the stage's `default_track`. `[]` for a stage without tracks. A stage with tracks has `roster` and `script` `null` |
+
+| `kind` | The stage |
+|---|---|
+| `roster` | Runs a roster. Also a stage whose `default_track` runs one, or that has no `default_track` and any track that runs one |
+| `script` | Runs a script. Also a stage whose `default_track` runs one, or that has no `default_track` and only tracks that run scripts |
+| `person` | Has `executor: null` and is not the last stage: a card waits there until a person moves it |
+| `resting` | Has `executor: null` and is the last stage: a card has nowhere to go |
+| `null` | Takes its `executor.type` from a setting. Also a stage with no `default_track` and no track that runs a roster, when a track takes its type from a setting |
+
+```json
+"stages": [
+  { "kind": "person", "name": "Intake", "roster": null, "script": null, "tracks": [] },
+  { "kind": "roster", "name": "Plan", "roster": "rosters/plan", "script": null, "tracks": [] },
+  { "kind": "script", "name": "Route", "roster": null, "script": 0, "tracks": [] },
+  "…"
+]
+```
 
 A roster has one variant for each combination of the values of the settings its members' `source`
 paths name, so such a setting must be a `select` or a `boolean`. A variant's `roster` is the roster
 as mur summarizes it: its `reachability`, and each member's `name`, `entry`, `reads_lead`,
 `overrides`, `source` and its `capsule`, `requires`, `pins` and `permissions`, read from its folder's
 `murmur.yaml` and `murmur.lock`.
-Templates stay unfilled, and `templated` lists the JSON pointers of every value that holds one:
+
+Templates stay unfilled, and `templated` lists the JSON pointers of every value that holds one.
+`templated_parameters` has the same pointers as keys, each with the names of the parameters that value
+uses, or `[]` for a template that names none:
 
 ```json
 {
@@ -2420,6 +2477,11 @@ Templates stay unfilled, and `templated` lists the JSON pointers of every value 
         "/members/0/permissions/resources/cgroup_memory_bytes",
         "…"
       ],
+      "templated_parameters": {
+        "/members/0/permissions/resources/cgroup_cpu_percent": ["build_cpu_percent"],
+        "/members/0/permissions/resources/cgroup_memory_bytes": ["build_memory_bytes"],
+        "…": ["…"]
+      },
       "when": { "transport": "set1-process" }
     },
     { "…": "…", "when": { "transport": "set2-http" } }
@@ -2428,7 +2490,8 @@ Templates stay unfilled, and `templated` lists the JSON pointers of every value 
 ```
 
 `preset install` makes `murmur.yaml` and the summary again from the archive's other files, and
-refuses an archive whose entries differ.
+refuses an archive whose entries differ. An archive packed by nexus 0.7 or 0.8, whose summary has no
+`stages`, still opens.
 
 ## Proving a preset
 

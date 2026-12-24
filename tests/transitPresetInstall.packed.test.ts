@@ -13,10 +13,11 @@ import { PassThrough } from "node:stream";
 import { runTransitCli } from "../src/transit/cli.js";
 import type { TransitCliIo } from "../src/transit/command.js";
 import { installPresetPackage, MACHINE_INSTALL_RECORD } from "../src/transit/presetPackage/index.js";
+import { summaryJson } from "../src/transit/presetPackage/summary.js";
 import type { ZipEntry } from "../src/transit/presetPackage/zip.js";
 import { makeRepo } from "./support/gitRepo.js";
 import { installMurStub } from "./support/murStub.js";
-import { changedArchive, editedArchive, storeArchive } from "./support/packedPreset.js";
+import { changedArchive, earlierSummary, editedArchive, storeArchive } from "./support/packedPreset.js";
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-packed-install-test-")));
 const ORIGINAL = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
@@ -189,10 +190,51 @@ test("S7: by path, with needs and verify --package reading the archive", async (
   assert.deepEqual(leftTemp(), []);
 });
 
+test("14b746ae: an archive packed by an earlier nexus, whose summary lacks the new keys, still opens", async () => {
+  const file = editedEntry("murmur-summary.json", earlierSummary);
+  const repo = makeRepo("packed-earlier").dir;
+  const r = await cli(["preset", "install", file, "--project", repo, "--yes"]);
+  assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+  const n = await cli(["preset", "needs", file, "--json"]);
+  assert.equal(n.code, 0, n.err);
+  assert.equal(n.out, (await cli(["preset", "needs", PACKED, "--json"])).out);
+  assert.deepEqual(leftTemp(), []);
+});
+
 const REFUSED: { what: string; source: () => string; problem: RegExp; env?: Record<string, string>; install?: (repo: string) => string }[] = [
   {
     what: "one byte of murmur-summary.json changed",
     source: () => editedEntry("murmur-summary.json", (t) => t.replace('"schema": 1', '"schema": 2')),
+    problem: /murmur-summary\.json does not match the package's files/,
+  },
+  {
+    what: "an earlier nexus's summary with one byte changed",
+    source: () => editedEntry("murmur-summary.json", (t) => earlierSummary(t).replace('"timeout_secs": 60', '"timeout_secs": 61')),
+    problem: /murmur-summary\.json does not match the package's files: line \d+ is " {6}\\"timeout_secs\\": 61," in the archive, " {6}\\"timeout_secs\\": 60," from its files/,
+  },
+  {
+    what: "an earlier nexus's summary over a changed script",
+    source: () => {
+      const file = path.join(freshDir("edited"), ZIP);
+      const earlier = editedArchive(PACKED_BYTES, "murmur-summary.json", earlierSummary);
+      fs.writeFileSync(file, editedArchive(earlier, "preset.yaml", (t) => t.replace("bash scripts/route.sh", "sh scripts/route.sh")));
+      return file;
+    },
+    problem: /murmur-summary\.json does not match the package's files/,
+  },
+  {
+    what: "a summary with stages and none of the other new keys",
+    source: () =>
+      editedEntry("murmur-summary.json", (t) => summaryJson({ ...JSON.parse(earlierSummary(t)), stages: JSON.parse(t).stages })),
+    problem: /murmur-summary\.json does not match the package's files/,
+  },
+  {
+    what: "a summary with every new key but stages",
+    source: () =>
+      editedEntry("murmur-summary.json", (t) => {
+        const { stages: _stages, ...rest } = JSON.parse(t);
+        return summaryJson(rest);
+      }),
     problem: /murmur-summary\.json does not match the package's files/,
   },
   {

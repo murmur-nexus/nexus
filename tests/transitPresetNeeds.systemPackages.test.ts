@@ -1,7 +1,7 @@
 // e05f7857: a project names its system packages, and `preset needs` reports them. A `list`
 // parameter marked `system_packages: apt` holds apt package names, whatever gave the value;
 // preset-runtime-rust-sdlc declares one, `apt_packages`, and `preset needs --json` lists what the
-// project recorded under `systemPackages` (schema 3). Every repository is a local one read
+// project recorded under `systemPackages` (schema 4). Every repository is a local one read
 // with the test's own git config, and mur is a stub.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -107,17 +107,17 @@ async function installed(packages: string): Promise<string> {
   return dir;
 }
 
-test("(a) --project and --repo print the same bytes: schema 3 and the recorded apt packages", async () => {
+test("(a) --project and --repo print the same bytes: schema 4 and the recorded apt packages", async () => {
   const dir = await installed("libseccomp-dev");
   const record = JSON.parse(fs.readFileSync(path.join(dir, ".nexus", "transit", INSTALL_RECORD), "utf8"));
   assert.equal(record.values.apt_packages, "libseccomp-dev");
   const local = await needsText("--project", dir);
   assert.equal(await needsText("--repo", dir), local);
   const doc = JSON.parse(local) as PresetNeedsDocument;
-  assert.equal(doc.schema, 3);
-  assert.equal(NEEDS_SCHEMA, 3);
+  assert.equal(doc.schema, 4);
+  assert.equal(NEEDS_SCHEMA, 4);
   assert.deepEqual(doc.systemPackages, SECCOMP);
-  assert.equal(doc.requires.nexus, ">=0.7.0");
+  assert.equal(doc.requires.nexus, ">=0.9.0");
   assert.ok(local.includes('"systemPackages":[{"system":"apt","parameter":"apt_packages","packages":["libseccomp-dev"]}]'), local);
 });
 
@@ -246,6 +246,6 @@ test("the name rule, the value check and neededSystemPackages", () => {
 
 test("(f) the document's keys, in order", async () => {
   const doc = await needs("--set", "apt_packages=libseccomp-dev");
-  assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "reach", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved"]);
+  assert.deepEqual(Object.keys(doc), ["schema", "package", "capsules", "reach", "credentials", "harnessLogins", "systemPackages", "requires", "unresolved", "firstInstall"]);
   assert.deepEqual(Object.keys(doc.systemPackages[0]), ["system", "parameter", "packages"]);
 });

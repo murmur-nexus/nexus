@@ -4,7 +4,8 @@
 // `murmur.yaml`. `package.yaml` is the source of truth: the root `murmur.yaml` and
 // `murmur-summary.json` are made from the package's files (summary.ts), and every package file
 // goes in at its relative path, executable bits kept. The same package gives the same bytes. A
-// package that cannot be one artifact is refused with every problem, and nothing is written.
+// package that cannot be one artifact, or whose preset has a script without a valid `purpose`,
+// is refused with every problem, and nothing is written.
 // Exits 0 packed, 1 refused, 2 on a usage error.
 
 import fs from "node:fs";
@@ -19,6 +20,7 @@ import { ARCHIVE_SUFFIX, archiveName } from "./archive.js";
 import { sha256 } from "./files.js";
 import { PACKAGE_FILE } from "./manifest.js";
 import { readPackageSource, STORE_REFERENCE } from "./readSource.js";
+import { purposeProblems } from "./purpose.js";
 import { packageFileProblems } from "./render.js";
 import { defaultPresetLibrary } from "./source.js";
 import { ARTIFACT_MANIFEST, presetArtifactManifest, presetSummary, SUMMARY_FILE } from "./summary.js";
@@ -108,6 +110,8 @@ export async function runPresetPackCommand(args: readonly string[], io: TransitC
   const packageYaml = fs.readFileSync(path.join(pkg.dir, PACKAGE_FILE));
   const summary = presetSummary(new Map([[PACKAGE_FILE, packageYaml], ...files.map((f) => [f.rel, f.bytes] as [string, Buffer])]));
   if (!summary.ok) for (const p of summary.problems) add(p);
+  const preset = files.find((f) => f.rel === pkg.preset);
+  if (preset !== undefined) for (const p of purposeProblems(preset.bytes.toString("utf8"), pkg.preset)) add(p);
   if (problems.length > 0 || !summary.ok) return refuse(problems);
 
   const packageExecutable = (fs.statSync(path.join(pkg.dir, PACKAGE_FILE)).mode & 0o111) !== 0;

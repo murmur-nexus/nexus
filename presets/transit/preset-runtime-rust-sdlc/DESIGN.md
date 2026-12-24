@@ -90,7 +90,7 @@ Work rests on current main at three points. Clones start from origin's trunk on 
 5. **Two rounds, not three.** MAP used three review rounds and two proving rounds. With one combined judge, two is the cap.
 6. **The trunk is a setting.** The package parameter `trunk` fills in `start_point` in `preset.yaml` and `RSDLC_TRUNK_BRANCH` in `board.conf`; `board.sh start` exports it as `RSDLC_TRUNK`. The test project uses `trunk`, which also proves nothing assumes `main`.
 7. **Verification share counts Plan and Review.** Plan writes the proofs. `board.sh` prints the share for any stage list, so a stricter reading is one environment variable away.
-8. **Who merges is a setting.** The package parameter `allow_merge`, written into `board.conf`'s `RSDLC_MERGE` (since 0.9.3 the shipper manifest's `allow_merge` is always false): `true` (the default) makes the board merge a verified PR itself; `false` leaves it to the owner. The squash commit's author is the token's owner; a `Co-authored-by` trailer credits the board's GitHub account.
+8. **Who merges is a setting.** The package parameter `allow_merge`, written into `board.conf`'s `RSDLC_MERGE` (since 0.9.3 the shipper manifest's `allow_merge` is always false): `true` makes the board merge a verified PR itself; `false` (the default since 0.30.0) leaves it to the owner. The squash commit's author is the token's owner; a `Co-authored-by` trailer credits the board's GitHub account.
 9. **GitHub only.** The board's deployed mode is GitHub: a PR opened through `tool-github` and merged by the owner. A local-origin mode existed in the first test round and was removed: two modes meant two Ship designs, and only the GitHub one is the one that will be used.
 10. **Script default, capsule backup.** The host script keeps a waiting PR current and sees the merge. When it fails twice (network, push, a refused call), the card is handed back to the shipper capsule. Since 0.12.0 both use the same tool and the same token, so the capsule adds a model that reads GitHub's refusal and a fresh start, not a second route: a token without a permission fails in both, and the third failure raises a person. A conflict is not that kind of failure and goes to a person.
 11. **The merged card's clone is freed by Observe.** A squash merge leaves the card's commits in the clone with no ref anywhere holding them, which makes Nexus keep the clone and its budget place. Observe, which runs only after the merge is confirmed, detaches the clone onto trunk and drops the branch.
@@ -616,6 +616,16 @@ Known limits:
 - A failed check on the trunk commit whose log names no failing item, or cannot be read, stands for every failure of the check of that name.
 - In a job that runs several commands, a failure of an earlier command that was cut off with the log's start is not seen when the last test run's counts add up.
 - The rule reads what cargo, cargo-nextest and rustfmt print. A failure another program prints beside a named test in the same job is not seen as an item of its own.
+
+## 0.30.0: merging is the owner's choice
+
+A board that merges writes to the trunk of somebody's project. Until 0.30.0 a first install turned that on without saying so.
+
+| Decision | Why |
+|---|---|
+| `allow_merge` is `false` by default | Merging is the one thing the board does that a person cannot take back by closing a pull request. Whoever wants it says so once, with `--set allow_merge=true` |
+| A recorded value is kept, also one that was only the old default | An install records defaults and answers alike, so it cannot tell them apart. Turning merging off on a running board would leave its verified pull requests open with nobody told. The changelog says how to see and change the value |
+| Each script stage and track has a `purpose` | A reader of the preset's page sees what a capsule may reach, but of a script only its shell text. One line says what it is for |
 
 ## 11. Validation
 

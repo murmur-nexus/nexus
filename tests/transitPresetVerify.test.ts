@@ -402,10 +402,11 @@ test("V5: --json prints one document whose lists equal the text output's", async
       assert.equal(j.code, text.code);
       assert.equal(j.out.split("\n").length, 2, "one line");
       const doc = JSON.parse(j.out);
-      assert.deepEqual(Object.keys(doc), ["transitDir", "installed", "machine", "files", "package", "matches", "exitCode"]);
+      assert.deepEqual(Object.keys(doc), ["transitDir", "installed", "machine", "files", "presetProblems", "package", "matches", "exitCode"]);
       assert.equal(doc.transitDir, transit(project));
       const rec = record(project);
       assert.deepEqual(doc.installed, { package: rec.package.name, version: rec.package.version, source: installSource(transit(project)) });
+      assert.deepEqual(doc.presetProblems, []);
       assert.deepEqual(doc.machine, { recorded: true, parameters: rec.machineParameters, files: rec.machineFiles });
       const rows = section(text.out, /^files$/);
       assert.deepEqual(doc.files, { same: rowsOf(rows, "same"), changed: rowsOf(rows, "changed"), missing: rowsOf(rows, "missing"), extra: rowsOf(rows, "extra") });

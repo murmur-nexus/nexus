@@ -8,6 +8,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 
 import { runTransitCli } from "../../src/transit/cli.js";
+import { summaryJson, type Json } from "../../src/transit/presetPackage/summary.js";
 import { readZip, writeZip, type ZipEntry } from "../../src/transit/presetPackage/zip.js";
 import { demoPackage, writePackage, type PackageFiles } from "./targetLibrary.js";
 
@@ -41,6 +42,19 @@ export function editedArchive(bytes: Buffer, entry: string, edit: (text: string)
     e.bytes = Buffer.from(edit(text), "utf8");
     return entries;
   });
+}
+
+/**
+ * The packed summary `text` as nexus 0.7 and 0.8 wrote it: without `stages`, the
+ * `templated_parameters` beside each `templated`, and each script's `purpose`.
+ */
+export function earlierSummary(text: string): string {
+  const doc = JSON.parse(text);
+  delete doc.stages;
+  const beside = [...doc.rosters.flatMap((r: { variants: object[] }) => r.variants), ...doc.script_capsules, ...doc.scripts];
+  for (const entry of beside) delete entry.templated_parameters;
+  for (const script of doc.scripts) delete script.purpose;
+  return summaryJson(doc as Json);
 }
 
 /** `demoPackage` under the name `preset-demo`, which a packed preset's name must start like, with `extra` added to its package.yaml. */
