@@ -2579,10 +2579,10 @@ the newest 20 runs of the capsule at each address. It is how to lower a limit th
 | Text | Meaning |
 |---|---|
 | `no run yet` | No run of the present capsule ended at this address. A changed manifest starts the count again |
-| `not recorded in <n> runs` | None of the runs gave figures: the `mur` that ran them does not record them, nothing was measured (macOS, or a session with no cgroup), the trace was removed (`trace_records: on_failure`), or an older nexus recorded the run |
+| `not recorded in <n> runs` | None of the runs gave figures: the `mur` that ran them does not record them, nothing was measured (an unconfined session whose manifest sets none of these limits), the trace was removed (`trace_records: on_failure`), or an older nexus recorded the run |
 | `recorded in <k> of <n> runs` | `<k>` of the runs gave figures. The key lines come from those |
-| `<member>  recorded in <k> runs` | More than one member of the roster gave figures: each has its own lines, because each has its own limits |
-| `<key>  not recorded` | No run measured this key. It is never shown as 0 |
+| `<member>  recorded in <k> runs` | More than one member of the roster gave figures: each has its own lines, because each has its own limits. When only one gave figures, its lines carry no name; [`--json`](#capacity-json) names it |
+| `<key>  not recorded` | No run measured this key. It is never shown as 0. On macOS, and in a session with no cgroup, the `cgroup_*` keys are not measured |
 | `<k> runs: average <peak>, largest <peak>` | The runs that recorded the key, and the average and the largest of their peaks. A size is in MB or GB, `under 1 MB` when it is not zero |
 | `limit <x>`, `limit <x> to <y>` | The limit the runs had, or the lowest and the highest when they differ |
 | `no limit`, `limit <x>, none in <k> runs` | No run had a limit, or `<k>` of them had none |
@@ -3408,7 +3408,7 @@ subscriber ops  recovered: delivered to http://127.0.0.1:47123 after failing for
 
 The board's log also shows `subscriber-registered` and `subscriber-removed`, with who ran the
 command. Drivers write `preset-reloaded` on each reload, `card-capacity-held` when a card starts
-waiting on the machine count, memory, CPU or spacing, and [`memory-raised`](#memory-limits-the-board-learns)
+waiting on the machine count, memory, CPU or spacing, [`memory-raised`](#memory-limits-the-board-learns)
 when they raise a capsule's memory limit, and [`limits-not-read`](#limits-reached) when they cannot read what
 a run reached of its limits, whether or not anyone subscribes.
 
