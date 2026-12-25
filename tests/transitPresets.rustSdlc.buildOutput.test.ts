@@ -48,7 +48,8 @@ async function atVerify(name: string) {
       const workdir = launch.request.workdir;
       const session = path.join(dir, "records", launch.reportSessionId);
       const found = fs.existsSync(path.join(workdir, "verification.md"));
-      for (const f of ["trace.jsonl", "logs/run.log", "tmp/tgt-main/CACHEDIR.TAG", "tmp/tgt-main/debug/tally", "tmp/tgt-result/CACHEDIR.TAG"]) write(path.join(session, f), "x\n");
+      write(path.join(session, "trace.jsonl"), "{}\n");
+      for (const f of ["logs/run.log", "tmp/tgt-main/CACHEDIR.TAG", "tmp/tgt-main/debug/tally", "tmp/tgt-result/CACHEDIR.TAG"]) write(path.join(session, f), "x\n");
       write(path.join(workdir, "result", "target", "CACHEDIR.TAG"), "x\n");
       write(path.join(workdir, "verification.md"), VERIFICATION);
       store.write(launch.reportSessionId, fields);

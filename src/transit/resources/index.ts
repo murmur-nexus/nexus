@@ -52,6 +52,18 @@ export {
   type SuggestedLimit,
 } from "./suggest.js";
 export {
+  parseResourcesUsed,
+  suggestLimit,
+  limitsReached,
+  RECORDED_LIMITS,
+  type ResourceUse,
+  type ResourcesUsed,
+  type MemberResources,
+  type KeyFigures,
+  type MemberLimits,
+  type LimitsReached,
+} from "./limitsReached.js";
+export {
   memoryFit,
   memoryAdmission,
   cpuFit,

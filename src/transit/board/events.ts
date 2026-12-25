@@ -309,6 +309,15 @@ export const TRANSIT_EVENT_KINDS = [
    * `raisesThisVisit` is null. Never raises needs_human.
    */
   "memory-raised",
+  /**
+   * What a session of an ended capsule run reached of its limits was not read: its trace is there
+   * and cannot be read, or its `resources_used` is not one. Written before the run is judged, once
+   * per such session, and changes nothing of the run: payload { track, stage, visit, fence, runId,
+   * member, sessionId, path, why }. `track` is the run's address, `member` the session's roster
+   * name or null, `path` the trace and `why` the reason, never text of the trace. Never raises
+   * needs_human.
+   */
+  "limits-not-read",
 ] as const;
 
 /** Frames of the event stream. They describe the stream, not the board, and are never stored. */

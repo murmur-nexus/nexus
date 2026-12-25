@@ -1,14 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { errorMessage } from "../../util.js";
+import { errorMessage, isRecord } from "../../util.js";
+import { parseResourcesUsed, type ResourcesUsed } from "../resources/index.js";
 
 // One session's `trace.jsonl`, summed: murmur's documented session trace format
 // (murmur docs, reference/observability-schemas.md, "Session trace (`trace.jsonl`)
 // schema"). mur prints its trace for people only, so nexus reads the file itself,
 // and only three event types: `session_start` (the first line), `inference` and
 // `session_end`. A final line that does not parse is a write cut short and is
-// skipped, as `mur trace show` skips it.
+// skipped, as `mur trace show` skips it. Two readers below want one field each and stream the
+// file on their own: `readResourcesUsed` reads the `resources_used` of `session_end`, and
+// `countMemoryLimitKills` the `resource_limit` of any line.
 //
 // Every `inference` line's tokens are read on their own basis (`lineBasis`): the
 // provider's count, the harness's own count, or mur's cl100k estimate. Tokens are
@@ -262,4 +265,63 @@ export async function countMemoryLimitKills(recordsDir: string): Promise<number 
     stream?.destroy();
   }
   return kills;
+}
+
+export type ResourcesUsedRead =
+  | { kind: "read"; used: ResourcesUsed }
+  /** No figures: no trace, no `session_end`, or a mur that measured nothing. */
+  | { kind: "none" }
+  | { kind: "unreadable"; path: string; why: string };
+
+/** A line as its JSON object; null when it is not one. */
+function jsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the session of `<recordsDir>/trace.jsonl` reached of its limits: the `resources_used` of
+ * its last `session_end` line. A trace without one that ends in a line cut short is unreadable,
+ * since that line may have been it. `why` never holds text of the trace. Never rejects.
+ */
+export async function readResourcesUsed(recordsDir: string): Promise<ResourcesUsedRead> {
+  const file = path.join(recordsDir, "trace.jsonl");
+  let end: Record<string, unknown> | null = null;
+  let last: string | null = null;
+  let stream: fs.ReadStream | null = null;
+  let lines: readline.Interface | null = null;
+  try {
+    stream = fs.createReadStream(file, { encoding: "utf8" });
+    lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    for await (const text of lines) {
+      if (text.trim() === "") continue;
+      last = text;
+      // A cheap test first: one line of a trace is its end.
+      if (!text.includes('"session_end"')) continue;
+      const event = jsonObject(text);
+      if (event?.event_type === "session_end") end = event;
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return { kind: "none" };
+    return { kind: "unreadable", path: file, why: errorMessage(err) };
+  } finally {
+    lines?.close();
+    stream?.destroy();
+  }
+  if (end === null) {
+    if (last !== null && jsonObject(last) === null) return { kind: "unreadable", path: file, why: "its last line is not valid JSON" };
+    return { kind: "none" };
+  }
+  if (end.resources_used === undefined) return { kind: "none" };
+  try {
+    const used = parseResourcesUsed(end.resources_used);
+    return Object.keys(used).length === 0 ? { kind: "none" } : { kind: "read", used };
+  } catch (err) {
+    return { kind: "unreadable", path: file, why: errorMessage(err) };
+  }
 }

@@ -3,7 +3,7 @@ import type { BoardLogEntry, Card, CardStatus, DeliverableContent, NeedsHumanEnt
 import type { DeliverableState, DeliverableVersion } from "./intervene/deliverableVersions.js";
 import type { CardRunId } from "./session/cardRun.js";
 
-// `--json` on the read commands (`status`, `ls`, `show`, `deliverables`,
+// `--json` on the read commands (`status`, `capacity`, `ls`, `show`, `deliverables`,
 // `history`, `diff`, `trace`, `cost`) and the refusals of those and `logs`: the error codes, the
 // slot a refusal records its code in, and the shapes every document shares.
 // docs/content/reference/cli.md lists every key as stable. Every builder is

@@ -207,6 +207,8 @@ test("Transit's own kinds are exactly these, the intervention kinds included (fc
       "effect-not-measurable",
       // f3316fa8: a run killed at its auto memory limit raised it, and the board learned it.
       "memory-raised",
+      // 4d43ab84: what a session reached of its limits could not be read from its trace.
+      "limits-not-read",
     ],
   );
   assert.ok((EXECUTION_EVENT_KINDS as readonly string[]).includes("card-reversed"));

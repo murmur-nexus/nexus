@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.31.0
+# preset-runtime-rust-sdlc 0.31.1
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -227,10 +227,18 @@ grow past `workdir_max_bytes` of its capsule manifest:
 | reviewer | 107374182400 (100 GiB) |
 | verifier | 161061273600 (150 GiB) |
 
-These are starting values, set high on purpose. They do not say what a card needs. Lower them from the
-measured peaks of the work folder over many runs. Route tells `mur build-cache add` the builder's and the
-planner's value; when you change it, set `RSDLC_WORKDIR_MAX_BYTES` to the same number in the environment of
-`board.sh start`.
+The ceilings the preset ships, `workdir_max_bytes` and `cgroup_pids_max` (the most processes and threads a
+run may have at once), are generous starting values, set high on purpose. They do not say what a card needs.
+`nexus transit capacity --project <project>` is how to lower them. Under `limits reached` it shows, for each
+stage, what its runs reached, the limit they had and a suggested one. It changes nothing itself: write the
+number you choose in the capsule's `murmur.yaml`.
+
+- The figures come from `mur`, and need a `mur` that records them. With an older one a stage reads
+  `not recorded`.
+- Lower a ceiling only after several cards of different sizes. One small card says little about a large one.
+- A change to the manifest starts the count again: the stage reads `no run yet` until its next run ends.
+- Route tells `mur build-cache add` the builder's and the planner's `workdir_max_bytes`. When you change it,
+  set `RSDLC_WORKDIR_MAX_BYTES` to the same number in the environment of `board.sh start`.
 
 When a run is stopped there, the card stalls. The reason names the ceiling and the largest folders in the
 card's work folder. nexus removes nothing itself. To go on:

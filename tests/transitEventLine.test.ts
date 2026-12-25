@@ -16,6 +16,7 @@ const AT = Date.UTC(2026, 9, 29, 15, 39, 16);
 const TS = "2026-10-29 15:39:16 UTC";
 const DAEMON = "dmn_acb1da950a18ae9046fa72ddccc3cb20";
 const SES = "ses_01a18850c2ef71c18de83e8f1efe1cab";
+const FRM = "frm_01a18850c2ef71c18de83e8f1efe1cab";
 const CARD = "crd_019a0000010170008000000000000101";
 const MV = "robin via nexus transit mv";
 const HOME = "/home/robin/transit-manual-test";
@@ -1359,6 +1360,27 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
         raisesThisVisit: null,
       }),
       `${TS}  memory-raised  Build.api · memory 512 MiB to 1 GiB, peak not measured, seen by trace; keeps its route; learned for next time`,
+    ],
+  ],
+  // 4d43ab84: what a session reached of its limits could not be read from its trace.
+  "limits-not-read": [
+    [
+      ev("limits-not-read", {
+        track: "Build.api",
+        stage: "Build",
+        visit: 1,
+        fence: 4,
+        runId: FRM,
+        member: "lead",
+        sessionId: SES,
+        path: "/records/trace.jsonl",
+        why: "its last line is not valid JSON",
+      }),
+      `${TS}  limits-not-read  Build.api · ${FRM} · lead · its last line is not valid JSON`,
+    ],
+    [
+      ev("limits-not-read", { track: "Build", stage: "Build", visit: 1, fence: 4, runId: SES, member: null, sessionId: SES, path: "/records/trace.jsonl", why: "resources_used is not an object" }),
+      `${TS}  limits-not-read  Build · ${SES} · resources_used is not an object`,
     ],
   ],
   "effect-missed": [

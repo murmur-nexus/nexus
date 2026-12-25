@@ -695,7 +695,7 @@ recorded.
 #### What it prints
 
 ```text
-nexus transit preset install: preset-runtime-rust-sdlc 0.31.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.31.1 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -918,7 +918,7 @@ archive is checked whole, and refused when any check fails:
 5. a store reference names the package and version the archive holds.
 
 ```text
-nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.31.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.31.1.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
 nothing was written
 ```
 
@@ -1110,7 +1110,7 @@ the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
 
 ```json
 {"schema":4,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.31.0"},
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.31.1"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -1374,14 +1374,14 @@ stores the archive as it is and reads only its root `murmur.yaml`; nexus reads t
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
-mur install -g dist/preset-runtime-rust-sdlc-0.31.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.31.0 --project ~/src/app
+mur install -g dist/preset-runtime-rust-sdlc-0.31.1.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.31.1 --project ~/src/app
 ```
 
 ```text
-packed preset-runtime-rust-sdlc 0.31.0
-  /home/u/dist/preset-runtime-rust-sdlc-0.31.0.mur.zip
-  sha256:33dc7c42787b7e5a77d2a26b5e0f4523eaaf5e7b2691385b69b6a73ba3f221b1  223 files
+packed preset-runtime-rust-sdlc 0.31.1
+  /home/u/dist/preset-runtime-rust-sdlc-0.31.1.mur.zip
+  sha256:9226802226616868f5dcf1ebc07ed22591e9b0ec56f895cbf5706ad21f923484  223 files
 ```
 
 What the archive holds is in [Packed presets](preset.md#packed-presets). Its
@@ -2273,7 +2273,7 @@ no error line`, or `it did not start: <reason>`.
 |---|---|
 | `status [--json]` | [What needs you](#what-needs-you), as `needs` prints it; the idle cards whose dependencies hold them, under `waiting on dependencies`, each as `#<n> "<title>" (<stage>): dependencies: …` ([Waiting for dependencies](preset.md#waiting-for-dependencies)); the cards the [touch lock](preset.md#holding-back-cards-that-change-the-same-files) holds, under `waiting on locks`, each as `#<n> "<title>" (<stage>): touch-lock: …`, or `#<n> "<title>" (<stage>, to enter <next stage>): touch-lock: …` for a finished card waiting to move on; the cards waiting on capacity, under `waiting on capacity`, each as `#<n> "<title>" (<stage>): capacity: …`; the cards a script stage sent back, under [`sent back by a script`](#cards-sent-back-by-a-script); the cards running |
 | `needs [--json]` | Everything that waits on a person, each with the commands that move it on. Writes nothing. See [below](#what-needs-you) |
-| `capacity` | What the host can carry and what Transit holds of it. Reads only. See [below](#what-capacity-prints) |
+| `capacity [--json]` | What the host can carry, what Transit holds of it, and what each stage's runs reached of their limits. Reads only. See [below](#what-capacity-prints) |
 | `ls [--stage <name>] [--all] [--json]` | One line per card: number, stage, status, title |
 | `show <card> [--at <commit>] [--json]` | Everything about one card: its run, with its launch time and how long it ran or has been running, then its fields, dependencies, deliverables, last report and recent events. A git workspace's line names the commit it started from: `· base <commit> from <start_point> in <checkout>`, or `fetched from <url>` with [`fetch: true` or `every_run`](preset.md#starting-each-clone-from-origin) and for a clone made from the card's branch on origin with [`push: stage`](preset.md#keeping-each-cards-work-on-origin). On a board whose exits set `max_rounds`, a `rounds` line under `stage` gives each capped exit's count, such as `rounds   Review rejected: 2 of 3` ([Capping a judge's loop](preset.md#capping-a-judges-loop)). A card a run's deliverable sent to its stage with [`to_chosen`](preset.md#letting-a-run-choose-the-next-track) gets a `chosen` line under `stage`, after any `rounds` line: `chosen   Build.standard by plan "plan.md" · from Triage · <time>`, or `by deliverable <id> (removed)` once that deliverable no longer exists. A card resolved but still stalled gets a `resolved` line naming the commands that move it on. A stalled card lists the commands [`needs`](#what-needs-you) offers it, each as a `$` line with what it keeps and drops under it, then a `not offered:` line for each move `needs` leaves out. A running card whose title, epic, fields or dependencies changed since its run started gets a `changed while running` line. A card that [declares paths](#declaring-the-files-a-card-changes) gets a `touches` line under `id`, ending ` · holds the touch lock` while it holds the lock |
 | `deliverables <card> [--kind <kind>] [--all] [--json]` | The files each stage attached, with their full paths, each numbered within its kind (`v1`, `v2`, …) with the hash and commit recorded when it was attached. `--all` adds the earlier versions. A card with a workspace gets a first line saying whether that workspace is there or was released, and by which stage ([the workspace line](#whether-a-cards-workspace-was-released)). See [below](#earlier-versions-of-a-deliverable) |
@@ -2285,7 +2285,7 @@ no error line`, or `it did not start: <reason>`.
 | `history [<card>] [--json]` | How the board, or a card, changed. Each change names its author: `<user> via nexus transit <command>`, or `<tick\|run\|daemon> dmn_<id> pid <pid>` for a driver |
 | `log [--card <card>] [--actor <text>] [--limit <n>] [--at <commit>] [-f] [--json]` | How the board was operated: every event, from every card and the board itself, with who acted and why. See [below](#the-boards-log) |
 
-`--json` on `status`, `needs`, `ls`, `show`, `deliverables`, `history`, `cost`, `why` and `subscribers` prints one JSON document
+`--json` on `status`, `needs`, `capacity`, `ls`, `show`, `deliverables`, `history`, `cost`, `why` and `subscribers` prints one JSON document
 instead of the text, for a script or a capsule to read. See
 [Reading the board as JSON](#reading-the-board-as-json).
 
@@ -2472,9 +2472,10 @@ The section is left out when no card is listed. A capsule's `return_to` is not l
 
 #### What `capacity` prints
 
-`nexus transit capacity [--project <dir>] [--preset <file>]` prints six sections. It exits 0, 1
+`nexus transit capacity [--project <dir>] [--preset <file>] [--json]` prints seven sections. It exits 0, 1
 when there is no board or the preset does not load, and 2 on a usage error. It only reads: it never
-creates the board, starts nothing and changes no limit.
+creates the board, starts nothing and changes no limit. `--json` prints the figures of
+`limits reached` alone, as [`capacity --json`](#capacity-json).
 
 ```
 host
@@ -2491,6 +2492,16 @@ profiles
   Design  measured from 12 runs, each counted as its whole Murmur scope with the supervisor's helper processes: peak 0.7 GB, 0.2 cores, ramp 0 s, no spacing; mur's own launching process not counted in 12 runs (outside the scope, up to 45 MB)
   Work  caps (0 of 3 runs measured): 3 GiB, 2.0 cores
   Review  expected_memory (1 of 3 runs measured): 6 GiB, 1.0 cores
+
+limits reached
+  what mur recorded of each limit in the newest 20 runs of the stage's present capsule; a suggested limit is the largest peak × 1.5, rounded up; nothing is changed here
+  Design  recorded in 10 of 12 runs
+    workdir_max_bytes  10 runs: average 210 MB, largest 315 MB, limit 10 GiB, suggested 512 MiB
+    cgroup_memory_bytes  10 runs: average 480 MB, largest 640 MB, limit 2 GiB, suggested 1 GiB
+    cgroup_cpu_percent  10 runs: average 22%, largest 41%, limit 200%, suggested 100%; each figure is a run's average, so take the CPU limit to set from suggested limits
+    cgroup_pids_max  10 runs: average 34, largest 62, limit 1024, suggested 96
+  Work  no run yet
+  Review  not recorded in 1 run
 
 suggested limits
   a limit is the largest measured peak × 1.5, rounded up to the next 512 MiB or half a core; nothing is changed here
@@ -2516,6 +2527,7 @@ waiting on capacity
 | `host` | The host's available and total memory, the reserve set by `capacity.memory_reserve`, and the CPU budget: vCPUs × `capacity.cpu_factor`. Where the host reports no available memory, the memory line reads `memory  not checked: <reason>; <total> total; reserve …`, for example `not checked: no MemAvailable in /proc/meminfo (Transit reads available memory only on Linux)`. The `measurement` line says whether runs can be measured on this host, or why not: `unavailable: <reason>; expected peaks are each capsule's caps` |
 | `running` | Every capsule run on this machine, on any board: what it holds now (`unknown` before its first reading), what it may still grow to, and its expected cores. Another board's run is named by its project folder and stage. A `total` line follows, or `(none)` |
 | `profiles` | One line per stage address that runs something: `measured from <n> runs` with the expected peak, cores, ramp and spacing, `expected_memory (<m> of 3 runs measured)` with the stage's setting, or `caps (<m> of 3 runs measured)` with the caps it uses until then, how many measured runs were counted as their whole Murmur scope and what was left out of them (below), and the reason the last run was not measured |
+| `limits reached` | For each stage address that runs a capsule: what `mur` recorded its runs reached of each limit, the limit they had and a suggested one ([below](#limits-reached)) |
 | `suggested limits` | For each stage address that runs a capsule: the peaks of its measured runs, a suggested memory limit and CPU limit, and how to apply each ([below](#suggested-limits)) |
 | `learned limits` | The memory limits the board raised and keeps, one line per stage address and capsule ([below](#memory-limits-the-board-learns)), or `(none)` |
 | `waiting on capacity` | Each card the next pass would hold on a limit, with its wait line, or `(none)` |
@@ -2548,6 +2560,64 @@ It also says what the measured runs left out, at the end of a `measured from <n>
 | Up to `<n>` processes in one run | `; up to <n> processes of the run, mur's own launching one among them, not counted in <k> runs (outside the scope, up to <size> MB)` |
 | Processes whose memory could not be read | The same, without `, up to <size> MB` |
 | Nothing | nothing |
+
+##### Limits reached
+
+`mur` writes what a session reached of its limits at the end of the session's trace. When a run ends,
+the board reads it for each member of the stage's roster and keeps it with the run. This section sums
+the newest 20 runs of the capsule at each address. It is how to lower a limit that is set too high.
+
+| Key | What its peak is |
+|---|---|
+| `workdir_max_bytes` | The largest size of the work folder and the run's own home and temporary folders together. It can be above the limit |
+| `cgroup_memory_bytes` | The most memory the session held at once, cached files included. `0 MB` when the session ran no command |
+| `cgroup_cpu_percent` | The session's CPU use in percent of one core, averaged over the whole session |
+| `cgroup_pids_max` | The most processes and threads at once |
+
+`cgroup_io_bytes_per_sec` is never recorded, because the kernel keeps no peak of it.
+
+| Text | Meaning |
+|---|---|
+| `no run yet` | No run of the present capsule ended at this address. A changed manifest starts the count again |
+| `not recorded in <n> runs` | None of the runs gave figures: the `mur` that ran them does not record them, nothing was measured (an unconfined session whose manifest sets none of these limits), the trace was removed (`trace_records: on_failure`), or an older nexus recorded the run |
+| `recorded in <k> of <n> runs` | `<k>` of the runs gave figures. The key lines come from those |
+| `<member>  recorded in <k> runs` | More than one member of the roster gave figures: each has its own lines, because each has its own limits. When only one gave figures, its lines carry no name; [`--json`](#capacity-json) names it |
+| `<key>  not recorded` | No run measured this key. It is never shown as 0. On macOS, and in a session with no cgroup, the `cgroup_*` keys are not measured |
+| `<k> runs: average <peak>, largest <peak>` | The runs that recorded the key, and the average and the largest of their peaks. A size is in MB or GB, `under 1 MB` when it is not zero |
+| `limit <x>`, `limit <x> to <y>` | The limit the runs had, or the lowest and the highest when they differ |
+| `no limit`, `limit <x>, none in <k> runs` | No run had a limit, or `<k>` of them had none |
+| `suggested <x>` | The largest peak × 1.5, rounded up to a whole step |
+
+| Limit | Step |
+|---|---|
+| `workdir_max_bytes`, `cgroup_memory_bytes` | 512 MiB |
+| `cgroup_cpu_percent` | 50 |
+| `cgroup_pids_max` | 32 |
+
+A suggestion is at least one step. Nothing applies it: to use one, set the key under
+`capabilities.resources` in the capsule's `murmur.yaml`, after several cards of different sizes.
+
+Take a CPU limit from [`suggested limits`](#suggested-limits) instead, as the line says. A limit from an
+average would slow the run at its busiest moments, and `suggested limits` has the peak.
+
+Memory can differ between the two sections. `suggested limits` comes from nexus's own readings, which count
+the whole run: every member, with each capsule's `mur`. `limits reached` comes from `mur`, one session at a
+time. A run nexus could not measure can still have figures here.
+
+When a trace is there and cannot be read, the run counts as not recorded, and ends as it would have. The
+driver prints a warning, and writes a `limits-not-read` event on the card, which never needs a person:
+
+```console
+warning    stage Build  card 3: the limits run frm_01a18850c2ef71c18de83e8f1efe1cab reached at Build were not read for lead: its last line is not valid JSON (/home/you/.murmur/records/…/ses_01a18850c2ef71c18de83e8f1efe1cab/trace.jsonl)
+```
+
+`logs <card>` prints the event as `limits-not-read  Build · <run id> · lead · its last line is not valid JSON`.
+
+| Reason | Cause |
+|---|---|
+| `its last line is not valid JSON` | The session was cut off while `mur` wrote the trace |
+| `resources_used …` | `mur` wrote figures this nexus does not read. The reason names the key when it can |
+| Any other | The error the system gave when nexus read the file |
 
 ##### Suggested limits
 
@@ -3338,8 +3408,9 @@ subscriber ops  recovered: delivered to http://127.0.0.1:47123 after failing for
 
 The board's log also shows `subscriber-registered` and `subscriber-removed`, with who ran the
 command. Drivers write `preset-reloaded` on each reload, `card-capacity-held` when a card starts
-waiting on the machine count, memory, CPU or spacing, and [`memory-raised`](#memory-limits-the-board-learns)
-when they raise a capsule's memory limit, whether or not anyone subscribes.
+waiting on the machine count, memory, CPU or spacing, [`memory-raised`](#memory-limits-the-board-learns)
+when they raise a capsule's memory limit, and [`limits-not-read`](#limits-reached) when they cannot read what
+a run reached of its limits, whether or not anyone subscribes.
 
 A preset's [`notify`](preset.md#top-level-keys) command runs as before, beside any subscribers.
 
@@ -3368,7 +3439,7 @@ capsule](#writing-an-operator-capsule) makes the capsule itself.
 
 ### Reading the board as JSON
 
-`status`, `needs`, `ls`, `show`, `deliverables`, `history`, `cost`, `why` and `subscribers` take `--json`. With it,
+`status`, `needs`, `capacity`, `ls`, `show`, `deliverables`, `history`, `cost`, `why` and `subscribers` take `--json`. With it,
 each prints exactly one JSON document on stdout, on one line, and never mixes it with text: an array
 for `ls` and `subscribers`, an object for the others. Without `--json` they print the text.
 
@@ -3385,7 +3456,7 @@ These fields are stable; a new field may be added, and renaming or removing one 
 
 #### Errors
 
-Under `--json`, a refusal of these fifteen commands, of `logs` or of [`add`](#add-json) prints one
+Under `--json`, a refusal of these sixteen commands, of `logs` or of [`add`](#add-json) prints one
 object on stdout and nothing on stderr:
 
 ```json
@@ -3467,6 +3538,43 @@ the same order, and the same document `status --json` holds as `needsYou` and th
 | `stages` | `[{address, stage, track, capsule, checkedAt, cards}]` in preset order: `address` is the stage or `Stage.track`, `track` is `null` at a stage without tracks, `checkedAt` is when the verdict was recorded, and `cards` is the `CardJson` of each card held there, by number |
 
 Order: `since` ascending, then `kind` in the order above, then card number.
+
+#### `capacity --json`
+
+One object with the one key `stages`: the figures of [`limits reached`](#limits-reached), and no other section
+of `capacity`. It does not read the host.
+
+```json
+{"stages":{"Plan":{"limitsReached":{"runs":2,"recorded":2,"members":[{"member":"lead","recorded":2,"keys":{"workdir_max_bytes":{"runs":2,"averagePeak":209715200,"largestPeak":314572800,"lowestLimit":107374182400,"highestLimit":107374182400,"runsWithoutLimit":0,"suggestedLimit":536870912,"peakIs":"largest"}}}]}}}}
+```
+
+The example leaves out the three other keys.
+
+| Key | Holds |
+|---|---|
+| `stages` | One key per stage address (`Stage` or `Stage.track`) that runs a capsule, in preset order. Each holds an object with the key `limitsReached` |
+| `limitsReached.runs` | The ended runs read: the newest 20 at most of the stage's present capsule |
+| `limitsReached.recorded` | Of `runs`, those with figures |
+| `limitsReached.members` | One element per roster member with figures, or `[]` when no run has any |
+
+| `members[]` key | Holds |
+|---|---|
+| `member` | The member's name in the roster, or `null` when the run did not record one |
+| `recorded` | The runs with figures of this member |
+| `keys` | One key per limit: always `workdir_max_bytes`, `cgroup_memory_bytes`, `cgroup_cpu_percent` and `cgroup_pids_max`, then any other `mur` recorded, by name |
+
+| `keys.<limit>` key | Holds |
+|---|---|
+| `runs` | The runs that recorded this limit. `0` when none did: `runsWithoutLimit` is then `0`, and every other number `null` |
+| `averagePeak` | The average of the runs' peaks, rounded to a whole number |
+| `largestPeak` | The largest of the runs' peaks |
+| `lowestLimit`, `highestLimit` | The lowest and the highest limit the runs had, or `null` when none had one |
+| `runsWithoutLimit` | Of `runs`, those that had no limit |
+| `suggestedLimit` | `largestPeak` × 1.5, rounded up to a whole [step](#limits-reached) |
+| `peakIs` | `session-average` for `cgroup_cpu_percent`, whose peaks are averages over a session; `largest` for every other limit |
+
+A key that ends in `_bytes` is in bytes, one that ends in `_percent` in percent of one core, and
+`cgroup_pids_max` is a count.
 
 #### `status --json`
 

@@ -93,8 +93,8 @@ test("capacity prints the host, what running capsules hold, each stage's profile
     const run = await cli(busy.project.dir, ["capacity"], { host: busy.host, machineFile: busy.machineFile });
     assert.equal(run.code, 0, run.err);
     const sections = run.out.split("\n\n");
-    assert.deepEqual(sections.map((s) => s.split("\n")[0]), ["host", "running", "profiles", "suggested limits", "learned limits", CAPACITY_WAITING_HEADER]);
-    const [host, running, profiles, , learned, waiting] = sections;
+    assert.deepEqual(sections.map((s) => s.split("\n")[0]), ["host", "running", "profiles", "limits reached", "suggested limits", "learned limits", CAPACITY_WAITING_HEADER]);
+    const [host, running, profiles, , , learned, waiting] = sections;
     assert.match(host!, /^ {2}memory {2}5\.4 GB available of 17\.2 GB; reserve 1 GiB \(capacity\.memory_reserve\)$/m);
     assert.match(host!, /^ {2}cpu {2}4 vCPUs × 1\.25 = 5\.0 cores \(capacity\.cpu_factor\)$/m);
     assert.match(host!, /^ {2}measurement {2}(runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included; mur's own launching process is not counted when it runs outside that scope|unavailable: .+; expected peaks are each capsule's caps)$/m);
@@ -184,7 +184,7 @@ test("capacity --help prints the usage with capacity in it; an unknown flag is a
   const project = makeRunProject({ stages: [{ name: "Work" }] });
   const help = await cli(project.dir, ["capacity", "--help"]);
   assert.equal(help.code, 0);
-  assert.match(help.out, /\$ nexus transit capacity \[--project <dir>\] \[--preset <file>\]/);
+  assert.match(help.out, /\$ nexus transit capacity \[--project <dir>\] \[--preset <file>\] \[--json\]/);
   assert.match(help.out, /^ {4}capacity What the host can carry/m);
   const unknown = await cli(project.dir, ["capacity", "--frobnicate"]);
   assert.equal(unknown.code, 2);
