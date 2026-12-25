@@ -3,8 +3,10 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { type BoardService, type RunProfile } from "./board/index.js";
+import { limitsReachedJson, limitsReachedLines } from "./capacityLimits.js";
 import { suggestionLines } from "./capacitySuggestions.js";
 import { CAPACITY_WAITING_HEADER, capacityWaitingLine } from "./statusView.js";
+import { refuse, writeJson } from "./json.js";
 import { TRANSIT_USAGE } from "./usage.js";
 import { UsageError, hostProbeFor, machineRunningFor, openExistingBoard, writeUsageError, type TransitCliIo } from "./command.js";
 import { PresetLoadError, formatIssue, loadPreset, type Executor, type Preset, type RosterExecutor, type Stage } from "./preset/index.js";
@@ -206,15 +208,18 @@ export function learnedLimitLines(input: { projectDir: string; preset: Preset; f
   return lines.length === 1 ? [...lines, "  (none)"] : lines;
 }
 
-/** `nexus transit capacity`: 0 printed, 1 no board or preset, 2 usage. */
+/**
+ * `nexus transit capacity`: 0 printed, 1 no board or preset, 2 usage. `--json` prints what each
+ * stage's runs reached of their limits and nothing else, so it reads no host facts and no machine file.
+ */
 export async function runCapacityCommand(args: readonly string[], io: TransitCliIo): Promise<number> {
-  let values: { project?: string; preset?: string; help?: boolean };
+  let values: { project?: string; preset?: string; json?: boolean; help?: boolean };
   try {
     const parsed = parseArgs({
       args: [...args],
       strict: true,
       allowPositionals: true,
-      options: { project: { type: "string" }, preset: { type: "string" }, help: { type: "boolean", short: "h" } },
+      options: { project: { type: "string" }, preset: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" } },
     });
     values = parsed.values;
     if (values.help) {
@@ -226,9 +231,10 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
     return writeUsageError(io, err instanceof UsageError ? err.message : `nexus transit capacity: ${errorMessage(err)}`);
   }
 
+  const json = values.json === true;
   const projectDir = path.resolve(io.cwd, values.project ?? ".");
   const presetFile = values.preset === undefined ? path.join(projectDir, ".nexus", "transit", "preset.yaml") : path.resolve(io.cwd, values.preset);
-  const board = await openExistingBoard(io, projectDir, "capacity");
+  const board = await openExistingBoard(io, projectDir, "capacity", { json });
   if (board === null) return 1;
   try {
     if (!fs.existsSync(presetFile)) {
@@ -245,6 +251,13 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
       for (const issue of err.issues) line(io.stderr, formatIssue(issue));
       line(io.stderr, `nexus transit capacity: the preset ${presetFile} did not load`);
       return 1;
+    }
+
+    const stages = await addressProfiles(board, preset);
+    const capsuleStages = stages.flatMap(({ address, capsule }) => (capsule === null ? [] : [{ address, roster: capsule.executor.roster, profiles: capsule.profiles }]));
+    if (json) {
+      writeJson(io.stdout, limitsReachedJson(capsuleStages));
+      return 0;
     }
 
     const now = (io.now ?? Date.now)();
@@ -279,14 +292,14 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
     const machineRunning = machineRunningFor(io, now);
     const running = machineRunning ?? boardRunning(await board.liveLeases());
     out.push("", "running", ...(await runningLines(board, running, now)));
-    const stages = await addressProfiles(board, preset);
     out.push("", "profiles", ...profileLines(stages));
+    out.push("", "limits reached", ...limitsReachedLines(capsuleStages));
     out.push(
       "",
       "suggested limits",
       ...suggestionLines({
         projectDir,
-        addresses: stages.flatMap(({ address, capsule }) => (capsule === null ? [] : [{ address, roster: capsule.executor.roster, profiles: capsule.profiles }])),
+        addresses: capsuleStages,
         vcpus,
         limits: limitSource(path.join(projectDir, ".nexus", "transit"), { library: io.presetLibrary ?? defaultPresetLibrary() }),
       }),
@@ -297,7 +310,7 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
     io.stdout.write(out.map((l) => `${l}\n`).join(""));
     return 0;
   } catch (err) {
-    line(io.stderr, `nexus transit capacity: ${errorMessage(err)}`);
+    refuse(io, "failed", `nexus transit capacity: ${errorMessage(err)}`);
     return 1;
   } finally {
     await board.close();

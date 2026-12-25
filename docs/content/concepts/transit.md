@@ -135,6 +135,12 @@ An unmeasured run does not count toward the three, so its stage keeps using `exp
 capsule's caps.
 `nexus transit capacity` prints the last unmeasured reason beside the stage.
 
+`mur` records its own figures at the end of each session: the most the session reached of each of its
+limits, such as the size of the work folder, and the limit it had. The board keeps them beside its own,
+one entry per member of the roster, also for a run it could not measure. They are only shown, under
+[`limits reached`](../reference/cli.md#limits-reached) in `nexus transit capacity`: the scheduler expects
+nothing from them, and they change no limit.
+
 ### When a run reaches its memory limit
 
 A capsule's memory limit is its manifest's `capabilities.resources.cgroup_memory_bytes`; the board

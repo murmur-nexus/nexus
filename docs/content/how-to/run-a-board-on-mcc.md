@@ -165,7 +165,7 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       preset-runtime-rust-sdlc@0.31.0, 6 capsules
+  Preset       preset-runtime-rust-sdlc@0.31.1, 6 capsules
   Needs        mur >=0.18.0 and nexus >=0.9.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.
@@ -353,6 +353,33 @@ nexus transit retry 1 --project .
 
 [Acting on a card](../reference/cli.md#acting-on-a-card) lists the other commands.
 
+### See what the runs reached of their limits
+
+The preset's limits on the work folder and on processes are generous starting values. After a few cards,
+see how much of them the runs used:
+
+```bash
+ssh board-demo
+nexus transit capacity --project ~/.nexus/transit/boards/demo
+```
+
+Read the section `limits reached`. It has one block per stage:
+
+```console
+  Plan  recorded in 2 of 2 runs
+    workdir_max_bytes  2 runs: average 210 MB, largest 315 MB, limit 100 GiB, suggested 512 MiB
+```
+
+| Text | What it tells you |
+|---|---|
+| `average`, `largest` | What the stage's runs reached |
+| `limit` | The limit they had |
+| `suggested` | The largest peak × 1.5, rounded up. Lower a limit to it only after several cards of different sizes |
+| `not recorded` | The `mur` on the box does not record the figures, or could not measure them |
+
+The command changes nothing. Add `--json` for the same figures as one document. [Limits
+reached](../reference/cli.md#limits-reached) explains every line.
+
 ## Step 7 — bring the board home
 
 When the cards are done, bring the board home:
@@ -379,6 +406,14 @@ Box bx-2f40a925 is released and nexus target mcc-bx-2f40a925 is removed.
 | `conversations/` | Under `harness/`, each run's Claude Code session. mur's own conversation records are beside it when there are any |
 | `workspaces/<card id>/` | The workspace of each card that still has one, without `.git` and `target/`. A finished card has none |
 | `MANIFEST`, `SKIPPED` | What was copied, and what was not and why |
+
+The figures of [what the runs reached of their limits](#see-what-the-runs-reached-of-their-limits) come
+home in `board/`. The same command shows them there, with a nexus on your machine at least as new as the
+one on the box:
+
+```bash
+nexus transit capacity --project ./mcc-home/demo/board
+```
 
 The board removes a card's workspace once its change is merged, as
 [`release_workspace`](../reference/preset.md#giving-a-finished-cards-workspace-back) sets. When every
@@ -409,4 +444,5 @@ To end a board without its results, run `mcc box release board-demo`; that leave
 | Add a card | `ssh board-<id>`, then `nexus transit add … --project .` in `~/.nexus/transit/boards/<id>` |
 | Approve or retry a card | `nexus transit target mv mcc-<box id> <card> Plan --board <id>` and `nexus transit target retry mcc-<box id> <card> --board <id>`, from your machine. On the box, `nexus transit mv <card> Plan --project .` and `nexus transit retry <card> --project .` in `~/.nexus/transit/boards/<id>` |
 | Follow | `mcc board status <id> --cards`, and `nexus transit needs` on the box |
+| What the runs reached of their limits | `nexus transit capacity --project ~/.nexus/transit/boards/<id>` on the box, or `--project ./mcc-home/<id>/board` once it is home; see `limits reached` |
 | Bring home | `mcc board home <id>` copies the board into `./mcc-home/<id>/`, checks it and releases the box. Finished cards have no workspace in the copy |

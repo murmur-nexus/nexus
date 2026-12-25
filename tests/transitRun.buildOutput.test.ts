@@ -35,7 +35,8 @@ after(() => {
 function write(root: string, ...files: string[]): void {
   for (const file of files) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    fs.writeFileSync(path.join(root, file), `${file}\n`);
+    // The board reads a session's trace when its run ends, so a trace holds JSON lines.
+    fs.writeFileSync(path.join(root, file), file.endsWith("trace.jsonl") ? "{}\n" : `${file}\n`);
   }
 }
 

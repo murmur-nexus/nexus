@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.1
+
+- **README.md says how to lower the ceilings.** `workdir_max_bytes` and `cgroup_pids_max` are generous starting values. "The size ceiling" says how to read what each stage reached of them under `limits reached` in `nexus transit capacity`, and when to lower one.
+- **Upgrading:** only README.md changed: no ceiling, script, manifest or setting did, so nothing needs to be installed again.
+
 ## 0.31.0
 
 - **On a large workspace, the cargo that Plan and Build start themselves builds without debug info.** When the project's `Cargo.lock` holds more than 300 packages, `board.sh` exports `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`, and `capabilities.shell.baseline_env` of the builder and the planner names both, in both sets. Until now Plan's cargo wrote full debug info into the clone, and Build's size ceiling counted it. `RSDLC_DEBUGINFO` and `RSDLC_SEED_MIN_PACKAGES`, set in the environment of `board.sh start`, now change this for the capsules as they did for the host stages. README.md, "Build output", says more.

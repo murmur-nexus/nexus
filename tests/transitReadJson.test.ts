@@ -710,6 +710,8 @@ function makeWorkspace(): { tmp: string; dir: string; cardId: string } {
 test("S4: every refusal under --json is one error document on stdout, stderr empty, the text exit code", async () => {
   const empty = makeProject("readjson-empty");
   const ws = makeWorkspace();
+  const notPreset = path.join(empty, "preset.yaml");
+  fs.writeFileSync(notPreset, "version: 2\n");
   try {
     /** `text`: the same command without --json refuses the same way, its first stderr line the message. */
     const cases: { argv: string[]; code: number; error: string; text: boolean; message?: string }[] = [
@@ -734,6 +736,11 @@ test("S4: every refusal under --json is one error document on stdout, stderr emp
         message: "nexus transit logs: --json prints the event log as JSON; --output prints a script's output, which is not JSON: drop one of them",
       },
       { argv: ["ls", "--project", ws.dir], code: 1, error: "workspace-project", text: true },
+      { argv: ["capacity", "--project", empty], code: 1, error: "no-board", text: true },
+      { argv: ["capacity", "--preset", "elsewhere.yaml"], code: 1, error: "failed", text: true },
+      { argv: ["capacity", "--preset", notPreset], code: 1, error: "failed", text: false },
+      { argv: ["capacity", "--bogus"], code: 2, error: "usage", text: true },
+      { argv: ["capacity", "now"], code: 2, error: "usage", text: true, message: 'nexus transit capacity: takes no arguments, got "now"' },
     ];
     for (const c of cases) {
       const what = c.argv.join(" ");
@@ -767,10 +774,10 @@ test("S4: every refusal under --json is one error document on stdout, stderr emp
     assert.equal(help.code, 0);
     assert.match(help.out, /\$ nexus transit show +<card> \[--at <commit>\] \[--project <dir>\] \[--preset <file>\] \[--json\]\n/);
     // A command that takes no --json still refuses it as an unknown option, in text.
-    const capacity = await run(pB.dir, ["capacity", "--json"]);
-    assert.equal(capacity.code, 2);
-    assert.equal(capacity.out, "");
-    assert.match(capacity.err, /^nexus transit capacity: Unknown option '--json'/);
+    const unsubscribe = await run(pB.dir, ["unsubscribe", "x", "--json"]);
+    assert.equal(unsubscribe.code, 2);
+    assert.equal(unsubscribe.out, "");
+    assert.match(unsubscribe.err, /^nexus transit unsubscribe: Unknown option '--json'/);
   } finally {
     fs.rmSync(empty, { recursive: true, force: true });
     fs.rmSync(ws.tmp, { recursive: true, force: true });

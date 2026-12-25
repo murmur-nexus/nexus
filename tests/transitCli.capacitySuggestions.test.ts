@@ -211,8 +211,8 @@ async function suggestions(project: string, io: Partial<TransitCliIo> = {}, args
   const r = await cli(["capacity", "--project", project, ...args], io);
   assert.equal(r.code, 0, r.err);
   const sections = r.out.split("\n\n").map((s) => s.trimEnd().split("\n"));
-  assert.deepEqual(sections.map((s) => s[0]), ["host", "running", "profiles", "suggested limits", "learned limits", CAPACITY_WAITING_HEADER]);
-  return sections[3]!.slice(1);
+  assert.deepEqual(sections.map((s) => s[0]), ["host", "running", "profiles", "limits reached", "suggested limits", "learned limits", CAPACITY_WAITING_HEADER]);
+  return sections[4]!.slice(1);
 }
 
 /** The lines of one address: its own, then the indented ones under it. */

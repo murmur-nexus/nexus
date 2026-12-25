@@ -101,10 +101,11 @@ import {
   type HostFacts,
   type HostProbe,
   type LaunchMemory,
+  type MemberResources,
   type RunDemand,
   type RunUsage,
 } from "../resources/index.js";
-import { countMemoryLimitKills } from "../trace/traceFile.js";
+import { countMemoryLimitKills, readResourcesUsed } from "../trace/traceFile.js";
 import { limitSource } from "../presetPackage/limitParameters.js";
 import { defaultPresetLibrary } from "../presetPackage/source.js";
 import { shownPath } from "../readiness/capsules.js";
@@ -1180,7 +1181,8 @@ class Engine implements TickEngine {
   /**
    * Records what a capsule run used, once, whether or not its result is then
    * applied. Not for a script, nor a run Transit stopped by hand
-   * (`stop`): its usage says nothing about the stage. A failed write is a warning.
+   * (`stop`): its usage says nothing about the stage. A failed write is a warning, and so
+   * is a session whose limits could not be read.
    */
   private async recordProfile(flight: Flight, end: RunEnd, id: string): Promise<TickEntry[]> {
     if (flight.profiled) return [];
@@ -1189,6 +1191,7 @@ class Engine implements TickEngine {
     flight.usage = usage;
     if (flight.capsuleKey === null || end.stoppedByTransit === "stop") return [];
     const measured = usage !== null && usage.measured && usage.memoryPeakBytes !== null;
+    const { resourcesUsed, notes } = await this.readLimitsReached(flight, id);
     try {
       await this.board.recordRunProfile({
         cardId: flight.cardId,
@@ -1207,11 +1210,43 @@ class Engine implements TickEngine {
         peakCoresMilli: measured && usage.peakCores !== null ? Math.round(usage.peakCores * 1000) : null,
         leftOutProcesses: measured ? (usage.leftOut?.processes ?? null) : null,
         leftOutBytes: measured ? (usage.leftOut?.memoryBytes ?? null) : null,
+        resourcesUsed,
       });
-      return [];
+      return notes;
     } catch (err) {
-      return [{ kind: "warning", stage: flight.stage.name, message: `the run profile of ${id} was not recorded: ${message(err)}` }];
+      return [...notes, { kind: "warning", stage: flight.stage.name, message: `the run profile of ${id} was not recorded: ${message(err)}` }];
     }
+  }
+
+  /**
+   * What each session of an ended run reached of its limits, from its trace; null when none gave
+   * figures. A trace that is there and cannot be read is a `limits-not-read` event and a warning,
+   * and changes nothing else of the run. Never rejects.
+   */
+  private async readLimitsReached(flight: Flight, id: string): Promise<{ resourcesUsed: MemberResources[] | null; notes: TickEntry[] }> {
+    const resourcesUsed: MemberResources[] = [];
+    const notes: TickEntry[] = [];
+    const stage = flight.stage.name;
+    const address = flight.run.track;
+    for (const { member, sessionId, recordsDir } of flight.launched.sessions) {
+      if (recordsDir === null) continue;
+      const read = await readResourcesUsed(recordsDir);
+      if (read.kind === "read") resourcesUsed.push({ member, used: read.used });
+      if (read.kind !== "unreadable") continue;
+      const { path, why } = read;
+      notes.push({
+        kind: "warning",
+        stage,
+        message: `card ${flight.number}: the limits run ${id} reached at ${address} were not read${member === null ? "" : ` for ${member}`}: ${why} (${path})`,
+      });
+      const payload = { track: address, stage, visit: flight.visit, fence: flight.run.fence, runId: id, member, sessionId, path, why };
+      try {
+        await this.board.write((tx) => tx.appendEvent({ cardId: flight.cardId, kind: "limits-not-read", payload, needsHuman: false }));
+      } catch {
+        // The card is gone or the board is busy: the warning says it all.
+      }
+    }
+    return { resourcesUsed: resourcesUsed.length === 0 ? null : resourcesUsed, notes };
   }
 
   private async reapOne(flight: Flight, end: RunEnd): Promise<TickEntry[]> {

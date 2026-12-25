@@ -104,8 +104,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.31.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.31.0 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.31.1.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.31.1 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
@@ -146,8 +146,9 @@ only; for a number, it names the `--set` that applies it.
 
 Each capsule also has a size ceiling, `workdir_max_bytes` in its manifest: 100 GiB for the planner, the
 builder and the reviewer, and 150 GiB for the verifier. These are starting values, set high on purpose:
-lower them from the peaks you measure over many runs. A card stopped there stalls, and the reason names
-the [largest folders and what to do](../concepts/transit.md#when-a-run-reaches-its-size-ceiling).
+lower them from the peaks that [`limits reached`](../reference/cli.md#limits-reached) in
+`nexus transit capacity` shows, after several cards of different sizes. A card stopped there stalls, and
+the reason names the [largest folders and what to do](../concepts/transit.md#when-a-run-reaches-its-size-ceiling).
 
 On a workspace with more than 300 packages in `Cargo.lock`, cargo builds without debug info in the
 Plan and Build capsules, which keeps the work folder small. `board.sh start` reads the `Cargo.lock` of the

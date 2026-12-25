@@ -877,6 +877,7 @@ export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> =
     const then = p.rerun === true ? "runs again" : "keeps its route";
     return { fields: fields(address(p), `memory ${size(p.fromBytes)} to ${size(p.toBytes)}, peak ${peak}, seen by ${by}; ${then}; learned for next time`) };
   },
+  "limits-not-read": (p) => ({ fields: fields(address(p), str(p.runId), str(p.member), str(p.why)) }),
   "workspace-fetch-failed": (p) => ({
     fields: fields(str(p.stage), str(p.reason)),
     actor: actorOf(p),

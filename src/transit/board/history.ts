@@ -153,6 +153,7 @@ const HEADLINE_KINDS: ReadonlyMap<string, string> = new Map([
   ["effect-missed", "effect missed"],
   ["effect-not-measurable", "effect not measurable"],
   ["memory-raised", "memory raised"],
+  ["limits-not-read", "limits not read"],
 ]);
 
 /** Headline words that follow every other word of the card's part: an effect is recorded before the move its run made, but reads after it. */

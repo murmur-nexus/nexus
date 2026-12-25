@@ -730,6 +730,7 @@ async function runCardCommand(command: CardCommand, args: string[], io: TransitC
 const JSON_COMMANDS = new Set<string>([
   "status",
   "needs",
+  "capacity",
   "ls",
   "show",
   "deliverables",
@@ -761,6 +762,7 @@ async function runAsJson(command: string, args: string[], io: TransitCliIo): Pro
   try {
     if (command === "status") code = await runStatus(args, inner);
     else if (command === "needs") code = await (await import("./needsCommand.js")).runNeedsCommand(args, inner);
+    else if (command === "capacity") code = await (await import("./capacityCommand.js")).runCapacityCommand(args, inner);
     else if (command === "cost") code = await (await import("./trace/command.js")).runTraceCommand(command, args, inner);
     else if (command === "subscribers") code = await (await import("./subscriptions/command.js")).runSubscribersCommand(args, inner);
     else if (command === "why") code = await (await import("./readiness/whyCommand.js")).runWhyCommand(args, inner);

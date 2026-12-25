@@ -353,7 +353,7 @@ function pluck<T>(row: unknown): T | undefined {
 }
 
 const PROFILE_COLUMNS =
-  "profile_id, card_id, stage, address, capsule_key, run_id, fence, started_at, ended_at, memory_peak_bytes, cpu_usec, ramp_ms, unmeasured, whole_scope, peak_cores_milli, left_out_processes, left_out_bytes";
+  "profile_id, card_id, stage, address, capsule_key, run_id, fence, started_at, ended_at, memory_peak_bytes, cpu_usec, ramp_ms, unmeasured, whole_scope, peak_cores_milli, left_out_processes, left_out_bytes, resources_used";
 
 interface ProfileRow {
   profile_id: string;
@@ -373,6 +373,7 @@ interface ProfileRow {
   peak_cores_milli: number | null;
   left_out_processes: number | null;
   left_out_bytes: number | null;
+  resources_used: string | null;
 }
 
 function toProfile(row: ProfileRow): RunProfile {
@@ -394,6 +395,7 @@ function toProfile(row: ProfileRow): RunProfile {
     peakCoresMilli: row.peak_cores_milli,
     leftOutProcesses: row.left_out_processes,
     leftOutBytes: row.left_out_bytes,
+    resourcesUsed: row.resources_used === null ? null : (JSON.parse(row.resources_used) as RunProfile["resourcesUsed"]),
   };
 }
 
@@ -1131,7 +1133,7 @@ class DoltliteTx extends DoltliteReader implements ContentTx {
     const memoryPeakBytes = optionalCount(input.memoryPeakBytes, "memoryPeakBytes");
     const row = this.stmt(
       `INSERT INTO run_profiles (${PROFILE_COLUMNS})
-       VALUES (@profileId, @cardId, @stage, @address, @capsuleKey, @runId, @fence, @startedAt, @endedAt, @memoryPeakBytes, @cpuUsec, @rampMs, @unmeasured, @wholeScope, @peakCoresMilli, @leftOutProcesses, @leftOutBytes)
+       VALUES (@profileId, @cardId, @stage, @address, @capsuleKey, @runId, @fence, @startedAt, @endedAt, @memoryPeakBytes, @cpuUsec, @rampMs, @unmeasured, @wholeScope, @peakCoresMilli, @leftOutProcesses, @leftOutBytes, @resourcesUsed)
        RETURNING ${PROFILE_COLUMNS}`,
     ).get({
       profileId: newId("prf", this.at),
@@ -1151,6 +1153,7 @@ class DoltliteTx extends DoltliteReader implements ContentTx {
       peakCoresMilli: optionalCount(input.peakCoresMilli, "peakCoresMilli"),
       leftOutProcesses: optionalCount(input.leftOutProcesses, "leftOutProcesses"),
       leftOutBytes: optionalCount(input.leftOutBytes, "leftOutBytes"),
+      resourcesUsed: (input.resourcesUsed ?? null) === null ? null : JSON.stringify(input.resourcesUsed),
     }) as ProfileRow;
     return toProfile(row);
   }

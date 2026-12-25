@@ -5,6 +5,8 @@
 // as its whole Murmur scope. Content migration 15, run peak cores: the most CPU a
 // measured run used between two samples. Content migration 16, run profile left
 // out: the processes of a measured run its figures do not count, and their memory.
+// Content migration 17, run resources used: what each session of a run reached of its
+// limits, as mur recorded it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -51,7 +53,7 @@ test("a fresh board has run_profiles; profiles list newest first per address and
     const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
     const recorded = await board.recordRunProfile(profile(cardId));
     assert.match(recorded.profileId, /^prf_[0-9a-f]{32}$/);
-    assert.deepEqual({ ...recorded, profileId: "x" }, { ...profile(cardId), profileId: "x", wholeScope: null, peakCoresMilli: null, leftOutProcesses: null, leftOutBytes: null });
+    assert.deepEqual({ ...recorded, profileId: "x" }, { ...profile(cardId), profileId: "x", wholeScope: null, peakCoresMilli: null, leftOutProcesses: null, leftOutBytes: null, resourcesUsed: null });
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 120_000, runId: "ses_2", fence: 2 }));
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 90_000, runId: "ses_3", fence: 3, memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled" }));
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 200_000, address: "Review", runId: "ses_4" }));
@@ -324,6 +326,81 @@ test("a board at content schema v15 gains left_out_processes and left_out_bytes 
     assert.match(commits[CONTENT_MIGRATIONS.length - 16]!.message, /content schema v16 \(run profile left out\)/);
     const [old] = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
     assert.deepEqual([old!.runId, old!.peakCoresMilli, old!.leftOutProcesses, old!.leftOutBytes], ["ses_old", 1500, null, null]);
+  } finally {
+    await board.close();
+  }
+});
+
+const USED: NonNullable<NewRunProfile["resourcesUsed"]> = [
+  { member: "lead", used: { workdir_max_bytes: { peak: 0, limit: 2 ** 60 }, cgroup_cpu_percent: { peak: 90, limit: null } } },
+  { member: null, used: { cgroup_pids_max: { peak: 5, limit: 1024 } } },
+];
+
+test("migration 17 is run resources used", () => {
+  const m = CONTENT_MIGRATIONS[16]!;
+  assert.deepEqual([m.version, m.name], [17, "run resources used"]);
+  assert.match(m.sql, /ALTER TABLE run_profiles ADD COLUMN resources_used TEXT/);
+});
+
+test("resourcesUsed round-trips its members, absent and null, also beside an unmeasured reason", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles"), clock: fakeClock(T0) });
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    assert.deepEqual((await board.recordRunProfile(profile(cardId, { runId: "ses_1", resourcesUsed: USED }))).resourcesUsed, USED);
+    const unmeasured = { memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled" } as const;
+    await board.recordRunProfile(profile(cardId, { runId: "ses_2", endedAt: T0 + 61_000, ...unmeasured, resourcesUsed: USED }));
+    await board.recordRunProfile(profile(cardId, { runId: "ses_3", endedAt: T0 + 62_000, resourcesUsed: null }));
+    await board.recordRunProfile(profile(cardId, { runId: "ses_4", endedAt: T0 + 63_000 }));
+    const listed = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual(listed.map((p) => [p.runId, p.resourcesUsed]), [["ses_4", null], ["ses_3", null], ["ses_2", USED], ["ses_1", USED]]);
+  } finally {
+    await board.close();
+  }
+});
+
+test("resourcesUsed is null or a non-empty list of members with figures, in the service; the table's CHECK holds it to a non-empty JSON array", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles") });
+  const paths = board.paths;
+  const used = { cgroup_pids_max: { peak: 5, limit: null } };
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    const refused: unknown[] = [[], {}, "x", [null], [{ used }], [{ member: 1, used }], [{ member: "lead" }], [{ member: "lead", used: {} }], [{ member: "lead", used: { cgroup_pids_max: { peak: -1, limit: null } } }]];
+    for (const value of refused) {
+      await assert.rejects(board.recordRunProfile(profile(cardId, { resourcesUsed: value as NewRunProfile["resourcesUsed"] })), TypeError, JSON.stringify(value));
+    }
+    await assert.rejects(board.write((tx) => tx.recordRunProfile(profile(cardId, { resourcesUsed: [] }))), /CHECK constraint failed/);
+    assert.equal((await board.listAllRunProfiles()).length, 0);
+    await board.recordRunProfile(profile(cardId));
+  } finally {
+    await board.close();
+  }
+  for (const text of ["[]", "{}", "not json"]) {
+    assert.throws(() => rawExec(paths.contentFile, `UPDATE run_profiles SET resources_used = '${text}'`), /CHECK constraint failed/, text);
+  }
+});
+
+test("a board at content schema v16 gains resources_used on open; a row written before reads resourcesUsed null", async () => {
+  const project = makeProject("run-profiles");
+  const paths = boardPaths(project);
+  fs.mkdirSync(paths.dir, { recursive: true });
+  const db = openDoltliteFile(paths.contentFile, CONTENT_MIGRATIONS.slice(0, 16), { busyTimeoutMs: 1000, initialize: (raw) => initializeContentFile(raw, 1000) });
+  try {
+    db.exec(
+      `INSERT INTO run_profiles (profile_id, card_id, stage, address, capsule_key, run_id, fence, started_at, ended_at, memory_peak_bytes, cpu_usec, ramp_ms, unmeasured, whole_scope, peak_cores_milli, left_out_processes, left_out_bytes)
+         VALUES ('prf_old', 'crd_gone', 'Work', 'Work', 'manifest:abc', 'ses_old', 1, ${T0}, ${T0 + 60_000}, 1200000000, 30000000, 12000, NULL, 1, 1500, 1, 45000000);`,
+    );
+  } finally {
+    db.close();
+  }
+  const board = await openBoard({ projectDir: project });
+  try {
+    const [content] = await board.describeSchema();
+    assert.equal(content.userVersion, CONTENT_MIGRATIONS.length);
+    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name)[17], "resources_used");
+    const { commits } = await board.history();
+    assert.match(commits[CONTENT_MIGRATIONS.length - 17]!.message, /content schema v17 \(run resources used\)/);
+    const [old] = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual([old!.runId, old!.leftOutBytes, old!.resourcesUsed], ["ses_old", 45_000_000, null]);
   } finally {
     await board.close();
   }

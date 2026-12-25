@@ -22,6 +22,8 @@ import type { NewDelivery, QueuedDelivery, StreakNote, Subscriber, SubscriberSta
 import { type NeedsHumanEntry, type NeedsHumanItem } from "./needsHuman.js";
 import { positionFor } from "./placement.js";
 import { countVisits, visitCapReason, type VisitCounts } from "./visits.js";
+import { parseResourcesUsed, type MemberResources } from "../resources/limitsReached.js";
+import { isRecord } from "../../util.js";
 import type {
   AwaitingRule,
   BoardEvent,
@@ -699,7 +701,8 @@ export class BoardService {
     if ((input.leftOutBytes ?? null) !== null && (input.leftOutProcesses ?? null) === null) {
       throw new TypeError("a run profile with leftOutBytes needs leftOutProcesses");
     }
-    return this.content.write((tx) => tx.recordRunProfile(input));
+    const resourcesUsed = checkedResourcesUsed(input.resourcesUsed ?? null);
+    return this.content.write((tx) => tx.recordRunProfile({ ...input, resourcesUsed }));
   }
 
   /** The profiles of one stage address and capsule, newest first; `limit` keeps the newest n. */
@@ -1049,6 +1052,20 @@ export class BoardService {
 // ── readiness records ───────────────────────────────────────────────────────
 
 const VERDICTS = new Set(["ready", "refused", "unchecked"]);
+
+/** A profile's `resourcesUsed`, copied: null, or one entry or more, each with at least one limit. Throws a TypeError for anything else. */
+function checkedResourcesUsed(value: unknown): MemberResources[] | null {
+  if (value === null) return null;
+  if (!Array.isArray(value) || value.length === 0) throw new TypeError("resourcesUsed must be a non-empty array or null");
+  return value.map((entry: unknown) => {
+    if (!isRecord(entry) || (entry.member !== null && typeof entry.member !== "string")) {
+      throw new TypeError("resourcesUsed needs a member, a string or null, in each entry");
+    }
+    const used = parseResourcesUsed(entry.used);
+    if (Object.keys(used).length === 0) throw new TypeError("resourcesUsed has an entry with no limit");
+    return { member: entry.member, used };
+  });
+}
 
 function isFinding(v: unknown): v is ReadinessFinding {
   if (typeof v !== "object" || v === null) return false;

@@ -428,6 +428,17 @@ ALTER TABLE run_profiles ADD COLUMN left_out_processes INTEGER CHECK (left_out_p
 ALTER TABLE run_profiles ADD COLUMN left_out_bytes INTEGER CHECK (left_out_bytes IS NULL OR (left_out_bytes >= 0 AND left_out_processes IS NOT NULL));
 `,
   },
+  {
+    version: 17,
+    name: "run resources used",
+    // What each session of a run reached of its limits, as mur wrote it in the
+    // session's trace: a JSON array of { member, used }, `used` by limit name.
+    // `nexus transit capacity` shows it; admission does not read it. NULL when no
+    // session gave figures, never an empty array, and allowed beside an unmeasured
+    // reason, which is about nexus's own readings; rows from before this migration
+    // keep it NULL.
+    sql: "ALTER TABLE run_profiles ADD COLUMN resources_used TEXT CHECK (resources_used IS NULL OR CASE WHEN json_valid(resources_used) THEN json_type(resources_used) = 'array' AND json_array_length(resources_used) > 0 ELSE 0 END);",
+  },
 ];
 
 /** The content schema this nexus reads and writes: the content migration count. A board backup records it, and a restore refuses a higher one. */

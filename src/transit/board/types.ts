@@ -5,6 +5,7 @@
 import type { MachineCapsuleBudget } from "./capacity.js";
 import type { NeedsHumanEntry } from "./needsHuman.js";
 import type { HostLimits } from "../resources/fit.js";
+import type { MemberResources } from "../resources/limitsReached.js";
 
 export interface BoardPaths {
   /** The project directory, resolved. */
@@ -379,10 +380,17 @@ export interface RunProfile {
   leftOutProcesses: number | null;
   /** The most memory those processes held at a sample; null with `leftOutProcesses`, and when no sample could read it. */
   leftOutBytes: number | null;
+  /**
+   * What each session of the run reached of its limits, by roster member, as mur recorded it;
+   * a session with no figures is left out. Null when no session's record gave any, which reads
+   * `not recorded`, and for a run recorded before content schema v17. Independent of `unmeasured`,
+   * which is about nexus's own readings.
+   */
+  resourcesUsed: MemberResources[] | null;
 }
 
 /** The fields a new profile may leave out; absent means null. */
-type OptionalProfileField = "wholeScope" | "peakCoresMilli" | "leftOutProcesses" | "leftOutBytes";
+type OptionalProfileField = "wholeScope" | "peakCoresMilli" | "leftOutProcesses" | "leftOutBytes" | "resourcesUsed";
 
 export type NewRunProfile = Omit<RunProfile, "profileId" | OptionalProfileField> & Partial<Pick<RunProfile, OptionalProfileField>>;
 

@@ -15,7 +15,7 @@ export const TRANSIT_USAGE = `
     $ nexus transit daemon [--project <dir>] [--preset <file>] [--max-capsules auto|<n>] [--interval <secs>]
     $ nexus transit status [--project <dir>] [--preset <file>] [--json]
     $ nexus transit needs  [--project <dir>] [--preset <file>] [--json]
-    $ nexus transit capacity [--project <dir>] [--preset <file>]
+    $ nexus transit capacity [--project <dir>] [--preset <file>] [--json]
     $ nexus transit doctor [--project <dir>] [--preset <file>] [--json]
     $ nexus transit attach <card> [--project <dir>] [--member <name>] [--track <name>]
     $ nexus transit resume <card> [--project <dir>] [--preset <file>] [--track <name>]
@@ -106,6 +106,9 @@ export const TRANSIT_USAGE = `
              profile (measured from its runs' cgroups, or its capsule's caps until 3 runs are measured),
              the peak memory and cores of its measured runs with a suggested memory and CPU limit and the
              --set that applies each, from 1 measured run on, and every card waiting on capacity.
+             limits reached is what mur recorded each stage's runs reached of their limits: the average
+             and largest peak, the limit they had and a suggested one. --json prints that section
+             alone as one document, by stage.
              Reads only. A driver's --max-capsules number is its own and is not visible here.
     doctor   Whether each capsule the preset binds can start on this host: mur doctor --json once per
              capsule, from the folder it runs from, and its verdict for every stage and track that runs it
