@@ -29,7 +29,9 @@ STACK_NS_PREFIX='ns_'
 STACK_SKIP_MARK='\[SKIP[A-Za-z -]*\]'
 
 # One build folder per clone: a shared one makes clones run each other's binaries.
-stack_large() { [ -f Cargo.lock ] && [ "$(grep -c '^name = ' Cargo.lock)" -gt "${RSDLC_SEED_MIN_PACKAGES:-300}" ]; }
+stack_large() { [ -f "${1:-.}/Cargo.lock" ] && [ "$(grep -c '^name = ' "${1:-.}/Cargo.lock")" -gt "${RSDLC_SEED_MIN_PACKAGES:-300}" ]; }   # stack_large [folder]
+# A large workspace builds without debug info, or it outgrows the work folder of a capsule. board.sh calls this for the capsules' own cargo.
+stack_debuginfo() { if stack_large "${1:-.}"; then export CARGO_PROFILE_DEV_DEBUG="${RSDLC_DEBUGINFO:-0}" CARGO_PROFILE_TEST_DEBUG="${RSDLC_DEBUGINFO:-0}"; fi; }   # stack_debuginfo [folder]
 # Follow Nexus's rebase_on_start: it moves the branch but not the clone's origin/<trunk>.
 stack_follow_start_point() {
   local sp; sp="$(git rev-parse -q --verify refs/remotes/nexus-transit/start-point 2>/dev/null)" || return 0
@@ -48,7 +50,7 @@ stack_env() {
     # Some tests write under <checkout>/target even when cargo builds elsewhere.
     [ ! -f Cargo.toml ] || mkdir -p target
     [ -f "$CARGO_TARGET_DIR/CACHEDIR.TAG" ] || printf 'Signature: 8a477f597d28d172789f06886806bc55\n# Cargo build cache of runtime-rust-sdlc.\n' > "$CARGO_TARGET_DIR/CACHEDIR.TAG"
-    if stack_large; then export CARGO_PROFILE_DEV_DEBUG="${RSDLC_DEBUGINFO:-0}" CARGO_PROFILE_TEST_DEBUG="${RSDLC_DEBUGINFO:-0}"; fi
+    stack_debuginfo
   else
     # Jobs and test threads follow the capsule's CPU limit.
     if [ -n "${RSDLC_CAPSULE_JOBS:-}" ]; then
@@ -161,11 +163,10 @@ stack_compile_why() { # stack_compile_why <log>
 stack_fmt() { cargo fmt --all --check 2>&1; }
 # Seeds mur's build cache from the host build, for large workspaces only.
 stack_seed_build_cache() {
-  command -v mur >/dev/null 2>&1 && [ -f Cargo.lock ] && [ -d "${CARGO_TARGET_DIR:-}" ] || return 0
-  [ "$(grep -c '^name = ' Cargo.lock)" -gt "${RSDLC_SEED_MIN_PACKAGES:-300}" ] || return 0
+  command -v mur >/dev/null 2>&1 && stack_large && [ -d "${CARGO_TARGET_DIR:-}" ] || return 0
   stack_forget_members "$CARGO_TARGET_DIR" || { echo "not seeded: could not list the workspace crates, and a seed that holds them can run another clone's binary"; return 0; }
-  # --workdir-max-bytes must match the capsules' workdir_max_bytes.
-  mur build-cache add --lockfile "$PWD/Cargo.lock" --workdir-max-bytes "${RSDLC_WORKDIR_MAX_BYTES:-42949672960}" "$CARGO_TARGET_DIR" 2>&1 | head -n 1
+  # --workdir-max-bytes must match workdir_max_bytes of the builder and the planner.
+  mur build-cache add --lockfile "$PWD/Cargo.lock" --workdir-max-bytes "${RSDLC_WORKDIR_MAX_BYTES:-107374182400}" "$CARGO_TARGET_DIR" 2>&1 | head -n 1
 }
 # Drops workspace fingerprints from the seed, so a capsule never runs another clone's binary.
 stack_forget_members() { # stack_forget_members <target dir>

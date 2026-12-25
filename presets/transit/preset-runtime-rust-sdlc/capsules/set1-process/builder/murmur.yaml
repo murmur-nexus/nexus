@@ -33,7 +33,7 @@ capabilities:
     allow: [HOME, PATH, CLAUDE_CODE_OAUTH_TOKEN, RUSTUP_TOOLCHAIN, RUSTUP_HOME]
   shell:
     allow: [bash, sh, cargo, rustc, git, cc, gcc, collect2, ld, ld.bfd, ld.lld, as, cc1, ar, ranlib, flock, pgrep, ls, cat, grep, find, head, tail, wc, diff, sed, awk, sort, uniq, xargs, sha256sum, mktemp, cut, tr, date, jq, llvm-cov, llvm-profdata, mkdir, cp, mv, rm, touch, tar, dirname, basename, seq, sleep, true, false, test, tee, env, uname, mkfifo, id, chmod, cargo-nextest, "{{ param.extra_programs }}"]
-    baseline_env: [PATH, RUSTUP_TOOLCHAIN, RUSTUP_HOME]
+    baseline_env: [PATH, RUSTUP_TOOLCHAIN, RUSTUP_HOME, CARGO_PROFILE_DEV_DEBUG, CARGO_PROFILE_TEST_DEBUG]
     interpreter_runtime:
       - binary: cargo
         dirs:
@@ -64,7 +64,7 @@ capabilities:
     cpu_seconds: 3600
     cgroup_memory_bytes: "{{ param.build_memory_bytes }}"
     cgroup_cpu_percent: "{{ param.build_cpu_percent }}"
-    workdir_max_bytes: 42949672960
+    workdir_max_bytes: 107374182400
 
 lifecycle:
   shell_stall_secs: 600

@@ -174,6 +174,24 @@ temp folder, so nothing in the project is written. Every later run of that stage
 host that has the file. Each raise writes a `memory-raised` event and a `raised` line to the
 driver's output; neither needs a person.
 
+### When a run reaches its size ceiling
+
+A capsule's size ceiling is its manifest's `capabilities.resources.workdir_max_bytes`. The card's work
+folder and the run's own home and temporary folders count together. mur stops a run that grows past the
+ceiling, with `E-RUN-013`, and the card stalls.
+
+The board then measures the folders directly in the card's work folder, for at most 10 seconds. The
+stall reason names the ceiling, the three largest folders with their sizes, and what to do:
+
+| What the board found | What the reason says to do |
+|---|---|
+| The largest folder is build output, such as cargo's `target/` | Remove it, with the `rm -r` command to run, then `nexus transit retry <n>` |
+| The largest folder is anything else | Look in it and remove what is not needed, then `nexus transit retry <n>` |
+| The work folder holds under half the ceiling | Run `nexus transit retry <n>`: the next run starts with new home and temporary folders. Raise `workdir_max_bytes` in the stage's capsule manifest if it stops there again |
+
+The board removes nothing itself, and never raises this ceiling. A folder that an earlier stage left in the
+work folder counts for every later stage that works there.
+
 ## Where things are kept
 
 Everything Transit keeps for a board lives under `<project>/.nexus/transit/`. The board's process is

@@ -186,6 +186,7 @@ import type { StageReadinessView } from "../readiness/types.js";
 import { boardRunsCost } from "../trace/boardCost.js";
 import { loadCardRunRecords } from "../trace/runs.js";
 import { sweepBuildOutput, type SweepInput } from "./buildOutput.js";
+import { largestFolders, sizeStopOf, sizeStopText } from "./sizeCeiling.js";
 import { CAPPED_EVENT, CapFileError, createCapGate, type CapGate } from "./cap.js";
 import { EVERY_RUN_SOURCE, STAGE_ENTRY_DIRTY_LIMIT, STAGE_ENTRY_EVENT, stageEntryOf } from "./stageEntry.js";
 import {
@@ -392,6 +393,8 @@ interface Flight {
   usage?: RunUsage | null;
   /** What its reap does about a kill at its memory limit, once decided, so a reap that is retried does not decide again. */
   memoryPlan?: MemoryPlan | null;
+  /** What its stall says of the size ceiling it was stopped at, once measured, so a reap that is retried does not measure again. */
+  sizeStop?: string;
   /** Epoch ms, by the engine clock, when it launched. */
   startedAt: number;
   /** Set once its profile has been recorded (or decided against), so a reap that is retried does not record it twice. */
@@ -1125,6 +1128,12 @@ class Engine implements TickEngine {
     }
     const read = await this.reports.read(flight.location!, flight.launched.reportSessionId!);
     let verdict = judgeRun({ runId: id, end, deadlineSecs: flight.deadlineSecs, stage: stage.name, requireReport: stage.requireReport, read });
+    const sizeStop = verdict.outcome === "failed" ? sizeStopOf(end.firstError) : null;
+    if (sizeStop !== null) {
+      const { workspace, number: cardNumber } = flight;
+      flight.sizeStop ??= sizeStopText({ stop: sizeStop, workspace, sizes: workspace === null ? null : await largestFolders(workspace), cardNumber });
+      verdict = { ...verdict, summary: `${flight.sizeStop}. ${verdict.summary}` };
+    }
     const attachments = read.state === "concluded" && read.report.state === "concluded" ? reportAttachments(flight.preset, read.report) : NO_ATTACHMENTS;
     if (verdict.outcome === "success" && stage.postConditions.length > 0) {
       const failures = await checkPostConditions({ conditions: stage.postConditions, deliverables: attachments.deliverables, workspace: flight.workspace });

@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.30.0
+# preset-runtime-rust-sdlc 0.31.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -216,6 +216,30 @@ A memory peak includes cached files, so a build can reach a small limit without 
 for a cold build of a large workspace; give a larger number with `--set route_timeout_secs=<seconds>`
 when Route needs more.
 
+### The size ceiling
+
+mur stops a run when the card's work folder and the run's own home and temporary folders together
+grow past `workdir_max_bytes` of its capsule manifest:
+
+| Capsule | `workdir_max_bytes` |
+|---|---|
+| planner, builder | 107374182400 (100 GiB) |
+| reviewer | 107374182400 (100 GiB) |
+| verifier | 161061273600 (150 GiB) |
+
+These are starting values, set high on purpose. They do not say what a card needs. Lower them from the
+measured peaks of the work folder over many runs. Route tells `mur build-cache add` the builder's and the
+planner's value; when you change it, set `RSDLC_WORKDIR_MAX_BYTES` to the same number in the environment of
+`board.sh start`.
+
+When a run is stopped there, the card stalls. The reason names the ceiling and the largest folders in the
+card's work folder. nexus removes nothing itself. To go on:
+
+1. Remove the folder the reason names. When it is build output, the reason has the `rm -r` command.
+2. Run `nexus transit retry <n>`.
+
+A `target/` that an earlier stage left in the clone counts too.
+
 ## Extra programs
 
 `extra_programs` lets the Build, Review and Verify capsules run more programs, by name. Plan and Ship
@@ -262,7 +286,22 @@ have to the `MISSING` line. On a machine without `dpkg-query` they add nothing.
 
 ## Build output
 
-A cargo build can take many gigabytes, so the board removes what nothing reuses.
+A cargo build can take many gigabytes. On a large workspace the board builds without debug info, and
+everywhere it removes what nothing reuses.
+
+A workspace is large when its `Cargo.lock` holds more than 300 packages. For the cargo that Plan and Build
+start themselves, `board.sh start` decides this once, from the `Cargo.lock` in the project's checkout at
+that moment. When the workspace is large, it exports `CARGO_PROFILE_DEV_DEBUG=0` and
+`CARGO_PROFILE_TEST_DEBUG=0`, and the manifests of the builder and the planner let their commands receive
+the two. For a smaller workspace it sets neither. Route and the other scripts make the same test in the
+card's clone. Start the board again when the project grows past the limit.
+
+Two variables in the environment of `board.sh start` change this:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `RSDLC_DEBUGINFO` | `0` | The debug info level a large workspace builds with, a number: `0`, `1` or `2` |
+| `RSDLC_SEED_MIN_PACKAGES` | `300` | A workspace with more packages than this is large. It also decides whether Route fills mur's build cache |
 
 Removed:
 
