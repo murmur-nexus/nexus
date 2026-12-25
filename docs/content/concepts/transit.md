@@ -189,8 +189,11 @@ stall reason names the ceiling, the three largest folders with their sizes, and 
 | The largest folder is anything else | Look in it and remove what is not needed, then `nexus transit retry <n>` |
 | The work folder holds under half the ceiling | Run `nexus transit retry <n>`: the next run starts with new home and temporary folders. Raise `workdir_max_bytes` in the stage's capsule manifest if it stops there again |
 
-The board removes nothing itself, and never raises this ceiling. A folder that an earlier stage left in the
-work folder counts for every later stage that works there.
+The board never raises this ceiling, and removes nothing because of it. On a stage with
+[`remove_build_output`](../reference/preset.md#removing-a-stages-build-output-remove_build_output) and a
+`tmpdir` workspace, build output goes when any run ends: a `target/` the reason names is already gone, so
+run only the `retry`. A folder that an earlier stage left in the work folder counts for every later stage
+that works there.
 
 ## Where things are kept
 
