@@ -9,84 +9,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { cgroupReader, cgroupMountPoint, murmurScopePid, probeMeasurement } from "../src/transit/resources/index.js";
-
-interface Proc {
-  pid: number;
-  ppid: number;
-  /** `0::<path>`, or the whole file when `raw`. */
-  cgroup: string;
-  raw?: boolean;
-  comm?: string;
-  /** Written NUL-separated to `<proc>/<pid>/cmdline` when given. */
-  cmdline?: string[];
-  /** Written to `<proc>/<pid>/comm` when given (`comm` above only names the process in `stat`). */
-  commFile?: string;
-}
-
-interface Group {
-  path: string;
-  current?: number;
-  peak?: number | null;
-  usageUsec?: number;
-  /** Written to `memory.events` with its `oom_kill` line when given; a string is the whole file. */
-  events?: number | string;
-}
-
-function fixture(procs: Proc[], groups: Group[]): { procRoot: string; cgroupRoot: string } {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-cgroup-"));
-  const procRoot = path.join(root, "proc");
-  const cgroupRoot = path.join(root, "cgroup");
-  fs.mkdirSync(procRoot, { recursive: true });
-  fs.mkdirSync(cgroupRoot, { recursive: true });
-  for (const g of groups) {
-    const dir = path.join(cgroupRoot, g.path);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "memory.current"), `${g.current ?? 0}\n`);
-    if (g.peak !== null) fs.writeFileSync(path.join(dir, "memory.peak"), `${g.peak ?? g.current ?? 0}\n`);
-    fs.writeFileSync(path.join(dir, "cpu.stat"), `usage_usec ${g.usageUsec ?? 0}\nuser_usec 0\nsystem_usec 0\n`);
-    if (g.events !== undefined) {
-      const text = typeof g.events === "string" ? g.events : `low 0\nhigh 0\nmax 3\noom 1\noom_kill ${g.events}\noom_group_kill 0\n`;
-      fs.writeFileSync(path.join(dir, "memory.events"), text);
-    }
-  }
-  const members = new Map<string, number[]>();
-  for (const p of procs) {
-    const dir = path.join(procRoot, String(p.pid));
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "stat"), `${p.pid} (${p.comm ?? "proc"}) S ${p.ppid} ${p.pid} ${p.pid} 0 -1 4194560\n`);
-    fs.writeFileSync(path.join(dir, "cgroup"), p.raw ? p.cgroup : `0::${p.cgroup}\n`);
-    if (p.cmdline !== undefined) fs.writeFileSync(path.join(dir, "cmdline"), p.cmdline.map((arg) => `${arg}\0`).join(""));
-    if (p.commFile !== undefined) fs.writeFileSync(path.join(dir, "comm"), `${p.commFile}\n`);
-    if (!p.raw) members.set(p.cgroup, [...(members.get(p.cgroup) ?? []), p.pid]);
-  }
-  for (const g of groups) {
-    const pids = members.get(g.path) ?? [];
-    fs.writeFileSync(path.join(cgroupRoot, g.path, "cgroup.procs"), pids.map((p) => `${p}\n`).join(""));
-  }
-  return { procRoot, cgroupRoot };
-}
-
-const APP = "/user.slice/user-1000.slice/user@1000.service/app.slice";
-
-/** The host around a run: init, the nexus driver that launched it, and a stranger in a sibling scope. */
-function host(): { procs: Proc[]; groups: Group[] } {
-  return {
-    procs: [
-      { pid: 1, ppid: 0, cgroup: "/init.scope" },
-      { pid: 10, ppid: 1, cgroup: `${APP}/nexus.scope`, comm: "node" },
-      { pid: 50, ppid: 1, cgroup: `${APP}/other.scope`, comm: "editor" },
-    ],
-    groups: [
-      { path: "/init.scope" },
-      { path: "/user.slice" },
-      { path: "/user.slice/user-1000.slice" },
-      { path: "/user.slice/user-1000.slice/user@1000.service" },
-      { path: APP },
-      { path: `${APP}/nexus.scope` },
-      { path: `${APP}/other.scope`, current: 7e9 },
-    ],
-  };
-}
+import { APP, fixture, host, ownScopeRun, type Group, type Proc } from "./support/cgroupFixture.js";
 
 test("a capsule's runtime and harness in the supervisor leaf and its shell in the session scope measure as the whole transient scope", () => {
   const h = host();
@@ -302,26 +225,6 @@ test("murmurScopePid reads the pid a Murmur transient scope is named for, and no
   for (const [name, pid] of cases) assert.equal(murmurScopePid(name), pid, name);
 });
 
-/** A run in its own Murmur scope: `mur` (child of the driver), its harness and shell, and a helper reparented to init. */
-function ownScopeRun(murPid: number, extra: Partial<Group> = {}): { procs: Proc[]; groups: Group[]; scope: string } {
-  const scope = `${APP}/murmur-${murPid}-0.scope`;
-  return {
-    scope,
-    procs: [
-      { pid: murPid, ppid: 10, cgroup: `${scope}/murmur-supervisor`, comm: "mur", cmdline: ["mur", "run", "--json"] },
-      { pid: murPid + 1, ppid: murPid, cgroup: `${scope}/murmur-supervisor`, comm: "claude" },
-      { pid: murPid + 2, ppid: murPid + 1, cgroup: `${scope}/murmur-ses_x-${murPid}-0`, comm: "sh" },
-      // The session's namespace holder: forked by a creator child of mur that exited, so its parent is init.
-      { pid: murPid + 18, ppid: 1, cgroup: `${scope}/murmur-supervisor`, comm: "mur-pidns-init", cmdline: ["mur", "run", "--json"] },
-    ],
-    groups: [
-      { path: scope, current: 1_500_000_000, peak: 1_800_000_000, usageUsec: 5_000_000, ...extra },
-      { path: `${scope}/murmur-supervisor`, current: 1_400_000_000, peak: 1_700_000_000, usageUsec: 4_000_000 },
-      { path: `${scope}/murmur-ses_x-${murPid}-0`, current: 100_000_000, peak: 200_000_000, usageUsec: 1_000_000 },
-    ],
-  };
-}
-
 test("own scope with a helper: a supervisor-leaf pid outside mur's tree does not stop the run's own scope being counted whole", () => {
   const h = host();
   const run = ownScopeRun(100);
@@ -464,4 +367,166 @@ test("oomKills: each unit's memory.events oom_kill, and a unit without the file 
   const plain = cgroupReader(none).sample([300]);
   assert.ok(plain.gone !== true && plain.measured);
   assert.equal("oomKills" in plain, false);
+});
+
+/** The unit of the board's daemon. */
+const SERVICE = `${APP}/nexus-transit-b.service`;
+const DAEMON_REFUSAL = `cgroup ${SERVICE} also holds pid 10 (node nexus transit daemon), which is not part of this run`;
+
+/**
+ * The daemon (pid 10) and, in its group, the `mur run --roster` it launched (pid 90, 45_056_000
+ * bytes resident). `under` makes a run of ownScopeRun a member of pid 90's.
+ */
+function daemonHost(launcher: Partial<Proc> = {}): { procs: Proc[]; groups: Group[]; under(run: { procs: Proc[] }): Proc[] } {
+  const h = host();
+  return {
+    procs: [
+      ...h.procs.filter((p) => p.pid !== 10),
+      { pid: 10, ppid: 1, cgroup: SERVICE, comm: "node", cmdline: ["node", "nexus", "transit", "daemon"], rssKb: 900_000 },
+      { pid: 90, ppid: 10, cgroup: SERVICE, comm: "mur", rssKb: 44_000, ...launcher },
+    ],
+    groups: [...h.groups, { path: SERVICE, current: 6e9, peak: 8e9, usageUsec: 90_000_000 }],
+    under: (run) => run.procs.map((p) => (p.ppid === 10 ? { ...p, ppid: 90 } : p)),
+  };
+}
+
+const LEFT_OUT = { processes: 1, memoryBytes: 45_056_000 };
+
+test("the launching mur in the daemon's group: the run is measured from its capsule's scope alone, and says what it left out", () => {
+  const d = daemonHost();
+  const run = ownScopeRun(100, { events: 1 });
+  const f = fixture([...d.procs, ...d.under(run)], [...d.groups, ...run.groups]);
+  const expected = {
+    measured: true,
+    memoryCurrentBytes: 1_500_000_000,
+    memoryPeakBytes: 1_800_000_000,
+    cpuUsec: 5_000_000,
+    units: [run.scope],
+    wholeScopes: [run.scope],
+    oomKills: { [run.scope]: 1 },
+    leftOut: LEFT_OUT,
+  };
+  assert.deepEqual(cgroupReader(f).sample([90]), expected);
+  assert.deepEqual(cgroupReader(f).sample([90], { fromScopes: true }), expected, "fromScopes changes nothing while a scope is left");
+});
+
+test("the launching mur in the daemon's group, the capsule's scope below that group: measured the same", () => {
+  const d = daemonHost();
+  const run = ownScopeRun(100);
+  const below = (cgroup: string): string => cgroup.replace(APP, SERVICE);
+  const f = fixture(
+    [...d.procs, ...d.under(run).map((p) => ({ ...p, cgroup: below(p.cgroup) }))],
+    [...d.groups, ...run.groups.map((g) => ({ ...g, path: below(g.path) }))],
+  );
+  assert.deepEqual(cgroupReader(f).sample([90]), {
+    measured: true,
+    memoryCurrentBytes: 1_500_000_000,
+    memoryPeakBytes: 1_800_000_000,
+    cpuUsec: 5_000_000,
+    units: [below(run.scope)],
+    wholeScopes: [below(run.scope)],
+    leftOut: LEFT_OUT,
+  });
+});
+
+test("the launching mur in the daemon's group, two members in two scopes: the sum of both", () => {
+  const d = daemonHost();
+  const a = ownScopeRun(100);
+  const b = ownScopeRun(200, { current: 2e8, peak: 3e8, usageUsec: 700_000 });
+  const f = fixture([...d.procs, ...d.under(a), ...d.under(b)], [...d.groups, ...a.groups, ...b.groups]);
+  assert.deepEqual(cgroupReader(f).sample([90]), {
+    measured: true,
+    memoryCurrentBytes: 1_700_000_000,
+    memoryPeakBytes: 2_100_000_000,
+    cpuUsec: 5_700_000,
+    units: [a.scope, b.scope],
+    wholeScopes: [a.scope, b.scope],
+    leftOut: LEFT_OUT,
+  });
+});
+
+test("the launching mur in the root group: measured from its capsule's scope, and refused without one", () => {
+  const d = daemonHost({ cgroup: "/" });
+  const run = ownScopeRun(100);
+  const f = fixture([...d.procs, ...d.under(run)], [...d.groups, ...run.groups]);
+  assert.deepEqual(cgroupReader(f).sample([90]), {
+    measured: true,
+    memoryCurrentBytes: 1_500_000_000,
+    memoryPeakBytes: 1_800_000_000,
+    cpuUsec: 5_000_000,
+    units: [run.scope],
+    wholeScopes: [run.scope],
+    leftOut: LEFT_OUT,
+  });
+  assert.deepEqual(cgroupReader(fixture(d.procs, d.groups)).sample([90]), { measured: false, reason: "pid 90 of this run is in the root cgroup" });
+});
+
+test("a run in the daemon's group with no scope is refused; one measured from its scopes before is gone", () => {
+  const d = daemonHost();
+  const reader = cgroupReader(fixture(d.procs, d.groups));
+  assert.deepEqual(reader.sample([90]), { measured: false, reason: DAEMON_REFUSAL });
+  assert.deepEqual(reader.sample([90], { fromScopes: false }), { measured: false, reason: DAEMON_REFUSAL });
+  assert.deepEqual(reader.sample([90], { fromScopes: true }), { gone: true });
+});
+
+test("leftOut.memoryBytes is null when no process left out has a status file, and sums those that do", () => {
+  const run = ownScopeRun(100);
+  const leftOutWith = (launcher: Partial<Proc>, more: Proc[] = []): unknown => {
+    const d = daemonHost(launcher);
+    const sample = cgroupReader(fixture([...d.procs, ...d.under(run), ...more], [...d.groups, ...run.groups])).sample([90]);
+    assert.ok(sample.gone !== true && sample.measured, JSON.stringify(sample));
+    return sample.leftOut;
+  };
+  assert.deepEqual(leftOutWith({ rssKb: undefined }), { processes: 1, memoryBytes: null });
+  assert.deepEqual(
+    leftOutWith({}, [
+      { pid: 91, ppid: 90, cgroup: SERVICE, rssKb: 1_000 },
+      { pid: 92, ppid: 90, cgroup: SERVICE },
+    ]),
+    { processes: 3, memoryBytes: 45_000 * 1024 },
+  );
+});
+
+test("two runs launched by one daemon: each is measured from its own scope alone", () => {
+  const d = daemonHost();
+  const a = ownScopeRun(100);
+  const b = ownScopeRun(200, { current: 2e8, peak: 3e8, usageUsec: 700_000 });
+  const second: Proc = { pid: 95, ppid: 10, cgroup: SERVICE, comm: "mur", rssKb: 10_000 };
+  const f = fixture(
+    [...d.procs, second, ...d.under(a), ...b.procs.map((p) => (p.ppid === 10 ? { ...p, ppid: 95 } : p))],
+    [...d.groups, ...a.groups, ...b.groups],
+  );
+  const reader = cgroupReader(f);
+  assert.deepEqual(reader.sample([90]), {
+    measured: true,
+    memoryCurrentBytes: 1_500_000_000,
+    memoryPeakBytes: 1_800_000_000,
+    cpuUsec: 5_000_000,
+    units: [a.scope],
+    wholeScopes: [a.scope],
+    leftOut: LEFT_OUT,
+  });
+  assert.deepEqual(reader.sample([95]), {
+    measured: true,
+    memoryCurrentBytes: 2e8,
+    memoryPeakBytes: 3e8,
+    cpuUsec: 700_000,
+    units: [b.scope],
+    wholeScopes: [b.scope],
+    leftOut: { processes: 1, memoryBytes: 10_240_000 },
+  });
+});
+
+test("a run with a scope is still refused when the group it shares holds another run's scope", () => {
+  const d = daemonHost();
+  const run = ownScopeRun(100);
+  const other = `${SERVICE}/murmur-300-0.scope`;
+  const f = fixture(
+    [...d.procs, ...d.under(run), { pid: 300, ppid: 1, cgroup: other, comm: "mur" }],
+    [...d.groups, ...run.groups, { path: other, current: 5e8 }],
+  );
+  assert.deepEqual(cgroupReader(f).sample([90]), {
+    measured: false,
+    reason: `cgroup ${SERVICE} holds ${other}, the scope of pid 300, which is not part of this run`,
+  });
 });

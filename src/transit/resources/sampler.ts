@@ -11,6 +11,10 @@ import { errorMessage } from "../../util.js";
 // outside the run's tree joined its cgroups (a shell command's daemonized
 // child, reparented away), so the earlier, smaller readings miss what came
 // after, and a profile taken from them would expect too little.
+//
+// A run measured from its Murmur scopes alone, the launching mur left out, is
+// asked for with `fromScopes` from then on: its scopes go away before that mur
+// ends, and a sample taken in between is then gone, not unmeasured.
 
 /** How often a running capsule's cgroups are read. */
 export const SAMPLE_EVERY_MS = 5000;
@@ -44,6 +48,12 @@ export interface RunUsage {
    * Summed over every unit seen; null when no sample read the counter.
    */
   oomKills: number | null;
+  /**
+   * The run's processes outside its own Murmur scopes, which the figures do not count: the
+   * most of them, and the most memory they held, each over the measured samples on its own.
+   * Null when no measured sample left any out.
+   */
+  leftOut: { processes: number; memoryBytes: number | null } | null;
   samples: number;
 }
 
@@ -66,6 +76,7 @@ interface Tracked {
   coresFrom: { at: number; cpuUsec: number; units: readonly string[] } | null;
   /** Per unit, the first and the largest `oom_kill` seen, and whether a sample counted it as the run's whole scope. */
   oom: Map<string, { first: number; largest: number; whole: boolean }>;
+  leftOut: { processes: number; memoryBytes: number | null } | null;
   samples: number;
 }
 
@@ -121,6 +132,7 @@ function usageOf(t: Tracked): RunUsage {
     wholeScope: t.measured ? t.wholeScope : null,
     peakCores: t.peakCores,
     oomKills: oomKillsOf(t),
+    leftOut: t.leftOut,
     samples: t.samples,
   };
 }
@@ -156,6 +168,7 @@ export class RunSampler {
       peakCores: null,
       coresFrom: null,
       oom: new Map(),
+      leftOut: null,
       samples: 0,
     };
     this.runs.set(key, tracked);
@@ -200,7 +213,7 @@ export class RunSampler {
   private sampleOne(key: string, t: Tracked): void {
     let sample;
     try {
-      sample = this.reader.sample(t.pids);
+      sample = t.leftOut === null ? this.reader.sample(t.pids) : this.reader.sample(t.pids, { fromScopes: true });
     } catch (err) {
       sample = { measured: false as const, reason: `the run's cgroups could not be read: ${errorMessage(err)}` };
     }
@@ -216,6 +229,14 @@ export class RunSampler {
       if (sample.memoryCurrentBytes > top) t.rises.push({ at, current: sample.memoryCurrentBytes });
       t.current = sample.memoryCurrentBytes;
       if (sample.wholeScopes.length > 0) t.wholeScope = true;
+      if (sample.leftOut !== undefined) {
+        const { processes, memoryBytes } = sample.leftOut;
+        const most = t.leftOut?.memoryBytes ?? null;
+        t.leftOut = {
+          processes: Math.max(t.leftOut?.processes ?? 0, processes),
+          memoryBytes: memoryBytes === null ? most : Math.max(most ?? 0, memoryBytes),
+        };
+      }
       for (const [unit, kills] of Object.entries(sample.oomKills ?? {})) {
         const whole = sample.wholeScopes.includes(unit);
         const seen = t.oom.get(unit);

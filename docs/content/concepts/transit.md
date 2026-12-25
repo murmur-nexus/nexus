@@ -108,16 +108,23 @@ helper processes, such as the session's namespace holder `mur-pidns-init`, so th
 include them. `nexus transit capacity` says which runs were counted this way. A scope named after a
 process outside the run belongs to another run and is never counted.
 
+The `mur` that launched the run starts each capsule as a `mur` of its own, in a scope of its own, and
+stays in the control group of the daemon. The daemon's memory is not the run's, so the driver then
+counts the capsules' scopes alone and leaves the launching `mur` out. `nexus transit capacity` says in
+how many runs it was left out, and the most memory it held at a reading. A capsule's scope ends a
+little before that `mur` does, which does not change what was measured.
+
 A run is recorded as unmeasured, with a reason, when:
 
 - the host has no cgroup v2, or its kernel has no `memory.peak` (Linux before 5.19);
-- a cgroup the run sits in, outside a scope of its own, also holds a process that is not part of
+- the run has no scope of its own, and a cgroup it sits in also holds a process that is not part of
   the run. One cause is a command the capsule ran that put itself in the background: it leaves the
   run's process tree but stays in its cgroup. The reason names that process's command, or `exited`
   if it is gone:
   `cgroup <path> also holds pid <n> (<command>), which is not part of this run`;
-- the run's own scope holds another run's scope:
-  `cgroup <scope> holds <other scope>, the scope of pid <n>, which is not part of this run`.
+- a cgroup the run sits in belongs to another run's scope, or holds one, whether or not the run has a
+  scope of its own. The reason is the one above, or
+  `cgroup <path> holds <other scope>, the scope of pid <n>, which is not part of this run`.
 
 A run that gets no scope of its own stays in the daemon's control group, so it is unmeasured.
 `nexus transit target provision` starts the daemon

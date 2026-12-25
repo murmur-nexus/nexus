@@ -42,6 +42,11 @@ export function formatGB(bytes: number): string {
   return `${(Math.max(0, bytes) / 1e9).toFixed(1)} GB`;
 }
 
+/** `<bytes / 1e6, rounded> MB`; a negative count prints as 0 MB. */
+export function formatMB(bytes: number): string {
+  return `${Math.max(0, Math.round(bytes / 1e6))} MB`;
+}
+
 /** `<n> GiB` or `<n> MiB` for an exact multiple of 2^30 or 2^20, else `formatGB`. */
 export function formatSize(bytes: number): string {
   if (bytes > 0 && bytes % 2 ** 30 === 0) return `${bytes / 2 ** 30} GiB`;

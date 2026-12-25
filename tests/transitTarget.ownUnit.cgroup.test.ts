@@ -1,7 +1,8 @@
 // 96117c75: the board's daemon in a real systemd user unit of its own. Capsule memory is
 // measured there: Build's stand-in, in a scope named as mur names a run's, is counted by
 // `nexus transit capacity`, and its kill at the `auto` limit is seen in its control group and
-// writes the learned limit. A run left in the daemon's own group is not measured. Arguments,
+// writes the learned limit. So it is when the process that launched the capsule stays in the
+// daemon's group, as `mur run --roster` does. A run left in the daemon's own group is not measured. Arguments,
 // folder and environment reach the daemon unchanged. The host is the real one, but for
 // `loginctl`, which answers that the user lingers. The daemon is tests/support/unitDaemon.ts:
 // no mur and no model. Skips, naming why, on a host without a user manager or cgroup v2.
@@ -124,6 +125,28 @@ test("a run under a daemon in its own unit is measured, and its kill at the auto
   process.kill(pid, "SIGTERM");
   assert.equal(await stopDaemonUnit({ board, project }), "gone", "it ends by itself, its run drained");
   assert.equal(fs.existsSync(path.join("/sys/fs/cgroup", group)), false);
+});
+
+test("a run whose launching process stays in the daemon's group is measured from its capsule's scope, and its kill writes a learned limit", { timeout: 40_000 }, async (t) => {
+  if (skip !== null) return t.skip(skip);
+  const project = await installedProject("own-unit-member", { installGiB: 2 });
+  made.push(project);
+  const board = newBoard();
+  const { opts, started, file } = await start(board, project, "member");
+  const running = await seen(file, opts.logFile, (s) => s.phase !== undefined);
+  assert.equal(controlGroupOf("/proc", running.run), controlGroupOf("/proc", started.pid!), "the launched process stays in the daemon's group");
+  const ended = await seen(file, opts.logFile, (s) => s.phase === "ended");
+  assert.deepEqual(ended.limits, [512 * MiB, GiB], "Build runs again at the raised limit");
+
+  const out = await capacity(project);
+  assert.match(out, /\n {2}Build .*\(1 of 3 runs measured\).*; mur's own launching process not counted in 1 run \(outside the scope, up to \d+ MB\)/, out);
+  const suggested = out.slice(out.indexOf("suggested limits"), out.indexOf("learned limits"));
+  assert.match(suggested, /\n {2}Build {2}measured in 1 run: peak \d/, out);
+  const learned = JSON.parse(fs.readFileSync(transitPath(project, LEARNED_LIMITS_FILE), "utf8"));
+  assert.deepEqual(learned.memory.Build["mr-builder"], { limitBytes: 1073741824, reachedBytes: 536870912 });
+
+  process.kill(started.pid!, "SIGTERM");
+  assert.equal(await stopDaemonUnit({ board, project }), "gone", "it ends by itself, its run drained");
 });
 
 test("a run left in the daemon's own control group is not measured", { timeout: 30_000 }, async (t) => {

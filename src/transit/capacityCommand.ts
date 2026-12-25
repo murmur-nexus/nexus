@@ -18,6 +18,7 @@ import {
   capsuleKeyOf,
   expectedDemand,
   formatGB,
+  formatMB,
   formatSize,
   hostMostMemoryBytes,
   learnedLimitsFile,
@@ -68,6 +69,17 @@ function seconds(ms: number): string {
 
 /** What a whole Murmur scope holds besides the run's own process tree. */
 const HELPERS = "the supervisor's helper processes";
+
+/** `; ` and what the measured runs' figures do not count: their processes outside their own Murmur scopes. Empty when no run left any out. */
+function leftOutText(measured: readonly RunProfile[]): string {
+  const runs = measured.filter((p) => p.leftOutProcesses !== null);
+  if (runs.length === 0) return "";
+  const most = Math.max(...runs.map((p) => p.leftOutProcesses!));
+  const bytes = runs.map((p) => p.leftOutBytes).filter((b) => b !== null);
+  const who = most === 1 ? "mur's own launching process" : `up to ${most} processes of the run, mur's own launching one among them,`;
+  const held = bytes.length === 0 ? "" : `, up to ${formatMB(Math.max(...bytes))}`;
+  return `; ${who} not counted in ${runs.length} run${runs.length === 1 ? "" : "s"} (outside the scope${held})`;
+}
 
 /** A stage address with the newest rows its present capsule recorded there; `capsule` is null for a script. */
 interface AddressProfiles {
@@ -128,7 +140,7 @@ function profileLines(stages: readonly AddressProfiles[]): string[] {
             ? `, each counted as its whole Murmur scope with ${HELPERS}`
             : `, ${whole} counted as their whole Murmur scope with ${HELPERS}`;
       lines.push(
-        `  ${address}  measured from ${demand.measuredRuns} runs${counted}: peak ${formatGB(demand.memoryBytes)}, ${demand.cores.toFixed(1)} cores, ${ramp}, ${spacing}`,
+        `  ${address}  measured from ${demand.measuredRuns} runs${counted}: peak ${formatGB(demand.memoryBytes)}, ${demand.cores.toFixed(1)} cores, ${ramp}, ${spacing}${leftOutText(measuredProfiles)}`,
       );
       continue;
     }
@@ -137,6 +149,7 @@ function profileLines(stages: readonly AddressProfiles[]): string[] {
     if (whole > 0) {
       text += whole === 1 ? `; 1 measured run counted as its whole Murmur scope with ${HELPERS}` : `; ${whole} measured runs counted as their whole Murmur scope with ${HELPERS}`;
     }
+    text += leftOutText(measuredProfiles);
     const lastUnmeasured = profiles.find((p) => p.unmeasured !== null);
     if (lastUnmeasured !== undefined) text += `; last unmeasured: ${lastUnmeasured.unmeasured}`;
     if (demand.note !== undefined) text += `; ${demand.note}`;
@@ -258,7 +271,7 @@ export async function runCapacityCommand(args: readonly string[], io: TransitCli
     const measurement = probeMeasurement();
     out.push(
       measurement.available
-        ? "  measurement  runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included"
+        ? "  measurement  runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included; mur's own launching process is not counted when it runs outside that scope"
         : `  measurement  unavailable: ${measurement.reason}; expected peaks are each capsule's caps`,
     );
     out.push("  a driver's --max-capsules number is its own and is not shown here");

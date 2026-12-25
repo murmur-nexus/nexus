@@ -371,10 +371,20 @@ export interface RunProfile {
    * content schema v15.
    */
   peakCoresMilli: number | null;
+  /**
+   * The most processes of the measured run at a sample that its figures do not count, because
+   * they were outside its own Murmur scopes. Null for an unmeasured run, for one that left none
+   * out, and for a run recorded before content schema v16.
+   */
+  leftOutProcesses: number | null;
+  /** The most memory those processes held at a sample; null with `leftOutProcesses`, and when no sample could read it. */
+  leftOutBytes: number | null;
 }
 
-/** `wholeScope` and `peakCoresMilli` absent mean null. */
-export type NewRunProfile = Omit<RunProfile, "profileId" | "wholeScope" | "peakCoresMilli"> & { wholeScope?: boolean | null; peakCoresMilli?: number | null };
+/** The fields a new profile may leave out; absent means null. */
+type OptionalProfileField = "wholeScope" | "peakCoresMilli" | "leftOutProcesses" | "leftOutBytes";
+
+export type NewRunProfile = Omit<RunProfile, "profileId" | OptionalProfileField> & Partial<Pick<RunProfile, OptionalProfileField>>;
 
 export interface ExpiredLease {
   cardId: string;

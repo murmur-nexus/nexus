@@ -54,20 +54,27 @@ export interface ScopeLauncherOptions {
   /**
    * The stand-in's control group. `transient` (default): a scope systemd names. `murmur`: one
    * named as mur names a run's, `murmur-<pid>-0.scope` for the run's own pid. `none`: the
-   * launching process's own group, with no memory limit.
+   * launching process's own group, with no memory limit. `member`: as `mur run --roster` runs
+   * a member. The launched `sh` stays in the launching process's group, the stand-in is its
+   * child in `murmur-<pid>-0.scope` for the child's pid, and the `sh` ends a second after it.
    */
-  scope?: "transient" | "murmur" | "none";
+  scope?: StandInScope;
 }
 
-/** The argv that runs the stand-in; every form execs, so the child's pid is the stand-in's. */
-function standInArgv(scope: "transient" | "murmur" | "none", bytes: number): string[] {
+type StandInScope = "transient" | "murmur" | "none" | "member";
+
+const IN_MURMUR_SCOPE = 'exec systemd-run --user --scope --unit="murmur-$$-0.scope" "$@"';
+
+/** The argv that runs the stand-in; every form but `member` execs, so the child's pid is the stand-in's. */
+function standInArgv(scope: StandInScope, bytes: number): string[] {
   const standIn = [process.execPath, STAND_IN];
   if (scope === "none") return standIn;
   // OOMPolicy=continue: systemd's default for a scope stops the whole unit once the kernel
   // kills a process in it, which would end the stand-in before it reports the kill.
   const limits = ["--quiet", "-p", `MemoryMax=${bytes}`, "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue"];
   if (scope === "transient") return ["systemd-run", "--user", "--scope", ...limits, ...standIn];
-  return ["sh", "-c", 'exec systemd-run --user --scope --unit="murmur-$$-0.scope" "$@"', "sh", ...limits, ...standIn];
+  if (scope === "member") return ["sh", "-c", `sh -c '${IN_MURMUR_SCOPE}' sh "$@"; code=$?; sleep 1; exit $code`, "sh", ...limits, ...standIn];
+  return ["sh", "-c", IN_MURMUR_SCOPE, "sh", ...limits, ...standIn];
 }
 
 /**

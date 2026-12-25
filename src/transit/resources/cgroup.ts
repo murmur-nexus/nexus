@@ -20,6 +20,15 @@ import { cgroupMountPoint, cgroupV2Path } from "./host.js";
 // other pid is another run's and is never counted; a run's scope holding one is
 // unmeasured. Everywhere else no name is assumed.
 //
+// The mur that launched the run may sit outside those scopes, in a cgroup it
+// shares with processes that are not the run's: `mur run --roster` stays in its
+// launcher's cgroup, and each capsule is a child mur in a scope of its own. The
+// run is then measured from its scopes alone, and the sample says what of the
+// run it left out. It is still refused when it has no scope, or when a shared
+// cgroup is, is inside, or holds a scope named for a pid outside the run. Its
+// scopes go away before the launching mur ends, so a caller that has measured
+// it from them asks with `fromScopes`, and none left then reads as gone.
+//
 // The second condition matters when a run is alone under a long-lived parent
 // (systemd's app.slice, say): the parent's subtree then holds only the run's
 // processes, but its cpu.stat and memory.peak carry every cgroup that was ever
@@ -49,11 +58,16 @@ export type CgroupSample =
        * file or line is absent is left out, and the key is absent when every unit is.
        */
       oomKills?: Readonly<Record<string, number>>;
+      /** The run's processes outside its own Murmur scopes, which the figures do not count; absent when none was left out. */
+      leftOut?: { processes: number; memoryBytes: number | null };
     };
 
 export interface CgroupReader {
-  /** One reading of the run whose process tree starts at `rootPids`. */
-  sample(rootPids: readonly number[]): CgroupSample;
+  /**
+   * One reading of the run whose process tree starts at `rootPids`. `fromScopes`: the run was
+   * measured from its scopes alone before, so with none left its capsules have ended.
+   */
+  sample(rootPids: readonly number[], opts?: { fromScopes?: boolean }): CgroupSample;
 }
 
 export interface CgroupReaderOptions {
@@ -91,6 +105,12 @@ function readNumber(file: string): number | null {
 function oomKillsIn(events: string | null): number | null {
   const match = events === null ? null : /^oom_kill\s+(\d+)/m.exec(events);
   return match === null ? null : Number(match[1]);
+}
+
+/** The `VmRSS` line of a /proc/<pid>/status file, in bytes; null when there is none. */
+function residentBytes(status: string | null): number | null {
+  const match = status === null ? null : /^VmRSS:\s+(\d+)\s+kB/m.exec(status);
+  return match === null ? null : Number(match[1]) * 1024;
 }
 
 function usageUsec(cpuStat: string | null): number {
@@ -157,7 +177,7 @@ export function cgroupReader(opts: CgroupReaderOptions = {}): CgroupReader {
   };
 
   return {
-    sample(rootPids) {
+    sample(rootPids, sampleOpts = {}) {
       const parents = ppids();
       const alive = rootPids.filter((pid) => parents.has(pid));
       if (alive.length === 0) return { gone: true };
@@ -233,6 +253,14 @@ export function cgroupReader(opts: CgroupReaderOptions = {}): CgroupReader {
         }
         return null;
       };
+      // Whether `cgroup` is, or is inside, a scope named for a pid outside the tree.
+      const inOtherScope = (cgroup: string): boolean => {
+        for (let at = cgroup; at !== "/"; at = parentOf(at)) {
+          const pid = murmurScopePid(path.posix.basename(at));
+          if (pid !== null && !tree.has(pid)) return true;
+        }
+        return false;
+      };
       // A cgroup in the subtree of `cgroup` named as the scope of a pid outside the tree, with that pid.
       const otherScopeIn = (cgroup: string): { scope: string; pid: number } | null => {
         for (const child of subgroups(cgroup)) {
@@ -244,15 +272,24 @@ export function cgroupReader(opts: CgroupReaderOptions = {}): CgroupReader {
         return null;
       };
 
-      const units = new Set<string>();
+      let units = new Set<string>();
       const scopes = new Set<string>();
+      // Why the run cannot be measured whole: the first reason met.
+      let refusal: string | null = null;
+      // The run's pids outside its scopes, and the cgroups they share with other processes, each with its refusal.
+      const outside: number[] = [];
+      const shared = new Map<string, string>();
       for (const pid of [...tree].sort((a, b) => a - b)) {
         const text = readText(path.join(procRoot, String(pid), "cgroup"));
         // Exited since the scan.
         if (text === null) continue;
         const own = cgroupV2Path(text);
         if (own === null) return { measured: false, reason: "no cgroup v2 hierarchy" };
-        if (own === "/") return { measured: false, reason: `pid ${pid} of this run is in the root cgroup` };
+        if (own === "/") {
+          refusal ??= `pid ${pid} of this run is in the root cgroup`;
+          outside.push(pid);
+          continue;
+        }
         if (!fs.existsSync(dirOf(own))) continue;
         const scope = ownScopeOf(own);
         if (scope !== null) {
@@ -266,18 +303,34 @@ export function cgroupReader(opts: CgroupReaderOptions = {}): CgroupReader {
           units.add(scope);
           continue;
         }
+        outside.push(pid);
         const stranger = foreignIn(own);
         if (stranger !== null) {
-          return {
-            measured: false,
-            reason: `cgroup ${own} also holds pid ${stranger} (${commandOf(procRoot, stranger)}), which is not part of this run`,
-          };
+          if (!shared.has(own)) {
+            shared.set(own, `cgroup ${own} also holds pid ${stranger} (${commandOf(procRoot, stranger)}), which is not part of this run`);
+          }
+          refusal ??= shared.get(own)!;
+          continue;
         }
         let unit = own;
         for (let parent = parentOf(unit); parent !== "/" && foreignIn(parent) === null && !hasHistory(parent); parent = parentOf(parent)) {
           unit = parent;
         }
         units.add(unit);
+      }
+      let leftOut: { processes: number; memoryBytes: number | null } | null = null;
+      if (refusal !== null) {
+        if (scopes.size === 0) return sampleOpts.fromScopes === true ? { gone: true } : { measured: false, reason: refusal };
+        for (const [cgroup, reason] of shared) {
+          if (inOtherScope(cgroup)) return { measured: false, reason };
+          const other = otherScopeIn(cgroup);
+          if (other !== null) {
+            return { measured: false, reason: `cgroup ${cgroup} holds ${other.scope}, the scope of pid ${other.pid}, which is not part of this run` };
+          }
+        }
+        units = scopes;
+        const resident = outside.map((pid) => residentBytes(readText(path.join(procRoot, String(pid), "status")))).filter((b) => b !== null);
+        leftOut = { processes: outside.length, memoryBytes: resident.length === 0 ? null : resident.reduce((sum, b) => sum + b, 0) };
       }
       if (units.size === 0) return { gone: true };
       const maximal = [...units].filter((u) => ![...units].some((other) => other !== u && isInside(u, other))).sort();
@@ -308,6 +361,7 @@ export function cgroupReader(opts: CgroupReaderOptions = {}): CgroupReader {
         units: maximal,
         wholeScopes,
         ...(Object.keys(oomKills).length === 0 ? {} : { oomKills }),
+        ...(leftOut === null ? {} : { leftOut }),
       };
     },
   };

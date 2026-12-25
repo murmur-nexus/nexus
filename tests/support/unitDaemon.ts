@@ -3,10 +3,11 @@
 // it writes what it saw, as JSON, each time anew:
 //
 // - `echo`: its arguments, its folder and its environment, then it exits.
-// - `murmur` and `none`: it opens the installed memory-raise project `--project` names with a
+// - `murmur`, `member` and `none`: it opens the installed memory-raise project `--project` names with a
 //   2 GiB host and the real cgroupReader, and runs Build's stand-in in a scope named as mur
-//   names one (`murmur`), or in its own control group (`none`). It ticks until the first run
-//   has ended, then waits. SIGTERM drains the run in flight and ends it.
+//   names one (`murmur`), in such a scope under a launching process that stays in the daemon's
+//   control group (`member`), or in the daemon's control group itself (`none`). It ticks until
+//   the first run has ended, then waits. SIGTERM drains the run in flight and ends it.
 import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 
@@ -35,7 +36,7 @@ const terminated = new Promise<void>((resolve) => process.once("SIGTERM", () => 
 const children: ChildProcess[] = [];
 const store = makeReportStore();
 try {
-  const launcher = scopeLauncher(store, { children, scope: mode === "murmur" ? "murmur" : "none" });
+  const launcher = scopeLauncher(store, { children, scope: mode === "murmur" || mode === "member" ? mode : "none" });
   const d = await raiseDriver(args[args.indexOf("--project") + 1], { hostGiB: 2, launcher, cgroups: cgroupReader(), sampleEveryMs: 200, reports: store.reader, clock: Date.now });
   try {
     await d.engine.tick();
