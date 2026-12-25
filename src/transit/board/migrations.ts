@@ -415,6 +415,19 @@ ALTER TABLE events ADD COLUMN actor_reason TEXT;
     // keep it NULL.
     sql: "ALTER TABLE run_profiles ADD COLUMN peak_cores_milli INTEGER CHECK (peak_cores_milli IS NULL OR (peak_cores_milli >= 0 AND unmeasured IS NULL));",
   },
+  {
+    version: 16,
+    name: "run profile left out",
+    // The processes of a measured run that its figures do not count, because the
+    // run was measured from its Murmur scopes alone: the most of them at a reading,
+    // and the most memory they held at one. Both NULL for an unmeasured run and for
+    // one that left none out; the bytes also when no reading gave them. Rows from
+    // before this migration keep them NULL.
+    sql: `
+ALTER TABLE run_profiles ADD COLUMN left_out_processes INTEGER CHECK (left_out_processes IS NULL OR (left_out_processes > 0 AND unmeasured IS NULL));
+ALTER TABLE run_profiles ADD COLUMN left_out_bytes INTEGER CHECK (left_out_bytes IS NULL OR (left_out_bytes >= 0 AND left_out_processes IS NOT NULL));
+`,
+  },
 ];
 
 /** The content schema this nexus reads and writes: the content migration count. A board backup records it, and a restore refuses a higher one. */

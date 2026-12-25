@@ -97,7 +97,7 @@ test("capacity prints the host, what running capsules hold, each stage's profile
     const [host, running, profiles, , learned, waiting] = sections;
     assert.match(host!, /^ {2}memory {2}5\.4 GB available of 17\.2 GB; reserve 1 GiB \(capacity\.memory_reserve\)$/m);
     assert.match(host!, /^ {2}cpu {2}4 vCPUs × 1\.25 = 5\.0 cores \(capacity\.cpu_factor\)$/m);
-    assert.match(host!, /^ {2}measurement {2}(runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included|unavailable: .+; expected peaks are each capsule's caps)$/m);
+    assert.match(host!, /^ {2}measurement {2}(runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included; mur's own launching process is not counted when it runs outside that scope|unavailable: .+; expected peaks are each capsule's caps)$/m);
     assert.match(running!, /^ {2}#1 "first" \(Work\) {2}holds unknown, may still use 3\.2 GB, 1\.0 cores, running \d+s$/m);
     assert.match(running!, /^ {2}total {2}1 run hold 0\.0 GB measured, may still use 3\.2 GB, 1\.0 cores expected$/m);
     assert.equal(profiles, "profiles\n  Work  caps (0 of 3 runs measured): 3 GiB, 1.0 cores");
@@ -207,7 +207,7 @@ test("capacity --help prints the usage with capacity in it; an unknown flag is a
 
 /** The `profiles` section of `capacity` on a board holding `profiles` for Work's capsule; `expectedMemory` sets the stage's expected_memory. */
 async function profilesWith(
-  profiles: { wholeScope?: boolean | null; unmeasured?: string }[],
+  profiles: { wholeScope?: boolean | null; unmeasured?: string; leftOut?: [processes: number, bytes: number | null] }[],
   expectedMemory?: string,
 ): Promise<string> {
   const fs = await import("node:fs");
@@ -238,6 +238,8 @@ async function profilesWith(
         rampMs: measured ? 4_000 : null,
         unmeasured: measured ? null : p.unmeasured!,
         wholeScope: measured ? (p.wholeScope ?? null) : null,
+        leftOutProcesses: p.leftOut?.[0] ?? null,
+        leftOutBytes: p.leftOut?.[1] ?? null,
       });
     }
   } finally {
@@ -263,7 +265,7 @@ test("capacity's measurement line says a run in its own Murmur scope is counted 
   assert.equal(
     line,
     measurement.available
-      ? "  measurement  runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included"
+      ? "  measurement  runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included; mur's own launching process is not counted when it runs outside that scope"
       : `  measurement  unavailable: ${measurement.reason}; expected peaks are each capsule's caps`,
   );
 });
@@ -302,6 +304,34 @@ test("capacity's profile line under expected_memory or caps counts the measured 
     await profilesWith([{ unmeasured: FOREIGN }, { wholeScope: false }, { unmeasured: FOREIGN }]),
     `profiles\n  Work  caps (1 of 3 runs measured): 4 GiB, 1.0 cores; last unmeasured: ${FOREIGN}`,
   );
+});
+
+test("capacity's profile line says what the measured runs left out: how many processes, in how many runs, and the most memory they held", async () => {
+  const own = { wholeScope: true };
+  const one = `1 measured run counted as its whole Murmur scope with ${HELPERS}`;
+  const two = `2 measured runs counted as their whole Murmur scope with ${HELPERS}`;
+  assert.equal(
+    await profilesWith([{ ...own, leftOut: [1, 45_056_000] }]),
+    `profiles\n  Work  caps (1 of 3 runs measured): 4 GiB, 1.0 cores; ${one}; mur's own launching process not counted in 1 run (outside the scope, up to 45 MB)`,
+  );
+  assert.equal(
+    await profilesWith([{ ...own, leftOut: [1, null] }, { unmeasured: FOREIGN }, { ...own, leftOut: [1, 9_700_000] }], "6GiB"),
+    `profiles\n  Work  expected_memory (2 of 3 runs measured): 6 GiB, 1.0 cores; ${two}; mur's own launching process not counted in 2 runs (outside the scope, up to 10 MB); last unmeasured: ${FOREIGN}`,
+  );
+  assert.equal(
+    await profilesWith([{ ...own, leftOut: [1, null] }]),
+    `profiles\n  Work  caps (1 of 3 runs measured): 4 GiB, 1.0 cores; ${one}; mur's own launching process not counted in 1 run (outside the scope)`,
+  );
+  const tail = "peak 2.0 GB, 1.5 cores, ramp 4 s, spacing 4 s (learned from 3 runs)";
+  assert.equal(
+    await profilesWith([{ ...own, leftOut: [1, 45_056_000] }, { ...own, leftOut: [3, 2e7] }, own]),
+    `profiles\n  Work  measured from 3 runs, each counted as its whole Murmur scope with ${HELPERS}: ${tail}; up to 3 processes of the run, mur's own launching one among them, not counted in 2 runs (outside the scope, up to 45 MB)`,
+  );
+});
+
+test("formatMB rounds to whole megabytes and never goes below 0", async () => {
+  const { formatMB } = await import("../src/transit/resources/index.js");
+  assert.deepEqual([45_056_000, 499_999, 500_000, 0, -5e6].map(formatMB), ["45 MB", "0 MB", "1 MB", "0 MB", "0 MB"]);
 });
 
 // f3316fa8: the memory limits the board learned, after suggested limits.

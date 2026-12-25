@@ -775,7 +775,7 @@ test("a content file before routed outcome migrates to it in a commit of its own
   const paths = boardPaths(project);
   fs.mkdirSync(paths.dir, { recursive: true });
   const at = CONTENT_MIGRATIONS.findIndex((m) => m.name === "routed outcome");
-  // Migration 12; card touches (13), run profile scope (14) and run peak cores (15) follow it, each a commit of its own.
+  // Migration 12; card touches (13), run profile scope (14), run peak cores (15) and run profile left out (16) follow it, each a commit of its own.
   assert.deepEqual([at, CONTENT_MIGRATIONS[at].version], [11, 12]);
   const cardId = "crd_0192a4b8c9d07e3f8a1b2c3d4e5f6a7b";
   const db = openDoltliteFile(paths.contentFile, CONTENT_MIGRATIONS.slice(0, at), {
@@ -839,7 +839,7 @@ test("a content file before card touches migrates to it in a commit of its own; 
   const paths = boardPaths(project);
   fs.mkdirSync(paths.dir, { recursive: true });
   const at = CONTENT_MIGRATIONS.findIndex((m) => m.name === "card touches");
-  // Migration 13; run profile scope (14) and run peak cores (15) follow it, each in a commit of its own.
+  // Migration 13; run profile scope (14), run peak cores (15) and run profile left out (16) follow it, each in a commit of its own.
   assert.deepEqual([at, CONTENT_MIGRATIONS[at].version], [12, 13]);
   const cardId = "crd_0192a4b8c9d07e3f8a1b2c3d4e5f6a7b";
   const db = openDoltliteFile(paths.contentFile, CONTENT_MIGRATIONS.slice(0, at), {

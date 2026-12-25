@@ -693,6 +693,12 @@ export class BoardService {
     if (input.peakCoresMilli !== undefined && input.peakCoresMilli !== null && input.unmeasured !== null) {
       throw new TypeError("an unmeasured run profile has no peakCoresMilli");
     }
+    for (const key of ["leftOutProcesses", "leftOutBytes"] as const) {
+      if ((input[key] ?? null) !== null && input.unmeasured !== null) throw new TypeError(`an unmeasured run profile has no ${key}`);
+    }
+    if ((input.leftOutBytes ?? null) !== null && (input.leftOutProcesses ?? null) === null) {
+      throw new TypeError("a run profile with leftOutBytes needs leftOutProcesses");
+    }
     return this.content.write((tx) => tx.recordRunProfile(input));
   }
 

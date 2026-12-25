@@ -2,7 +2,7 @@
 //. Pure but for host.ts, cgroup.ts, caps.ts and learned.ts, which read files.
 // Nothing here imports the board; the board imports from here.
 
-export { parseByteSize, formatGB, formatSize } from "./units.js";
+export { parseByteSize, formatGB, formatMB, formatSize } from "./units.js";
 export {
   HOST_FACTS_ENV,
   NO_MEMAVAILABLE_REASON,

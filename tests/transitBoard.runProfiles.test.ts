@@ -3,7 +3,8 @@
 // an unmeasured reason exclude each other; a card's deletion keeps its rows.
 // Content migration 14, run profile scope: whether a measured run was counted
 // as its whole Murmur scope. Content migration 15, run peak cores: the most CPU a
-// measured run used between two samples.
+// measured run used between two samples. Content migration 16, run profile left
+// out: the processes of a measured run its figures do not count, and their memory.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -50,7 +51,7 @@ test("a fresh board has run_profiles; profiles list newest first per address and
     const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
     const recorded = await board.recordRunProfile(profile(cardId));
     assert.match(recorded.profileId, /^prf_[0-9a-f]{32}$/);
-    assert.deepEqual({ ...recorded, profileId: "x" }, { ...profile(cardId), profileId: "x", wholeScope: null, peakCoresMilli: null });
+    assert.deepEqual({ ...recorded, profileId: "x" }, { ...profile(cardId), profileId: "x", wholeScope: null, peakCoresMilli: null, leftOutProcesses: null, leftOutBytes: null });
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 120_000, runId: "ses_2", fence: 2 }));
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 90_000, runId: "ses_3", fence: 3, memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled" }));
     await board.recordRunProfile(profile(cardId, { endedAt: T0 + 200_000, address: "Review", runId: "ses_4" }));
@@ -182,7 +183,7 @@ test("a board at content schema v13 gains whole_scope on open; a row written bef
   try {
     const [content] = await board.describeSchema();
     assert.equal(content.userVersion, CONTENT_MIGRATIONS.length);
-    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name).at(-2), "whole_scope", "peak_cores_milli (15) follows it");
+    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name)[13], "whole_scope");
     const { commits } = await board.history();
     assert.match(commits[CONTENT_MIGRATIONS.length - 14]!.message, /content schema v14 \(run profile scope\)/);
     const [old] = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
@@ -247,11 +248,82 @@ test("a board at content schema v14 gains peak_cores_milli on open; a row writte
   try {
     const [content] = await board.describeSchema();
     assert.equal(content.userVersion, CONTENT_MIGRATIONS.length);
-    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name).at(-1), "peak_cores_milli");
+    assert.equal(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name)[14], "peak_cores_milli");
     const { commits } = await board.history();
     assert.match(commits[CONTENT_MIGRATIONS.length - 15]!.message, /content schema v15 \(run peak cores\)/);
     const [old] = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
     assert.deepEqual([old!.runId, old!.wholeScope, old!.peakCoresMilli], ["ses_old", true, null]);
+  } finally {
+    await board.close();
+  }
+});
+
+test("migration 16 is run profile left out", () => {
+  const m = CONTENT_MIGRATIONS[15]!;
+  assert.deepEqual([m.version, m.name], [16, "run profile left out"]);
+  assert.match(m.sql, /ALTER TABLE run_profiles ADD COLUMN left_out_processes INTEGER/);
+  assert.match(m.sql, /ALTER TABLE run_profiles ADD COLUMN left_out_bytes INTEGER/);
+});
+
+test("leftOutProcesses and leftOutBytes round-trip a count, a count with no bytes, 0 bytes and absent (null)", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles"), clock: fakeClock(T0) });
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    const both = await board.recordRunProfile(profile(cardId, { runId: "ses_1", leftOutProcesses: 2, leftOutBytes: 45_000_000 }));
+    assert.deepEqual([both.leftOutProcesses, both.leftOutBytes], [2, 45_000_000]);
+    await board.recordRunProfile(profile(cardId, { runId: "ses_2", endedAt: T0 + 61_000, leftOutProcesses: 1, leftOutBytes: null }));
+    await board.recordRunProfile(profile(cardId, { runId: "ses_3", endedAt: T0 + 62_000, leftOutProcesses: 1, leftOutBytes: 0 }));
+    await board.recordRunProfile(profile(cardId, { runId: "ses_4", endedAt: T0 + 63_000 }));
+    const listed = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual(listed.map((p) => [p.runId, p.leftOutProcesses, p.leftOutBytes]), [["ses_4", null, null], ["ses_3", 1, 0], ["ses_2", 1, null], ["ses_1", 2, 45_000_000]]);
+  } finally {
+    await board.close();
+  }
+});
+
+test("an unmeasured profile left nothing out, and leftOutBytes needs leftOutProcesses, in the service and in the table's CHECK", async () => {
+  const board = await openBoard({ projectDir: makeProject("run-profiles") });
+  const paths = board.paths;
+  const unmeasured = { memoryPeakBytes: null, cpuUsec: null, rampMs: null, unmeasured: "not sampled" } as const;
+  try {
+    const cardId = await board.write((tx) => tx.createCard({ title: "c", stage: "Work" }).cardId);
+    for (const refused of [{ ...unmeasured, leftOutProcesses: 1 }, { ...unmeasured, leftOutBytes: 5 }, { leftOutBytes: 5 }, { leftOutProcesses: null, leftOutBytes: 0 }]) {
+      await assert.rejects(board.recordRunProfile(profile(cardId, refused)), TypeError, JSON.stringify(refused));
+      await assert.rejects(board.write((tx) => tx.recordRunProfile(profile(cardId, refused))), /CHECK constraint failed/, JSON.stringify(refused));
+    }
+    await assert.rejects(board.recordRunProfile(profile(cardId, { leftOutProcesses: -1 })), TypeError);
+    await assert.rejects(board.recordRunProfile(profile(cardId, { leftOutProcesses: 0 })), /CHECK constraint failed/, "a run that left none out has null");
+    await board.recordRunProfile(profile(cardId, { runId: "ses_u", ...unmeasured, leftOutProcesses: null, leftOutBytes: null }));
+    await board.recordRunProfile(profile(cardId, { runId: "ses_m" }));
+  } finally {
+    await board.close();
+  }
+  assert.throws(() => rawExec(paths.contentFile, "UPDATE run_profiles SET left_out_processes = 1 WHERE run_id = 'ses_u'"), /CHECK constraint failed/);
+  assert.throws(() => rawExec(paths.contentFile, "UPDATE run_profiles SET left_out_bytes = 1 WHERE run_id = 'ses_m'"), /CHECK constraint failed/);
+});
+
+test("a board at content schema v15 gains left_out_processes and left_out_bytes on open; a row written before reads both null", async () => {
+  const project = makeProject("run-profiles");
+  const paths = boardPaths(project);
+  fs.mkdirSync(paths.dir, { recursive: true });
+  const db = openDoltliteFile(paths.contentFile, CONTENT_MIGRATIONS.slice(0, 15), { busyTimeoutMs: 1000, initialize: (raw) => initializeContentFile(raw, 1000) });
+  try {
+    db.exec(
+      `INSERT INTO run_profiles (profile_id, card_id, stage, address, capsule_key, run_id, fence, started_at, ended_at, memory_peak_bytes, cpu_usec, ramp_ms, unmeasured, whole_scope, peak_cores_milli)
+         VALUES ('prf_old', 'crd_gone', 'Work', 'Work', 'manifest:abc', 'ses_old', 1, ${T0}, ${T0 + 60_000}, 1200000000, 30000000, 12000, NULL, 1, 1500);`,
+    );
+  } finally {
+    db.close();
+  }
+  const board = await openBoard({ projectDir: project });
+  try {
+    const [content] = await board.describeSchema();
+    assert.equal(content.userVersion, CONTENT_MIGRATIONS.length);
+    assert.deepEqual(content.tables.find((t) => t.name === "run_profiles")!.columns.map((c) => c.name).slice(15, 17), ["left_out_processes", "left_out_bytes"]);
+    const { commits } = await board.history();
+    assert.match(commits[CONTENT_MIGRATIONS.length - 16]!.message, /content schema v16 \(run profile left out\)/);
+    const [old] = await board.listRunProfiles({ address: "Work", capsuleKey: "manifest:abc" });
+    assert.deepEqual([old!.runId, old!.peakCoresMilli, old!.leftOutProcesses, old!.leftOutBytes], ["ses_old", 1500, null, null]);
   } finally {
     await board.close();
   }

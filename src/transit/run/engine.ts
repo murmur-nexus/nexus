@@ -1196,6 +1196,8 @@ class Engine implements TickEngine {
         unmeasured: measured ? null : (usage?.unmeasured ?? "not sampled"),
         wholeScope: measured ? usage.wholeScope : null,
         peakCoresMilli: measured && usage.peakCores !== null ? Math.round(usage.peakCores * 1000) : null,
+        leftOutProcesses: measured ? (usage.leftOut?.processes ?? null) : null,
+        leftOutBytes: measured ? (usage.leftOut?.memoryBytes ?? null) : null,
       });
       return [];
     } catch (err) {

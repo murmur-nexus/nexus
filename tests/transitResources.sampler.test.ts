@@ -3,8 +3,11 @@
 // unmeasured reason, and a gone sample changes nothing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 
-import { PEAK_CORES_MIN_INTERVAL_MS, RAMP_FRACTION, RunSampler, SAMPLE_EVERY_MS, type CgroupReader, type CgroupSample, type RunUsage } from "../src/transit/resources/index.js";
+import { cgroupReader, PEAK_CORES_MIN_INTERVAL_MS, RAMP_FRACTION, RunSampler, SAMPLE_EVERY_MS, type CgroupReader, type CgroupSample, type RunUsage } from "../src/transit/resources/index.js";
+import { APP, fixture, host, ownScopeRun } from "./support/cgroupFixture.js";
 
 function measured(current: number, peak: number, cpuUsec: number, wholeScopes: string[] = []): CgroupSample {
   return { measured: true, memoryCurrentBytes: current, memoryPeakBytes: peak, cpuUsec, units: wholeScopes.length > 0 ? wholeScopes : ["/u"], wholeScopes };
@@ -69,6 +72,7 @@ test("peak is the largest memory.peak seen, CPU the largest (latest) usage_usec,
     wholeScope: false,
     peakCores: 0.0014,
     oomKills: null,
+    leftOut: null,
     samples: 4,
   });
   assert.equal(s.finish("run"), null, "finish forgets the run");
@@ -113,6 +117,7 @@ test("a gone sample keeps the last one, and an unmeasured one keeps its reason",
     wholeScope: null,
     peakCores: null,
     oomKills: null,
+    leftOut: null,
     samples: 2,
   });
 });
@@ -305,4 +310,51 @@ test("oomKills: a whole scope counts its largest value, another unit its rise; n
   const plain = sampler(scripted([measured(1e8, 1e8, 1)]).reader, clock);
   plain.start("run", [1], 0);
   assert.equal(plain.finish("run")!.oomKills, null);
+});
+
+test("leftOut keeps the most processes and the most memory, each on its own, and fromScopes is asked for only after a sample that left some out", () => {
+  const clock = { now: 0 };
+  const scope = "/app/murmur-1-0.scope";
+  const leaving = (processes: number, memoryBytes: number | null): CgroupSample => ({ ...measured(1e8, 1e8, 1, [scope]), leftOut: { processes, memoryBytes } }) as CgroupSample;
+  const answers: CgroupSample[] = [
+    { measured: false, reason: "not yet in a scope" },
+    measured(1e8, 1e8, 1),
+    leaving(1, null),
+    leaving(3, 2e7),
+    leaving(1, 4.5e7),
+    measured(1e8, 1e8, 1, [scope]),
+    { gone: true },
+  ];
+  const asked: unknown[][] = [];
+  const seen: RunUsage["leftOut"][] = [];
+  const s = sampler({ sample: (...args) => (asked.push(args), answers[asked.length - 1]!) }, clock, (_, usage) => seen.push(usage.leftOut));
+  s.start("run", [1], 0);
+  for (let i = 1; i < answers.length; i++) tick(s);
+  assert.deepEqual(seen, [null, null, { processes: 1, memoryBytes: null }, { processes: 3, memoryBytes: 2e7 }, { processes: 3, memoryBytes: 4.5e7 }, { processes: 3, memoryBytes: 4.5e7 }]);
+  const from = [[1], { fromScopes: true }];
+  assert.deepEqual(asked, [[[1]], [[1]], [[1]], from, from, from, from]);
+  const usage = s.finish("run")!;
+  assert.equal(usage.measured, true);
+  assert.deepEqual(usage.leftOut, { processes: 3, memoryBytes: 4.5e7 });
+});
+
+test("a capsule's scope that goes away before the launching mur ends leaves the run measured", () => {
+  const h = host();
+  const daemon = `${APP}/nexus.scope`;
+  const run = ownScopeRun(100);
+  const f = fixture(
+    [...h.procs, { pid: 90, ppid: 10, cgroup: daemon, comm: "mur", rssKb: 44_000 }, ...run.procs.map((p) => (p.ppid === 10 ? { ...p, ppid: 90 } : p))],
+    [...h.groups, ...run.groups],
+  );
+  const s = sampler(cgroupReader(f), { now: 0 });
+  s.start("run", [90], 0);
+  for (const { pid } of run.procs) fs.rmSync(path.join(f.procRoot, String(pid)), { recursive: true });
+  fs.rmSync(path.join(f.cgroupRoot, run.scope), { recursive: true });
+  tick(s);
+  const usage = s.finish("run")!;
+  assert.equal(usage.measured, true, String(usage.unmeasured));
+  assert.equal(usage.unmeasured, null);
+  assert.equal(usage.memoryPeakBytes, 1_800_000_000);
+  assert.deepEqual(usage.leftOut, { processes: 1, memoryBytes: 45_056_000 });
+  assert.equal(usage.samples, 1, "the later reading is gone");
 });

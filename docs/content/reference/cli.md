@@ -2480,7 +2480,7 @@ creates the board, starts nothing and changes no limit.
 host
   memory  4.2 GB available of 17.2 GB; reserve 1 GiB (capacity.memory_reserve)
   cpu  4 vCPUs × 1.25 = 5.0 cores (capacity.cpu_factor)
-  measurement  runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included
+  measurement  runs are measured from their cgroup; a run in its own Murmur scope is counted whole, the supervisor's helper processes included; mur's own launching process is not counted when it runs outside that scope
   a driver's --max-capsules number is its own and is not shown here
 
 running
@@ -2488,7 +2488,7 @@ running
   total  1 run hold 1.2 GB measured, may still use 2.0 GB, 2.0 cores expected
 
 profiles
-  Design  measured from 12 runs, each counted as its whole Murmur scope with the supervisor's helper processes: peak 0.7 GB, 0.2 cores, ramp 0 s, no spacing
+  Design  measured from 12 runs, each counted as its whole Murmur scope with the supervisor's helper processes: peak 0.7 GB, 0.2 cores, ramp 0 s, no spacing; mur's own launching process not counted in 12 runs (outside the scope, up to 45 MB)
   Work  caps (0 of 3 runs measured): 3 GiB, 2.0 cores
   Review  expected_memory (1 of 3 runs measured): 6 GiB, 1.0 cores
 
@@ -2515,14 +2515,22 @@ waiting on capacity
 |---|---|
 | `host` | The host's available and total memory, the reserve set by `capacity.memory_reserve`, and the CPU budget: vCPUs × `capacity.cpu_factor`. Where the host reports no available memory, the memory line reads `memory  not checked: <reason>; <total> total; reserve …`, for example `not checked: no MemAvailable in /proc/meminfo (Transit reads available memory only on Linux)`. The `measurement` line says whether runs can be measured on this host, or why not: `unavailable: <reason>; expected peaks are each capsule's caps` |
 | `running` | Every capsule run on this machine, on any board: what it holds now (`unknown` before its first reading), what it may still grow to, and its expected cores. Another board's run is named by its project folder and stage. A `total` line follows, or `(none)` |
-| `profiles` | One line per stage address that runs something: `measured from <n> runs` with the expected peak, cores, ramp and spacing, `expected_memory (<m> of 3 runs measured)` with the stage's setting, or `caps (<m> of 3 runs measured)` with the caps it uses until then, how many measured runs were counted as their whole Murmur scope (below), and the reason the last run was not measured |
+| `profiles` | One line per stage address that runs something: `measured from <n> runs` with the expected peak, cores, ramp and spacing, `expected_memory (<m> of 3 runs measured)` with the stage's setting, or `caps (<m> of 3 runs measured)` with the caps it uses until then, how many measured runs were counted as their whole Murmur scope and what was left out of them (below), and the reason the last run was not measured |
 | `suggested limits` | For each stage address that runs a capsule: the peaks of its measured runs, a suggested memory limit and CPU limit, and how to apply each ([below](#suggested-limits)) |
 | `learned limits` | The memory limits the board raised and keeps, one line per stage address and capsule ([below](#memory-limits-the-board-learns)), or `(none)` |
 | `waiting on capacity` | Each card the next pass would hold on a limit, with its wait line, or `(none)` |
 
 A run that `mur` placed in a scope of its own is measured from that whole scope, Murmur's helper
 processes included (see [How a run is measured](../concepts/transit.md#how-a-run-is-measured)).
-A `profiles` line says so:
+What a measure counts:
+
+| Process | Counted |
+|---|---|
+| Each capsule's own `mur`, its harness, its commands and Murmur's helpers, in the capsule's scope | Yes |
+| The `mur` that launched the run, when it is outside those scopes, as under a daemon in its own unit | No. The line says so, with the most memory it held at a reading |
+| The daemon, and other runs | Never |
+
+A `profiles` line says which runs were counted whole:
 
 | Line | Measured runs counted whole | Text added |
 |---|---|---|
@@ -2530,6 +2538,16 @@ A `profiles` line says so:
 | `measured from <n> runs` | `<k>` of them | `, <k> counted as their whole Murmur scope with the supervisor's helper processes` before the colon |
 | `expected_memory …` or `caps …` | `<k>`, one or more | `; <k> measured runs counted as their whole Murmur scope with the supervisor's helper processes` (`1 measured run counted as its …` for one), before `; last unmeasured:` |
 | any | none | nothing |
+
+It also says what the measured runs left out, at the end of a `measured from <n> runs` line and before
+`; last unmeasured:` on the others:
+
+| Left out | Text added |
+|---|---|
+| Only the launching `mur`, in `<k>` runs | `; mur's own launching process not counted in <k> runs (outside the scope, up to <size> MB)` (`1 run` for one) |
+| Up to `<n>` processes in one run | `; up to <n> processes of the run, mur's own launching one among them, not counted in <k> runs (outside the scope, up to <size> MB)` |
+| Processes whose memory could not be read | The same, without `, up to <size> MB` |
+| Nothing | nothing |
 
 ##### Suggested limits
 

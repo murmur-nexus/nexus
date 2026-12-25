@@ -353,7 +353,7 @@ function pluck<T>(row: unknown): T | undefined {
 }
 
 const PROFILE_COLUMNS =
-  "profile_id, card_id, stage, address, capsule_key, run_id, fence, started_at, ended_at, memory_peak_bytes, cpu_usec, ramp_ms, unmeasured, whole_scope, peak_cores_milli";
+  "profile_id, card_id, stage, address, capsule_key, run_id, fence, started_at, ended_at, memory_peak_bytes, cpu_usec, ramp_ms, unmeasured, whole_scope, peak_cores_milli, left_out_processes, left_out_bytes";
 
 interface ProfileRow {
   profile_id: string;
@@ -371,6 +371,8 @@ interface ProfileRow {
   unmeasured: string | null;
   whole_scope: number | null;
   peak_cores_milli: number | null;
+  left_out_processes: number | null;
+  left_out_bytes: number | null;
 }
 
 function toProfile(row: ProfileRow): RunProfile {
@@ -390,6 +392,8 @@ function toProfile(row: ProfileRow): RunProfile {
     unmeasured: row.unmeasured,
     wholeScope: row.whole_scope === null ? null : row.whole_scope === 1,
     peakCoresMilli: row.peak_cores_milli,
+    leftOutProcesses: row.left_out_processes,
+    leftOutBytes: row.left_out_bytes,
   };
 }
 
@@ -1127,7 +1131,7 @@ class DoltliteTx extends DoltliteReader implements ContentTx {
     const memoryPeakBytes = optionalCount(input.memoryPeakBytes, "memoryPeakBytes");
     const row = this.stmt(
       `INSERT INTO run_profiles (${PROFILE_COLUMNS})
-       VALUES (@profileId, @cardId, @stage, @address, @capsuleKey, @runId, @fence, @startedAt, @endedAt, @memoryPeakBytes, @cpuUsec, @rampMs, @unmeasured, @wholeScope, @peakCoresMilli)
+       VALUES (@profileId, @cardId, @stage, @address, @capsuleKey, @runId, @fence, @startedAt, @endedAt, @memoryPeakBytes, @cpuUsec, @rampMs, @unmeasured, @wholeScope, @peakCoresMilli, @leftOutProcesses, @leftOutBytes)
        RETURNING ${PROFILE_COLUMNS}`,
     ).get({
       profileId: newId("prf", this.at),
@@ -1145,6 +1149,8 @@ class DoltliteTx extends DoltliteReader implements ContentTx {
       unmeasured: input.unmeasured,
       wholeScope: input.wholeScope === true ? 1 : input.wholeScope === false ? 0 : null,
       peakCoresMilli: optionalCount(input.peakCoresMilli, "peakCoresMilli"),
+      leftOutProcesses: optionalCount(input.leftOutProcesses, "leftOutProcesses"),
+      leftOutBytes: optionalCount(input.leftOutBytes, "leftOutBytes"),
     }) as ProfileRow;
     return toProfile(row);
   }
