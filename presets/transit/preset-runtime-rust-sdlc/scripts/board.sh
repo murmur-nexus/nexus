@@ -18,6 +18,9 @@ board_env() {   # the board's settings and toolchain. Sets here, the board folde
   [ -n "$RUSTUP_TOOLCHAIN" ] || { echo "board.sh $cmd: no active rust toolchain; set RUSTUP_TOOLCHAIN" >&2; exit 1; }
   export RSDLC_PERF_LOCK="${RSDLC_PERF_LOCK:-/tmp/rsdlc-perf.lock}"
   export RSDLC_TRUNK="${RSDLC_TRUNK:-${RSDLC_TRUNK_BRANCH:-main}}"   # the branch cards merge into (board.conf)
+  # shellcheck source=stack.sh
+  . "$here/scripts/stack.sh"
+  stack_debuginfo "$project"   # for the cargo Plan and Build start themselves
 }
 
 cmd_start() (

@@ -695,7 +695,7 @@ recorded.
 #### What it prints
 
 ```text
-nexus transit preset install: preset-runtime-rust-sdlc 0.30.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.31.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   rustup_home   /home/u/.rustup  default · this machine
   github_repo   example/tally    from origin
@@ -918,7 +918,7 @@ archive is checked whole, and refused when any check fails:
 5. a store reference names the package and version the archive holds.
 
 ```text
-nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.30.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.31.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
 nothing was written
 ```
 
@@ -1110,7 +1110,7 @@ the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
 
 ```json
 {"schema":4,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.30.0"},
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.31.0"},
  "capsules":[
   {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
   {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
@@ -1374,14 +1374,14 @@ stores the archive as it is and reads only its root `murmur.yaml`; nexus reads t
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
-mur install -g dist/preset-runtime-rust-sdlc-0.30.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.30.0 --project ~/src/app
+mur install -g dist/preset-runtime-rust-sdlc-0.31.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.31.0 --project ~/src/app
 ```
 
 ```text
-packed preset-runtime-rust-sdlc 0.30.0
-  /home/u/dist/preset-runtime-rust-sdlc-0.30.0.mur.zip
-  sha256:88fe54c094b5af76a6a59ff695fe69099fdcf324ddaafc2e98ea7bcc25203a3d  223 files
+packed preset-runtime-rust-sdlc 0.31.0
+  /home/u/dist/preset-runtime-rust-sdlc-0.31.0.mur.zip
+  sha256:33dc7c42787b7e5a77d2a26b5e0f4523eaaf5e7b2691385b69b6a73ba3f221b1  223 files
 ```
 
 What the archive holds is in [Packed presets](preset.md#packed-presets). Its

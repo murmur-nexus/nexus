@@ -627,6 +627,32 @@ A board that merges writes to the trunk of somebody's project. Until 0.30.0 a fi
 | A recorded value is kept, also one that was only the old default | An install records defaults and answers alike, so it cannot tell them apart. Turning merging off on a running board would leave its verified pull requests open with nobody told. The changelog says how to see and change the value |
 | Each script stage and track has a `purpose` | A reader of the preset's page sees what a capsule may reach, but of a script only its shell text. One line says what it is for |
 
+## 0.31.0: Plan and Build build without debug info
+
+The first card that needed the whole test binary of a 382 package workspace was stopped twice in Build, at 42967855504 and 43060742208 bytes, past the ceiling of 40 GiB. The records of its three runs show where the size came from:
+
+| Run | Where cargo built | Profile cargo printed |
+|---|---|---|
+| Plan | `target/` in the clone | `dev` and `test`, `[unoptimized + debuginfo]` |
+| Build, both attempts | The session's own home, where `mur` had put a 5.4 GB build cache and set `CARGO_TARGET_DIR` | `dev` and `test`, `[unoptimized]` |
+
+Route writes `.cargo/config.toml` with `debug = 0` into the clone of a large workspace, which is after Plan and before Build. So Build's cargo already built without debug info, and Plan's did not. Plan's `target/` stayed in the clone, where 31 GB was measured, and Build's ceiling counts it together with the session's home. The host's own `target/` of the same workspace is 4.8 GB without debug info.
+
+| Decision | Why |
+|---|---|
+| The planner gets the two variables, not only the builder | Plan's cargo wrote the debug info that filled the clone. The variables on the builder alone would not have prevented the stall |
+| The builder gets them too | They also reach a cargo that runs outside the clone's folder, or in a clone without `.cargo/config.toml` |
+| `board.sh` exports them to the daemon | A capsule's command receives only what the daemon holds and the manifest names |
+| Only `capabilities.shell.baseline_env` grows | It is the list for the commands a capsule runs. `capabilities.env.allow` feeds the `claude` process of set1-process and the WASM components, and neither runs cargo |
+| `stack_large` and `stack_debuginfo` in `scripts/stack.sh` serve the host stages and `board.sh` | One definition of a large workspace and one switch, so the capsules and the host cannot differ |
+| The builder's and the planner's `workdir_max_bytes` is 100 GiB (was 40 GiB) | A starting value, set high on purpose, so that a card is not stopped while the real peaks are measured. It is to be lowered from them |
+| The stall names the largest folders, and nexus removes none | Only a person knows whether a folder in the clone is still needed |
+
+Known limits:
+
+- `board.sh start` reads the project's checkout, once. A card that takes the workspace past 300 packages, or a checkout behind the trunk, is seen at the next start.
+- No card has run with this change yet, so the new peak in a capsule is not measured.
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.

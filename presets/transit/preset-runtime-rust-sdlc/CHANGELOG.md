@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0
+
+- **On a large workspace, the cargo that Plan and Build start themselves builds without debug info.** When the project's `Cargo.lock` holds more than 300 packages, `board.sh` exports `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`, and `capabilities.shell.baseline_env` of the builder and the planner names both, in both sets. Until now Plan's cargo wrote full debug info into the clone, and Build's size ceiling counted it. `RSDLC_DEBUGINFO` and `RSDLC_SEED_MIN_PACKAGES`, set in the environment of `board.sh start`, now change this for the capsules as they did for the host stages. README.md, "Build output", says more.
+- **The builder and the planner may use 100 GiB** (`workdir_max_bytes` 107374182400, was 40 GiB). Route gives `mur build-cache add` the same number. The reviewer (100 GiB) and the verifier (150 GiB) are unchanged. These are starting values, set high on purpose, to be lowered from measured peaks. README.md, "The size ceiling", says what to do when a card is stopped there.
+- **Upgrading:** install again on every machine with `nexus transit preset install preset-runtime-rust-sdlc --project .`, because the capsule manifests are files of each machine. Then stop the board and start it with `bash .nexus/transit/scripts/board.sh start`: the daemon must hold the two variables before a capsule can receive them. Commit the changed files: `scripts/board.sh`, `scripts/stack.sh`, the version comment in `preset.yaml`, `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. The stall reason that names the largest folders needs a nexus that has it; an older one gives mur's error line alone.
+
 ## 0.30.0
 
 - **The board does not merge unless you turn that on.** `allow_merge` is `false` by default (was `true`): Ship opens the pull request, waits for CI, and leaves the merge to you. Install with `--set allow_merge=true` to let the board merge a verified pull request itself.
