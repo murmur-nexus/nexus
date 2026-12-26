@@ -98,6 +98,7 @@ export type {
   DeliverableKindDecl,
   UncommittedDeliverable,
   PostCondition,
+  PostConditionUnless,
   ResolvedAddress,
   Exit,
   ChosenAddress,

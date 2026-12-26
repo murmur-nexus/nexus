@@ -84,10 +84,22 @@ export interface UncommittedDeliverable {
   reason: string;
 }
 
+/** `post_conditions[].unless`: what makes the files at `needsFiles` stand in for the condition's own kind. */
+export interface PostConditionUnless {
+  /** The kind whose last deliverable of the run is searched for `line`. */
+  deliverableKind: string;
+  /** What a line of it starts with, ignoring case; white space in it matches any number of spaces. */
+  line: string;
+  /** A path in the card's workspace, `*` in its last part only. One file with content must match. */
+  needsFiles: string;
+}
+
 export interface PostCondition {
   deliverableKind: string;
   nonEmpty: boolean;
   sections: string[];
+  /** Set only when the preset writes it. */
+  unless?: PostConditionUnless;
 }
 
 /** One place on the board an exit can send a card to. */

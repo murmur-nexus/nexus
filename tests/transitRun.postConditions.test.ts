@@ -1,7 +1,8 @@
 // A stage's post_conditions against the deliverables one run attached: the
-// exact failure texts, how a uri resolves, and what counts as a section.
+// exact failure texts, how a uri resolves, what counts as a section, and `unless`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -110,4 +111,99 @@ test("a kind-only condition fails when the deliverable's file does not exist; a 
     await checkPostConditions({ conditions: [kindOnly], deliverables: [{ name: "rel", kind: "specification", uri: "gone.md" }], workspace: null }),
     [],
   );
+});
+
+// ── unless ──
+
+const SPLIT = {
+  deliverableKind: "contract",
+  nonEmpty: true,
+  sections: [],
+  unless: { deliverableKind: "plan", line: "Split: yes", needsFiles: ".transit/split/*.md" },
+};
+const NO_CONTRACT = 'no deliverable of kind "contract" was attached';
+const NO_BRIEF = 'deliverable "plan" (plan) says "Split: yes", but no file with content matches .transit/split/*.md';
+const PLAN = { name: "plan", kind: "plan", uri: "plan.md" };
+
+/** A new workspace holding `files`. */
+function workspace(files: Record<string, string>): string {
+  const dir = fs.mkdtempSync(path.join(WS, "unless-"));
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  }
+  return dir;
+}
+const BRIEF = { ".transit/split/01.md": "# One\n\nDo it.\n" };
+const checkSplit = (dir: string | null, deliverables = [PLAN], conditions = [SPLIT]) => checkPostConditions({ conditions, deliverables, workspace: dir });
+
+/** Whether Route's own grep takes `text` for a split. */
+function routeSplits(text: string): boolean {
+  const found = spawnSync("grep", ["-qi", "^Split: *yes"], { input: text });
+  assert.ok(found.status === 0 || found.status === 1, String(found.error ?? found.stderr));
+  return found.status === 0;
+}
+
+test("unless: a line that says it, and a file with content, stand in for the condition's own kind", async () => {
+  for (const text of ["# Plan\n\nSplit: yes\n", "split:yes", "SPLIT:   YES, 3\n", "a\r\nSplit: yes\r\nb\r\n", "```\nSplit: yes\n```\n", "Split: yesterday\n"]) {
+    assert.equal(routeSplits(text), true, JSON.stringify(text));
+    assert.deepEqual(await checkSplit(workspace({ "plan.md": text, ...BRIEF })), [], JSON.stringify(text));
+  }
+  // Its own kind is not looked at.
+  const missing = { name: "contract", kind: "contract", uri: "gone.md" };
+  assert.deepEqual(await checkSplit(workspace({ "plan.md": "Split: yes\n", ...BRIEF }), [PLAN, missing]), []);
+});
+
+test("unless: with no such line the condition is checked as if it had none; what Route's grep does not find is no split", async () => {
+  for (const text of ["Split: no\n", " Split: yes\n", "**Split: yes**\n", "", "Split:\tyes\n", "SPLIT: \tYES, 3\n", "a\rSplit: yes\n", "a\u2028Split: yes\n", "Splits: yes\n"]) {
+    assert.equal(routeSplits(text), false, JSON.stringify(text));
+    const dir = workspace({ "plan.md": text, "contract.md": "C1\n", "blank.md": "\n", ...BRIEF });
+    assert.deepEqual(await checkSplit(dir), [NO_CONTRACT], JSON.stringify(text));
+    assert.deepEqual(await checkSplit(dir, [PLAN, { name: "contract", kind: "contract", uri: "contract.md" }]), []);
+    assert.deepEqual(await checkSplit(dir, [PLAN, { name: "contract", kind: "contract", uri: "blank.md" }]), [
+      `deliverable "contract" (contract): ${path.join(dir, "blank.md")} is empty`,
+    ]);
+  }
+  const dir = workspace({ "plan.md": "Split: yes\n", ...BRIEF });
+  assert.deepEqual(await checkSplit(dir, []), [NO_CONTRACT], "no plan");
+  assert.deepEqual(await checkSplit(dir, [{ ...PLAN, uri: "gone.md" }]), [NO_CONTRACT], "a plan that names a missing file");
+  assert.deepEqual(await checkSplit(dir, [{ ...PLAN, uri: "https://example.com/plan.md" }]), [NO_CONTRACT], "a plan transit cannot read");
+});
+
+test("unless: the line without a file with content fails, whether or not the condition's own kind was attached", async () => {
+  const split = { "plan.md": "Split: yes\n", "contract.md": "C1\n" };
+  assert.deepEqual(await checkSplit(workspace(split)), [NO_BRIEF], "no folder");
+  assert.deepEqual(await checkSplit(workspace({ ...split, ".transit/split/01.md": "" })), [NO_BRIEF], "an empty file");
+  assert.deepEqual(await checkSplit(workspace({ ...split, ".transit/split/.x.md": "x\n" })), [NO_BRIEF], "a hidden file");
+  assert.deepEqual(await checkSplit(workspace({ ...split, ".transit/split/01.txt": "x\n" })), [NO_BRIEF], "another ending");
+  assert.deepEqual(await checkSplit(workspace({ ...split, ".transit/split/d.md/x.txt": "x\n" })), [NO_BRIEF], "a folder");
+  assert.deepEqual(await checkSplit(workspace({ ...split, ".transit/split/01xmd": "x\n" })), [NO_BRIEF], "a dot is a dot");
+  const contract = { name: "contract", kind: "contract", uri: "contract.md" };
+  assert.deepEqual(await checkSplit(workspace(split), [PLAN, contract]), [NO_BRIEF], "a contract attached");
+  assert.deepEqual(await checkSplit(workspace({ ...split, ".transit/split/01.md": "", ".transit/split/02.md": "x" })), [], "one of two has content");
+});
+
+test("unless: needs_files may name one file, and a hidden one", async () => {
+  const naming = (needsFiles: string) => [{ ...SPLIT, unless: { ...SPLIT.unless, needsFiles } }];
+  const dir = workspace({ "plan.md": "Split: yes\n", "split.md": "x\n", ".notes.md": "x\n" });
+  assert.deepEqual(await checkSplit(dir, [PLAN], naming("split.md")), []);
+  assert.deepEqual(await checkSplit(dir, [PLAN], naming(".n*.md")), []);
+  assert.deepEqual(await checkSplit(dir, [PLAN], naming("other.md")), ['deliverable "plan" (plan) says "Split: yes", but no file with content matches other.md']);
+});
+
+test("unless: every character of the line but white space stands for itself", async () => {
+  const conditions = [{ ...SPLIT, unless: { ...SPLIT.unless, line: "Done (a.b)?" } }];
+  assert.deepEqual(await checkSplit(workspace({ "plan.md": "done   (A.B)? yes\n", ...BRIEF }), [PLAN], conditions), []);
+  assert.deepEqual(await checkSplit(workspace({ "plan.md": "Done aXb\n", ...BRIEF }), [PLAN], conditions), [NO_CONTRACT]);
+});
+
+test("unless: no workspace, the same text once, and the last plan decides", async () => {
+  const dir = workspace({ "plan.md": "Split: yes\n", "whole.md": "Split: no\n" });
+  assert.deepEqual(await checkSplit(null, [{ ...PLAN, uri: path.join(dir, "plan.md") }]), [
+    'deliverable "plan" (plan) says "Split: yes", but the stage runs without a workspace to hold .transit/split/*.md',
+  ]);
+  assert.deepEqual(await checkSplit(dir, [PLAN], [SPLIT, { ...SPLIT, deliverableKind: "touch-list" }]), [NO_BRIEF]);
+  const whole = { ...PLAN, uri: "whole.md" };
+  assert.deepEqual(await checkSplit(dir, [PLAN, whole]), [NO_CONTRACT]);
+  assert.deepEqual(await checkSplit(dir, [whole, PLAN]), [NO_BRIEF]);
 });
