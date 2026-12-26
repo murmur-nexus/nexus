@@ -798,7 +798,7 @@ All three keys are required:
 | Key | What it sets |
 |---|---|
 | `deliverable_kind` | The kind to read: another kind the stage `produces`. The last one the run attached counts |
-| `line` | The text one line of that file starts with, from its first column. Case does not matter, white space in it matches any number of spaces or none, but no tab, and anything may follow. Lines inside fenced code count |
+| `line` | The text one line of that file starts with, from its first column. Case does not matter, and anything may follow. A space in it matches any number of spaces, or none, but never a tab. Lines inside fenced code count |
 | `needs_files` | A path in the card's workspace, relative to it. `*` in its last part stands for any characters of a name, never for a leading dot. One matching file must have content |
 
 | The run | The entry |
@@ -806,8 +806,6 @@ All three keys are required:
 | No line matches, or no such deliverable can be read | Is checked as if it had no `unless` |
 | A line matches, and a file with content matches `needs_files` | Holds. Its own `deliverable_kind` is not looked at |
 | A line matches, and no such file does | Fails, also when its own kind was attached: `deliverable "plan" (plan) says "Split: yes", but no file with content matches .transit/split/*.md`. In a stage without a workspace the text ends `but the stage runs without a workspace to hold .transit/split/*.md` |
-
-Entries that would give the same one of these reasons give it once.
 
 A malformed `unless` stops the preset from loading, and the message names the key, such as
 `post_conditions[1].unless.line`:
