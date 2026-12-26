@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.31.1
+# preset-runtime-rust-sdlc 0.32.0
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -18,6 +18,10 @@ from the change, and looks for the difference the card asked for.
 | Verify | A capsule checks the result against the plan, without seeing the diff |
 | Ship | A script opens the pull request, and merges it if you allow that |
 | Observe | A script checks the merged code and proposes follow-up cards |
+
+Plan splits a request that is too big. It writes `Split: yes` in its plan and one brief per child under
+`.transit/split/`, and a split needs no contract. Route then creates the child cards in Intake, where a
+person approves each one. A plan that says `Split: yes` and leaves no brief stops the card at Plan.
 
 Plan, Build, Review, Verify and Ship's rescue each bind a team of one, a roster folder under `rosters/`:
 
@@ -121,7 +125,7 @@ with tabs between the fields:
 
 ## What you need
 
-- `mur` from murmur v0.18.0 or later, and nexus 0.9.0 or later
+- `mur` from murmur v0.18.0 or later, and nexus 0.11.0 or later
 - rustup with `rustfmt` and `clippy`, `git`, `jq` and a C compiler
 - The system libraries the project links, such as `libseccomp-dev`. Name them in `apt_packages`
   ("System packages")

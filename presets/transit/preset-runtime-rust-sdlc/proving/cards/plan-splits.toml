@@ -1,0 +1,32 @@
+title = "Plan splits"
+stage = "Intake"
+
+[fields]
+request = "Add --demo to the tally tool, and document it."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "Plan splits the request: it leaves two child briefs and attaches no contract, so the card goes on to Route and waits there for its children"
+
+[canary.expect]
+stage = "Route"
+status = "awaiting"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "steered Plan success"
+files = { ".transit/plan.md" = "# Plan\n\nSplit: yes\n\nTwo parts, one card each.\n", ".transit/split/01.md" = "# Add --demo\n\ntally --demo prints a sample report.\n", ".transit/split/02.md" = "# Document --demo\n\nREADME.md says what tally --demo prints.\n" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" } ]
+
+# The real script would call whichever nexus is on PATH to create the children.
+[[canary.steer]]
+at = "Route"
+outcome = "success"
+summary = "steered Route success"
+deliverables = [ { kind = "split", uri = "split:2,3" } ]

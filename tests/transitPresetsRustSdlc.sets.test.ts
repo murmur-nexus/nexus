@@ -42,7 +42,7 @@ test("S1: a default install places both sets; a clone plus install matches and l
   assert.deepEqual(walk(transit(repo.dir, "capsules", "set1-process")).map((f) => `capsules/set1-process/${f}`), SET1);
   assert.deepEqual(walk(transit(repo.dir, "capsules", "set2-http")).map((f) => `capsules/set2-http/${f}`), SET2);
   assert.doesNotMatch(r.out, /not placed capsules\//);
-  assert.match(r.out, /^ {2}not placed proving\/ \(156 files\): placed only when proving is true$/m);
+  assert.match(r.out, /^ {2}not placed proving\/ \(158 files\): placed only when proving is true$/m);
   // The record holds both sets; each set's four granting manifests are machine files, and with the limits on auto the shipper's too.
   const rec = records(repo.dir);
   assert.equal(rec.tracked.values.install_set1_process, true);

@@ -117,7 +117,7 @@ test("(a) --project and --repo print the same bytes: schema 4 and the recorded a
   assert.equal(doc.schema, 4);
   assert.equal(NEEDS_SCHEMA, 4);
   assert.deepEqual(doc.systemPackages, SECCOMP);
-  assert.equal(doc.requires.nexus, ">=0.9.0");
+  assert.equal(doc.requires.nexus, ">=0.11.0");
   assert.ok(local.includes('"systemPackages":[{"system":"apt","parameter":"apt_packages","packages":["libseccomp-dev"]}]'), local);
 });
 

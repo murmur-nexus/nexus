@@ -56,6 +56,7 @@ import {
   type NotifyOn,
   type OnOutcome,
   type PostCondition,
+  type PostConditionUnless,
   type PreflightProbe,
   type Preset,
   type ReportOutcome,
@@ -201,7 +202,8 @@ const CARD_FIELD_KEYS = ["name", "type", "options", "label"];
 const KIND_KEYS = ["name", "label"];
 const UNCOMMITTED_KEYS = ["kind", "reason"];
 const UNCOMMITTED_REASON_MAX = 200;
-const POST_CONDITION_KEYS = ["deliverable_kind", "non_empty", "sections"];
+const POST_CONDITION_KEYS = ["deliverable_kind", "non_empty", "sections", "unless"];
+const UNLESS_KEYS = ["deliverable_kind", "line", "needs_files"];
 /** The exit forms; an outcome takes exactly one. */
 const EXIT_FORMS = ["to", "return_to", "to_chosen", "stall"];
 /** The forms plus the one modifier, `keep_track` (with `return_to` only). */
@@ -338,6 +340,16 @@ function describe(value: unknown): string {
   if (Array.isArray(value)) return "a list";
   if (typeof value === "object") return "a mapping";
   return String(value);
+}
+
+/** Why `files` is no `needs_files`: it leaves the workspace, or has `*` before its last part. */
+function needsFilesProblem(files: string): string | null {
+  const parts = files.split("/");
+  if (files.startsWith("~") || parts.some((part) => part === "" || part === "." || part === "..")) {
+    return `needs_files is a path inside the card's workspace, relative to it; got ${q(files)}`;
+  }
+  if (parts.slice(0, -1).some((part) => part.includes("*"))) return `needs_files takes * in its last part only; got ${q(files)}`;
+  return null;
 }
 
 function stageNameProblem(name: unknown): string | null {
@@ -1834,22 +1846,49 @@ class Validator {
     value.forEach((item, i) => {
       const rel = ["post_conditions", i];
       if (!isObj(item)) {
-        this.add(scope, rel, `a post-condition is a mapping { deliverable_kind, non_empty?, sections? }; got ${describe(item)}`);
+        this.add(scope, rel, `a post-condition is a mapping { deliverable_kind, non_empty?, sections?, unless? }; got ${describe(item)}`);
         return;
       }
       this.checkKeys(scope, rel, item, POST_CONDITION_KEYS);
       const kind = item.deliverable_kind;
       const nonEmpty = this.bool(scope, [...rel, "non_empty"], item.non_empty);
       const sections = this.stringList(scope, [...rel, "sections"], item.sections);
+      const unless = this.postConditionUnless(scope, [...rel, "unless"], item.unless, kind, produces);
       if (typeof kind !== "string" || kind === "") {
         this.add(scope, [...rel, "deliverable_kind"], `a post-condition needs deliverable_kind; got ${describe(kind)}`);
       } else if (!produces.includes(kind)) {
         this.add(scope, [...rel, "deliverable_kind"], `post-condition on kind ${q(kind)}, which this stage does not list in produces`);
       } else {
-        out.push({ deliverableKind: kind, nonEmpty, sections });
+        out.push({ deliverableKind: kind, nonEmpty, sections, ...(unless === null ? {} : { unless }) });
       }
     });
     return out;
+  }
+
+  /** `unless` of the post-condition on `ownKind`: null when absent, null or malformed. */
+  private postConditionUnless(scope: Scope, rel: YamlPath, value: unknown, ownKind: unknown, produces: readonly string[]): PostConditionUnless | null {
+    if (value === undefined || value === null) return null;
+    if (!isObj(value)) {
+      this.add(scope, rel, `unless is a mapping { deliverable_kind, line, needs_files }; got ${describe(value)}`);
+      return null;
+    }
+    this.checkKeys(scope, rel, value, UNLESS_KEYS);
+    const { deliverable_kind: kind, line, needs_files: files } = value;
+    const kindProblem =
+      typeof kind !== "string" || kind === ""
+        ? `unless needs deliverable_kind; got ${describe(kind)}`
+        : !produces.includes(kind)
+          ? `unless on kind ${q(kind)}, which this stage does not list in produces`
+          : kind === ownKind
+            ? `unless names another kind than the post-condition's own ${q(kind)}`
+            : null;
+    if (kindProblem !== null) this.add(scope, [...rel, "deliverable_kind"], kindProblem);
+    const lineOk = typeof line === "string" && line !== "" && line.trim() === line && !/[\r\n]/.test(line);
+    if (!lineOk) this.add(scope, [...rel, "line"], `unless needs line, the text one line starts with, with no space around it; got ${describe(line)}`);
+    const filesProblem = typeof files !== "string" || files === "" ? `unless needs needs_files, a path in the card's workspace; got ${describe(files)}` : needsFilesProblem(files);
+    if (filesProblem !== null) this.add(scope, [...rel, "needs_files"], filesProblem);
+    if (kindProblem !== null || !lineOk || filesProblem !== null) return null;
+    return { deliverableKind: kind as string, line, needsFiles: files as string };
   }
 
   private preflight(scope: Scope, value: unknown): PreflightProbe[] {

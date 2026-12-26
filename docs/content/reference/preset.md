@@ -766,7 +766,7 @@ The preset is refused when it loads with a malformed entry:
 | `requires_fields` | Card fields that must have a value to enter |
 | `produces` | Deliverable kinds the stage attaches |
 | `require_report` | Fail a run that files no report |
-| `post_conditions` | Checks on the attached files after a `success` report, such as required sections. An entry naming only a `deliverable_kind` fails when that file does not exist |
+| `post_conditions` | Checks on the attached files after a `success` report, such as required sections. An entry naming only a `deliverable_kind` fails when that file does not exist. `unless` lets files in the workspace stand in for the kind; see [Post-conditions with an exception](#post-conditions-with-an-exception-unless) |
 | `on_outcome` | Where each outcome sends the card: one of `{ to: <address> }`, `{ return_to: <address> }`, `{ to_chosen: { by, allowed } }` or `{ stall: true }`, with an optional `max_rounds` on an exit that sends it back. An address is `Stage` or `Stage.track`. A script stage takes only `rejected: { return_to: <address> }`. See [Exits](#exits), [Sending a card back from a script stage](#sending-a-card-back-from-a-script-stage) and [Capping a judge's loop](#capping-a-judges-loop) |
 | `max_visits` | How often a card may enter this stage by an automatic move before it stops for a person, whatever sends it there. See [Capping a judge's loop](#capping-a-judges-loop) |
 | `mode`, `tracks`, `join` | Several executors in one stage: `branch` picks one track, `fan_out` runs all, and the next stage joins them with `join: all` or `any` |
@@ -780,6 +780,50 @@ The preset is refused when it loads with a malformed entry:
 | `touches_from` | A deliverable kind this stage produces: after a successful run, the file of that kind becomes the card's declared paths. See [Declaring paths from a run](#declaring-paths-from-a-run) |
 | `skip_if` | A rule over the card's fields and the deliverable kinds it holds (`fields`, `has`, `lacks`), plus the next stage's track a skipped card enters (`track`): when it holds, the stage does not run for the card, which moves on to the next stage as a success would. Only on a stage that runs something, with `advance_on: executor_success`, and not the last stage. Not allowed on a track. See [Skipping a stage](#skipping-a-stage-skip_if) |
 | `measure_effect` | `true`: after a successful run of this stage, the card's effect measure runs and its result is recorded. Exactly one stage sets it when the preset has `effect:`. Not on a stage where nothing runs, or a `fan_out` stage. Default `false`. See [Measuring a card's effect](#measuring-a-cards-effect-effect-and-measure_effect) |
+
+## Post-conditions with an exception: `unless` { #post-conditions-with-an-exception-unless }
+
+An entry of `post_conditions` can take `unless`: when another deliverable of the run says so in one
+line, the entry asks for files in the card's workspace in place of its own kind. Here Plan attaches a
+contract, except when its plan splits the request into child briefs:
+
+```yaml
+post_conditions:
+  - { deliverable_kind: plan, non_empty: true }
+  - { deliverable_kind: contract, non_empty: true, unless: { deliverable_kind: plan, line: "Split: yes", needs_files: .transit/split/*.md } }
+```
+
+All three keys are required:
+
+| Key | What it sets |
+|---|---|
+| `deliverable_kind` | The kind to read: another kind the stage `produces`. The last one the run attached counts |
+| `line` | The text one line of that file starts with, from its first column. Case does not matter, and anything may follow. A space in it matches any number of spaces, or none, but never a tab. Lines inside fenced code count |
+| `needs_files` | A path in the card's workspace, relative to it. `*` in its last part stands for any characters of a name, never for a leading dot. One matching file must have content |
+
+| The run | The entry |
+|---|---|
+| No line matches, or no such deliverable can be read | Is checked as if it had no `unless` |
+| A line matches, and a file with content matches `needs_files` | Holds. Its own `deliverable_kind` is not looked at |
+| A line matches, and no such file does | Fails, also when its own kind was attached: `deliverable "plan" (plan) says "Split: yes", but no file with content matches .transit/split/*.md`. In a stage without a workspace the text ends `but the stage runs without a workspace to hold .transit/split/*.md` |
+
+A malformed `unless` stops the preset from loading, and the message names the key, such as
+`post_conditions[1].unless.line`:
+
+| Problem | Refusal |
+|---|---|
+| `unless` is not a mapping | `unless is a mapping { deliverable_kind, line, needs_files }; got …` |
+| It has another key | `unknown key "<key>" (allowed: deliverable_kind, line, needs_files)` |
+| `deliverable_kind` is missing or not text | `unless needs deliverable_kind; got …` |
+| `deliverable_kind` is not in the stage's `produces` | `unless on kind "<kind>", which this stage does not list in produces` |
+| `deliverable_kind` is the entry's own | `unless names another kind than the post-condition's own "<kind>"` |
+| `line` is missing, is empty, has a line break, or has white space at either end | `unless needs line, the text one line starts with, with no space around it; got …` |
+| `needs_files` is missing or empty | `unless needs needs_files, a path in the card's workspace; got …` |
+| `needs_files` is absolute, starts with `~`, or has an empty, `.` or `..` part | `needs_files is a path inside the card's workspace, relative to it; got "<path>"` |
+| `needs_files` has `*` before its last part | `needs_files takes * in its last part only; got "<path>"` |
+
+A preset that uses the key needs nexus 0.11.0 or later: an older nexus refuses it as an unknown key.
+Set `requires: { nexus: ">=0.11.0" }` in [`package.yaml`](#the-versions-a-package-needs).
 
 ## Exits
 
@@ -2392,12 +2436,12 @@ executable once installed.
 
 ```yaml
 name: preset-runtime-rust-sdlc
-version: 0.31.1
+version: 0.32.0
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
 runtime: preset
 requires:
   mur: 0.18.0
-  nexus: 0.9.0
+  nexus: 0.11.0
 ```
 
 The same package always gives the same bytes: the entries are sorted by name and dated 1980-01-01,

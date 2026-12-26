@@ -24,7 +24,7 @@ to a Rust command line project to a pull request that you merge.
 
 | Program | Why |
 |---|---|
-| nexus 0.9.0 or later | The preset needs it. mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
+| nexus 0.11.0 or later | The preset needs it. mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
 | `mur` | Keeps the credentials mcc sends, in its config |
 | `ssh` | Reaches the box |
 | `cargo` | Builds `mcc` |
@@ -165,8 +165,8 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       preset-runtime-rust-sdlc@0.31.1, 6 capsules
-  Needs        mur >=0.18.0 and nexus >=0.9.0 on the box
+  Preset       preset-runtime-rust-sdlc@0.32.0, 6 capsules
+  Needs        mur >=0.18.0 and nexus >=0.11.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.
   Credentials  GITHUB_TOKEN, CLAUDE_CODE_OAUTH_TOKEN

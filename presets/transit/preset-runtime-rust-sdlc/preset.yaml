@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.31.1. Overview: README.md. Design: DESIGN.md. Settings: package.yaml.
+# preset-runtime-rust-sdlc 0.32.0. Overview: README.md. Design: DESIGN.md. Settings: package.yaml.
 version: 2
 name: "Rust SDLC: plan, build, review, verify, ship"
 description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship merges; Observe checks main."
@@ -127,7 +127,8 @@ stages:
     expected_memory: 1GiB
     post_conditions:
       - { deliverable_kind: plan, non_empty: true }
-      - { deliverable_kind: contract, non_empty: true }
+      # A plan that splits the request needs its child briefs, and no contract.
+      - { deliverable_kind: contract, non_empty: true, unless: { deliverable_kind: plan, line: "Split: yes", needs_files: .transit/split/*.md } }
     on_outcome:
       blocked: { stall: true }
 

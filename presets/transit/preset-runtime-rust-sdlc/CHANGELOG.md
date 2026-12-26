@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.32.0
+
+- **A request that Plan splits goes on to Route without a person.** The planner is told to write no contract for a split, but Plan's post-conditions asked for one, so every split stalled at Plan. Now a plan with the line `Split: yes` needs at least one child brief with content under `.transit/split/`, and no contract. Route then creates the child cards as before.
+- **A split without a brief stalls at Plan,** also when a contract was attached, and the reason names `.transit/split/*.md`. Until now a card with a contract and no brief went on to Route, whose script could not run. A plan without the line still needs its contract.
+- **Two canaries,** `plan-splits` and `plan-split-no-briefs`, prove both.
+- **`requires.nexus` is `">=0.11.0"`** (was `>=0.9.0`): an older nexus refuses the key `unless`.
+- **Upgrading:** install again with nexus 0.11.0 or later, `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files: `preset.yaml`, `.preset-install.json`, README.md, DESIGN.md, this file and VERSION. No script and no manifest changes. Stop the board and start it with the new nexus: a daemon still running the older one refuses the new `preset.yaml`. A card already stalled at Plan for this reason then goes on with `nexus transit retry <n>`.
+
 ## 0.31.1
 
 - **README.md says how to lower the ceilings.** `workdir_max_bytes` and `cgroup_pids_max` are generous starting values. "The size ceiling" says how to read what each stage reached of them under `limits reached` in `nexus transit capacity`, and when to lower one.

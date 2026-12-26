@@ -29,7 +29,7 @@ The presets pin different drivers, and each driver needs its own `mur`:
 | Preset | Driver its capsules pin | `mur` it needs |
 |---|---|---|
 | `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.18.0 or later, and nexus 0.9.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing |
-| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.9.0 or later, refused the same way |
+| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.11.0 or later, refused the same way |
 
 Research's capsules run Claude Code on your login. Install, once per machine,
 the exact versions its capsule manifests pin:
@@ -104,8 +104,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.31.1.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.31.1 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.32.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.32.0 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no

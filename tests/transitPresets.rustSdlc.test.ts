@@ -80,13 +80,13 @@ test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders 
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /preset-runtime-rust-sdlc 0\.31\.1 into .* \(first install\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.32\.0 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
   assert.equal(fs.existsSync(path.join(transit, "capsules", "set1-process")), false);
   assert.equal(fs.existsSync(path.join(transit, "proving")), false);
-  assert.match(r.out, /^ {2}not placed proving\/ \(156 files\): placed only when proving is true$/m);
+  assert.match(r.out, /^ {2}not placed proving\/ \(158 files\): placed only when proving is true$/m);
   assert.match(r.out, /^ {2}not placed capsules\/set1-process\/ \(15 files\): placed only when install_set1_process is true$/m);
   assert.doesNotMatch(r.out, /not placed capsules\/set2-http/);
 
@@ -195,16 +195,16 @@ test("14b746ae: README.md says what a first install needs, naming what preset ne
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "preset-runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.31.1");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.31.1");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.31\.1\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.31.1");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.31.1");
+  assert.equal(pkg.version, "0.32.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.32.0");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.32\.0\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.32.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.32.0");
   const buildOutput = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Build output\n([^]*?)^## /m)![1];
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
   assert.equal(pkg.requires.mur, ">=0.18.0");
-  assert.equal(pkg.requires.nexus, ">=0.9.0");
+  assert.equal(pkg.requires.nexus, ">=0.11.0");
   assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version.replace(/-dev$/, ""), pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
     { path: "proving/", when: { proving: true } },
@@ -270,14 +270,14 @@ test("S7: the package declares every parameter with a question, and carries no i
   assert.doesNotMatch(board, /cmd_install|cmd_configure/);
 });
 
-test("1d394d04: --set proving=true places the 156 files of the proving kit", async () => {
+test("1d394d04: --set proving=true places the 158 files of the proving kit", async () => {
   const project = path.join(TMP, "with-kit");
   fs.mkdirSync(project);
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, proving: "true" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
   const transit = path.join(project, ".nexus", "transit");
-  assert.equal(walk(path.join(transit, "proving")).length, 156);
+  assert.equal(walk(path.join(transit, "proving")).length, 158);
   assert.doesNotMatch(r.out, /not placed proving/);
   // ec4ba9a4: both manifest sets are placed by default.
   assert.doesNotMatch(r.out, /not placed capsules\//);

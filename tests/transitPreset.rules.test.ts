@@ -476,6 +476,52 @@ test("requires, produces, post_conditions and preflight", async () => {
   assert.deepEqual(preset.stages[1].postConditions, [{ deliverableKind: "specification", nonEmpty: true, sections: ["Scope"] }]);
 });
 
+test("post_conditions[].unless: the three keys, each problem at its own key, and the parsed value", async () => {
+  /** BASE whose Design also produces `plan`, with one post-condition carrying `unless`. */
+  const withUnless = (unless: string, kind = "specification") =>
+    edit(
+      ["  - { name: specification }\n", "  - { name: specification }\n  - { name: plan }\n"],
+      ["    produces: [specification]\n", `    produces: [specification, plan]\n    post_conditions:\n      - { deliverable_kind: ${kind}, unless: ${unless} }\n`],
+    );
+  const at = (key: string, message: string) => ({ stage: "Design", field: `post_conditions[0].unless${key}`, message });
+  const good = { deliverable_kind: "plan", line: "Split: yes", needs_files: ".transit/split/*.md" };
+  /** `good` with `change`, a key given undefined left out, as YAML flow. */
+  const entry = (change: Record<string, unknown>) => withUnless(JSON.stringify({ ...good, ...change }));
+
+  const { preset } = await load(entry({}));
+  assert.deepEqual(preset.stages[1].postConditions, [
+    { deliverableKind: "specification", nonEmpty: false, sections: [], unless: { deliverableKind: "plan", line: "Split: yes", needsFiles: ".transit/split/*.md" } },
+  ]);
+  const none = await load(withUnless("null"));
+  assert.deepEqual(none.preset.stages[1].postConditions, [{ deliverableKind: "specification", nonEmpty: false, sections: [] }], "null is no unless");
+
+  await only(withUnless("[plan]"), at("", "unless is a mapping { deliverable_kind, line, needs_files }; got a list"));
+  await only(withUnless("plan"), at("", 'unless is a mapping { deliverable_kind, line, needs_files }; got "plan"'));
+  await only(entry({ sections: ["Scope"] }), at(".sections", 'unknown key "sections" (allowed: deliverable_kind, line, needs_files)'));
+
+  await only(entry({ deliverable_kind: undefined }), at(".deliverable_kind", "unless needs deliverable_kind; got nothing"));
+  await only(entry({ deliverable_kind: 3 }), at(".deliverable_kind", "unless needs deliverable_kind; got 3"));
+  await only(entry({ deliverable_kind: "contract" }), at(".deliverable_kind", 'unless on kind "contract", which this stage does not list in produces'));
+  await only(entry({ deliverable_kind: "specification" }), at(".deliverable_kind", 'unless names another kind than the post-condition\'s own "specification"'));
+
+  const LINE = "unless needs line, the text one line starts with, with no space around it; got ";
+  await only(entry({ line: undefined }), at(".line", `${LINE}nothing`));
+  await only(entry({ line: true }), at(".line", `${LINE}true`));
+  for (const line of ["", " Split: yes", "Split: yes ", "Split: yes\n", "Split:\nyes", "\tSplit"]) await only(entry({ line }), at(".line", LINE + JSON.stringify(line)));
+
+  await only(entry({ needs_files: undefined }), at(".needs_files", "unless needs needs_files, a path in the card's workspace; got nothing"));
+  await only(entry({ needs_files: "" }), at(".needs_files", 'unless needs needs_files, a path in the card\'s workspace; got ""'));
+  for (const files of ["/etc/x.md", "~/x.md", "~x", "a//x.md", "a/", "./x.md", "a/./x.md", "../x.md", "a/.."]) {
+    await only(entry({ needs_files: files }), at(".needs_files", `needs_files is a path inside the card's workspace, relative to it; got ${JSON.stringify(files)}`));
+  }
+  for (const files of ["*/x.md", "a/b*/x.md", "**/x.md"]) {
+    await only(entry({ needs_files: files }), at(".needs_files", `needs_files takes * in its last part only; got ${JSON.stringify(files)}`));
+  }
+
+  const all = await allIssues(withUnless("{}"));
+  assert.deepEqual(all.map((i) => i.field).sort(), ["deliverable_kind", "line", "needs_files"].map((k) => `post_conditions[0].unless.${k}`));
+});
+
 test("requires_fields: declared card_fields names, each once, on any stage", async () => {
   const FIELDS = "card_fields:\n  - { name: commit_type, type: select, options: [feat, fix] }\n  - { name: source_doc, type: file }\n";
   /** BASE with FIELDS declared and `lines` on stage `stage`. */
