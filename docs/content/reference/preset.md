@@ -1424,10 +1424,11 @@ of the card depends on where it was:
 | Has had `max_resets` resets already | It goes back and stalls, with a reason that names the limit. A `parked` card stays parked |
 | Has reached a terminal stage, or finished the last one | It is not moved. It needs a person, and is raised once |
 
-Before its work is redone, the card's `git-clone` workspace is rebased onto `start_point`, as
-[`rebase_on_start`](#starting-each-run-on-the-current-start-point-rebase_on_start) does, whether or
-not the stage sets that key. A run without a workspace leaves this to the next run that has one.
-When the rebase conflicts:
+Each of the card's `git-clone` workspaces is rebased onto `start_point` before its first run after
+the reset, as [`rebase_on_start`](#starting-each-run-on-the-current-start-point-rebase_on_start)
+does, whether or not the stage sets that key. A card has more than one when a stage or track sets a
+`workspace_provider` with a `base` of its own. A run without a workspace leaves this to the next run
+that has one. When the rebase conflicts:
 
 | The stage | What happens |
 |---|---|

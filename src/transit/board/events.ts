@@ -75,8 +75,8 @@ export const TRANSIT_EVENT_KINDS = [
    * `parent_reset`, before a run of a card with dependencies: each parent's
    * passage past what the stage waits for (src/transit/run/parentPins.ts):
    * payload { stage, track, visit, fence, parents: [{ cardId, passage, commit }],
-   * tookStartPoint? }. `tookStartPoint: true` is on the run after a reset whose
-   * clone took the updated start point, or that was told to merge it.
+   * tookStartPoint? }. `tookStartPoint` is on the first run in a clone after a reset
+   * that took the updated start point, or was told to merge it: the clone's path.
    * Never raises needs_human.
    */
   "parent-pinned",

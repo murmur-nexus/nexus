@@ -70,15 +70,18 @@ test("a dependency cycle ends", () => {
   assert.doesNotThrow(() => staleness(preset, reader, cards.get("c0a")!));
 });
 
-test("the updated start point is owed from a reset until a run's clone took it", () => {
+test("the updated start point is owed from a reset until a run in the same clone took it", () => {
   const reset = { kind: PARENT_RESET_EVENT, payload: { to: "S0" } };
   const pin = { kind: PARENT_PIN_EVENT, payload: { stage: "S0" } };
-  const took = { kind: PARENT_PIN_EVENT, payload: { stage: "S0", tookStartPoint: true } };
-  assert.equal(owesStartPoint([]), false);
-  assert.equal(owesStartPoint([pin]), false);
-  assert.equal(owesStartPoint([pin, reset]), true);
-  assert.equal(owesStartPoint([pin, reset, pin]), true);
-  assert.equal(owesStartPoint([pin, reset, pin, took]), false);
-  assert.equal(owesStartPoint([pin, reset, pin, took, pin]), false);
-  assert.equal(owesStartPoint([pin, reset, took, reset]), true);
+  const took = { kind: PARENT_PIN_EVENT, payload: { stage: "S0", tookStartPoint: "/a" } };
+  assert.equal(owesStartPoint([], "/a"), false);
+  assert.equal(owesStartPoint([pin], "/a"), false);
+  assert.equal(owesStartPoint([pin, reset], "/a"), true);
+  assert.equal(owesStartPoint([pin, reset, pin], "/a"), true);
+  assert.equal(owesStartPoint([pin, reset, pin, took], "/a"), false);
+  assert.equal(owesStartPoint([pin, reset, pin, took, pin], "/a"), false);
+  assert.equal(owesStartPoint([pin, reset, took, reset], "/a"), true);
+  // Another clone of the card still owes it.
+  assert.equal(owesStartPoint([pin, reset, took], "/b"), true);
+  assert.equal(owesStartPoint([pin, reset, took, { ...took, payload: { stage: "S1", tookStartPoint: "/b" } }], "/b"), false);
 });

@@ -169,14 +169,16 @@ export function pinsFor(preset: Preset, reader: PinReader, card: StoredCard, sta
 }
 
 /**
- * True from a card's reset until a run whose clone took the updated start
- * point, or was told to merge it: a `parent-pinned` event with `tookStartPoint`.
+ * True from a card's reset until a run in the clone at `workspace` took the
+ * updated start point, or was told to merge it: a `parent-pinned` event whose
+ * `tookStartPoint` is that path. A stage or track with a provider of its own
+ * can give a card several clones, and each takes the start point itself.
  */
-export function owesStartPoint(events: readonly Pick<BoardEvent, "kind" | "payload">[]): boolean {
+export function owesStartPoint(events: readonly Pick<BoardEvent, "kind" | "payload">[], workspace: string): boolean {
   let owes = false;
   for (const event of events) {
     if (event.kind === PARENT_RESET_EVENT) owes = true;
-    else if (event.kind === PARENT_PIN_EVENT && (event.payload as { tookStartPoint?: unknown } | null)?.tookStartPoint === true) owes = false;
+    else if (event.kind === PARENT_PIN_EVENT && (event.payload as { tookStartPoint?: unknown } | null)?.tookStartPoint === workspace) owes = false;
   }
   return owes;
 }

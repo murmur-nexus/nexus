@@ -2445,11 +2445,11 @@ class Engine implements TickEngine {
   }
 
   /**
-   * `rebase_on_start`, and the first run after a parent reset whose clone can
-   * take the updated start point: reads its tip now (`startPointTip`) and
-   * moves the card's clone onto it (`rebase`), before the stage entry is
-   * recorded, so a rerun of the stage resets to the rebased HEAD. A fetch
-   * that fails waits as a provisioning fetch does; `current` writes nothing;
+   * `rebase_on_start`, and the first run in each of the card's clones after a
+   * parent reset: reads the start point's tip now (`startPointTip`) and moves
+   * the clone onto it (`rebase`), before the stage entry is recorded, so a
+   * rerun of the stage resets to the rebased HEAD. A fetch that fails waits as
+   * a provisioning fetch does; `current` writes nothing;
    * `adopted`, `moved` and `rebased` write `workspace-rebased` and a
    * `rebased` tick entry to `notes`; a conflict writes
    * `workspace-rebase-conflict` and, under the same fenced write, stalls or
@@ -2803,13 +2803,14 @@ class Engine implements TickEngine {
    * The `parent-pinned` event before a run, under the run's fence. False once
    * written; else the claim is released and the entry to return, launching
    * nothing: the card's work is stale, or a parent is no longer past the stage.
-   * `tookStartPoint`: this run settles the start point a reset left due.
+   * `tookStartPoint`: the path of the clone this run settles the start point
+   * for that a reset left due, or null.
    */
   private async pinParents(
     run: RunToken,
     ref: { cardId: string; number: number; stage: string },
     candidate: Candidate,
-    tookStartPoint: boolean,
+    tookStartPoint: string | null,
   ): Promise<false | TickEntry | null> {
     const dependencies = await this.board.listDependencies(ref.cardId);
     const commits = new Map<string, string | null>();
@@ -2829,7 +2830,7 @@ class Engine implements TickEngine {
             visit: candidate.visit,
             fence: run.fence,
             parents: pins.map((p) => ({ ...p, commit: commits.get(p.cardId) ?? null })),
-            ...(tookStartPoint ? { tookStartPoint } : {}),
+            ...(tookStartPoint !== null ? { tookStartPoint } : {}),
           },
           needsHuman: false,
         });
@@ -3593,8 +3594,8 @@ class Engine implements TickEngine {
       }
     }
 
-    // The first run after a parent reset whose clone can take the updated start point does, on any stage.
-    const owes = preset.parentReset !== null && owesStartPoint(await this.board.listEvents({ cardId: card.cardId }));
+    // After a parent reset, the first run in each of the card's clones takes the updated start point, on any stage.
+    const owes = preset.parentReset !== null && handle !== null && owesStartPoint(await this.board.listEvents({ cardId: card.cardId }), handle.path);
     let tookStartPoint = freshFromStartPoint;
     if (handle !== null && workspaceProvider !== null && (stage.rebaseOnStart || owes) && !freshFromStartPoint) {
       // A script reads no note, so it stalls as `rebase_on_start` does.
@@ -3615,7 +3616,7 @@ class Engine implements TickEngine {
     }
 
     if (preset.parentReset !== null && (card.dependsOn.length > 0 || owes)) {
-      const refused = await this.pinParents(run, ref, candidate, owes && tookStartPoint);
+      const refused = await this.pinParents(run, ref, candidate, handle !== null && owes && tookStartPoint ? handle.path : null);
       if (refused !== false) return refused;
     }
 

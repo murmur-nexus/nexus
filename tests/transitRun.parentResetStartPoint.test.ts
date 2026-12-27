@@ -1,6 +1,6 @@
 // `parent_reset` on a git-clone board that fetches main from a bare file:// origin: before a reset
-// card's work is redone, its clone takes the start point as it is now, at the first run that has a
-// clone. A conflict stalls a script stage and leaves a model stage a note. Real git, real /bin/sh.
+// card's work is redone, each of its clones takes the start point as it is now, at the first run in
+// that clone. A conflict stalls a script stage and leaves a model stage a note. Real git, real /bin/sh.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -43,7 +43,7 @@ interface World {
   engine: TickEngine;
   parent: StoredCard;
   child: StoredCard;
-  /** The child's clone. */
+  /** The child's clone from the board's provider. */
   clone: string;
   /** What each Build run found in `parent.txt`, in order. */
   seen: () => string[];
@@ -51,8 +51,16 @@ interface World {
   push: (text: string) => string;
 }
 
-/** A parent at Done and a child at the first stage. `stages` is given the file Build writes what it saw to. */
-async function world(name: string, stages: (seen: string) => StageSpec[], launcher: FakeLauncher = fakeLauncher()): Promise<World> {
+/**
+ * A parent at Done and a child at the first stage. `stages` is given the file Build writes what it saw to.
+ * `ownClone`: a stage that works in a clone of its own, and what its provider's config sets besides `base`.
+ */
+async function world(
+  name: string,
+  stages: (seen: string) => StageSpec[],
+  launcher: FakeLauncher = fakeLauncher(),
+  ownClone?: { stage: string; config?: Record<string, unknown> },
+): Promise<World> {
   const repo = makeRepo(name);
   made.push(repo.parent);
   const base = path.join(repo.parent, "clones");
@@ -69,7 +77,13 @@ async function world(name: string, stages: (seen: string) => StageSpec[], launch
     gitClone: { repo: repo.dir, base, config: { start_point: "main", fetch: true, origin } },
   });
   made.push(project.dir, project.workspaceRoot);
-  patchPreset(project.presetFile, (_stages, preset) => void (preset.commit_identity = false));
+  patchPreset(project.presetFile, (stages, preset) => {
+    preset.commit_identity = false;
+    if (ownClone === undefined) return;
+    const provider = preset.workspace_provider as { config: Record<string, unknown> };
+    const config = { ...provider.config, base: ownBase(repo), ...ownClone.config };
+    stages.find((s) => s.name === ownClone.stage)!.workspace_provider = { ...provider, config };
+  });
   const board = await openBoard({ projectDir: project.dir });
   boards.push(board);
   const preset = await loadTestPreset(project.presetFile);
@@ -96,6 +110,9 @@ async function world(name: string, stages: (seen: string) => StageSpec[], launch
     },
   };
 }
+
+/** Where the clones of a stage with a clone of its own are. */
+const ownBase = (repo: TestRepo) => path.join(repo.parent, "own-clones");
 
 /** Plan waits for the parent to be done; Build records `parent.txt` and commits `own` once. */
 const scriptStages =
@@ -133,7 +150,7 @@ const at = async (w: World) => {
   return `${card.stage} ${card.status}`;
 };
 
-const owes = async (w: World) => owesStartPoint(await w.board.listEvents({ cardId: w.child.cardId }));
+const owes = async (w: World, clone = w.clone) => owesStartPoint(await w.board.listEvents({ cardId: w.child.cardId }), clone);
 
 /** Ticks until the child is at `where`. */
 async function until(w: World, where: string): Promise<void> {
@@ -173,6 +190,23 @@ test("a run without a workspace leaves the updated start point to the next run t
   assert.deepEqual(w.seen(), ["none", "v2"]);
   assert.equal(await owes(w), false);
 });
+
+for (const [what, ownClone] of [
+  ["a stage with a clone of its own takes the updated start point there too", { stage: "Build" }],
+  ["a clone made new for every run does not settle the updated start point for the one that is kept", { stage: "Plan", config: { fetch: "every_run" } }],
+] as const) {
+  test(what, async () => {
+    const w = await world(`parent-reset-own-${ownClone.stage.toLowerCase()}`, scriptStages("mine.txt"), undefined, ownClone);
+    const own = path.join(ownBase(w.repo), w.child.cardId);
+    await redoParent(w);
+    assert.equal(await owes(w, own), true);
+    await until(w, "Ship complete");
+    assert.ok(fs.existsSync(own));
+    assert.deepEqual(w.seen(), ["none", "v2"]);
+    assert.equal(await owes(w), false);
+    assert.equal(await owes(w, own), false);
+  });
+}
 
 test("a conflict on a script stage stalls the card; rebased by hand and retried, it goes on with the merged content", async () => {
   const w = await world("parent-reset-conflict", scriptStages("parent.txt"));
