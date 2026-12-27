@@ -38,6 +38,7 @@ import { unconfinedFlagConflict, unconfinedReattachRefusal } from "./unconfined.
 import { versionFlag } from "./versionFlag.js";
 import { COMMAND_WORD as TRIGGER_WORD, HELP_LINES as TRIGGER_HELP_LINES } from "./triggers/words.js";
 import { TRANSIT_HELP_LINES } from "./transitHelp.js";
+import { exitAfterOutput } from "./exitAfterOutput.js";
 import { runTriggerCli } from "./triggers/cli.js";
 
 const version = versionFlag(process.argv.slice(2));
@@ -82,7 +83,7 @@ const topLevelCommands: { readonly [W in TopLevelWord]: (argv: string[]) => Prom
 
 const commandWord = topLevelWord(process.argv[2]);
 if (commandWord !== null) {
-  process.exit(await topLevelCommands[commandWord](process.argv.slice(3)));
+  await exitAfterOutput(await topLevelCommands[commandWord](process.argv.slice(3)));
 }
 
 const refusal = refusedFlagMessage(process.argv.slice(2));
