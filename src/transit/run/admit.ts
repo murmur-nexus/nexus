@@ -281,6 +281,7 @@ const MOVE_EVENTS = new Set([
   "card-claimed",
   "card-advanced",
   "card-routed",
+  "card-parent-reset",
   "card-held",
   "card-completed",
   "card-awaiting",

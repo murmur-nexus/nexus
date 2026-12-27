@@ -27,6 +27,7 @@ This page lists the keys and describes each in full.
 | `mur_version` | The mur release the preset was written for; checked for form only, nothing installs it; see [`mur_version`](#mur_version) |
 | `touch_lock` | The stages where a card's declared paths hold back other cards that change the same paths; see [Holding back cards that change the same files](#holding-back-cards-that-change-the-same-files) |
 | `queue_order` | Which of the cards that finished their stage and wait to enter the next one goes first: `furthest` (default) or `longest_chain`; see [Which waiting card goes first](#which-waiting-card-goes-first-queue_order) |
+| `parent_reset` | Sends a card back when a card it depends on moves back; see [Resetting a card when its dependency moves back](#resetting-a-card-when-its-dependency-moves-back-parent_reset) |
 | `commit_identity` | The author and co-author line of every commit the board causes, or `false`; see [`commit_identity`](#commit_identity) |
 | `board_files` | Files in the preset's folder copied into each card's `git-clone` workspace before every run, and never committed; see [Copying the board's files into each clone](#copying-the-boards-files-into-each-clone-board_files) |
 | `start_command` | The board's own start, a shell command run in the board's folder, such as `bash .nexus/transit/scripts/board.sh start`. [`target provision`](cli.md#starting-the-daemon-the-boards-own-way) runs it and starts the daemon with the environment it builds |
@@ -1379,6 +1380,75 @@ The first `tick`, `run` or `daemon` pass after the last dependency finishes star
 A card waiting in a stage never takes up the `stage_slots` or `epic_slots` room its own
 dependencies need, so with `epic_slots: 1` a dependency can still enter the stage its dependent is
 waiting in.
+
+[`parent_reset`](#resetting-a-card-when-its-dependency-moves-back-parent_reset) sets what happens
+when a dependency moves back after the card has run.
+
+## Resetting a card when its dependency moves back: `parent_reset`
+
+```yaml
+parent_reset:
+  max_resets: 3
+```
+
+| Key | Sets |
+|---|---|
+| `max_resets` | How many times one card may be sent back before it stalls, counted over the card's whole life. A positive integer; default `3` |
+
+`parent_reset: {}` turns it on with the default. A reset also counts towards the
+[`max_visits`](#capping-a-judges-loop) of the stage the card goes back to.
+
+Without `parent_reset`, a dependency moving back changes nothing for the cards that depend on it.
+
+With it, the board records before each run which move of each dependency the run relies on. The
+work of a stage, and of every stage after it, is stale once a dependency moves back out of what
+that stage waited for:
+
+| The stage | Its work is stale once a dependency |
+|---|---|
+| Sets `deps_must_reach_terminal` | Leaves its terminal stage |
+| Any other | Is no longer past this stage |
+
+A dependency that moved back and forward again counts too, even when no daemon was running. No
+result of a run is applied, and no card is moved on by the board, while its work is stale.
+
+The next pass sends the card back to the earliest stale stage, where it waits until each dependency
+passes again. The deliverables produced from that stage on are superseded, and the card's runs are
+stopped. The cards that depend on this one are judged the same way in the same pass. What becomes
+of the card depends on where it was:
+
+| The card | What happens |
+|---|---|
+| Is running, idle, waiting or complete in a stage | It goes back, and runs again once each dependency passes |
+| Is `stalled`, `parked` or `blocked` | It goes back and keeps that status |
+| Has had `max_resets` resets already | It goes back and stalls, with a reason that names the limit. A `parked` card stays parked |
+| Has reached a terminal stage, or finished the last one | It is not moved. It needs a person, and is raised once |
+
+Each of the card's `git-clone` workspaces is rebased onto `start_point` before its first run after
+the reset, as [`rebase_on_start`](#starting-each-run-on-the-current-start-point-rebase_on_start)
+does, whether or not the stage sets that key. A card has more than one when a stage or track sets a
+`workspace_provider` with a `base` of its own. A run without a workspace leaves this to the next run
+that has one. When the rebase conflicts:
+
+| The stage | What happens |
+|---|---|
+| Runs a script, or sets `rebase_on_start` | The card stalls with the workspace as it was, and the reason names the commit and the files. Rebase it by hand and run `nexus transit retry <card>` |
+| Runs a model, without `rebase_on_start` | The run starts on the workspace as it was, with a note to merge `start_point` and resolve the named files |
+
+A reset runs no `reverse` script, and takes back nothing already merged or published. A run is
+stopped by the pass that sees the move, so a script that merges can still do so before that pass.
+
+The tick line, and the lines in `nexus transit logs <card>`:
+
+```text
+parent-reset card 2  Ship  card 1 moved back after card 2 built on it, so its work from "Plan" on is stale; it goes back to "Plan"
+parent-pinned  Build · visit 2 · 1 parent · at 0123456789ab
+card-parent-reset  Ship → Plan · card 1 moved back · reset 1 of 3 · superseded 2 deliverables  by dmn_…
+card-parent-reset  finished in Done, not moved · card 1 moved back  by dmn_…
+```
+
+`parent-pinned` comes before each run of a card with dependencies. It ends with the last commit each
+dependency pushed, on a board that [pushes](#keeping-each-cards-work-on-origin).
 
 ## Holding back cards that change the same files
 

@@ -141,6 +141,7 @@ const HEADLINE_KINDS: ReadonlyMap<string, string> = new Map([
     "card-rerun",
     "card-restarted",
     "card-parked",
+    "card-parent-reset",
     "card-stopped",
     "card-updated",
     "card-claimed",

@@ -122,6 +122,8 @@ export interface RunProjectSpec {
   touchLock?: { from: string; until?: string };
   /** Written as the preset's `queue_order`. */
   queueOrder?: "furthest" | "longest_chain";
+  /** Written as the preset's `parent_reset`. */
+  parentReset?: { max_resets?: number };
   /** Written verbatim as the preset's `effect:`. */
   effect?: Record<string, unknown>;
 }
@@ -284,6 +286,7 @@ export function makeRunProject(spec: RunProjectSpec): RunProject {
   if (spec.cardFields !== undefined) preset.card_fields = spec.cardFields.map((name) => ({ name, type: "text" }));
   if (spec.touchLock !== undefined) preset.touch_lock = spec.touchLock;
   if (spec.queueOrder !== undefined) preset.queue_order = spec.queueOrder;
+  if (spec.parentReset !== undefined) preset.parent_reset = spec.parentReset;
   if (spec.effect !== undefined) preset.effect = spec.effect;
   const budget = spec.workspaceBudget === undefined ? {} : { budget: spec.workspaceBudget };
   preset.workspace_provider =

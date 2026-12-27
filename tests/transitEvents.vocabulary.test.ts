@@ -163,6 +163,8 @@ test("Transit's own kinds are exactly these, the intervention kinds included (fc
       "card-rerun",
       "card-restarted",
       "card-deleted",
+      "parent-pinned",
+      "card-parent-reset",
       "card-retried",
       "card-parked",
       "card-notified",

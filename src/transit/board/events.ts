@@ -71,6 +71,23 @@ export const TRANSIT_EVENT_KINDS = [
    */
   "card-restarted",
   "card-deleted",
+  /**
+   * `parent_reset`, before a run of a card with dependencies: each parent's
+   * passage past what the stage waits for (src/transit/run/parentPins.ts):
+   * payload { stage, track, visit, fence, parents: [{ cardId, passage, commit }],
+   * tookStartPoint? }. `tookStartPoint` is on the first run in a clone after a reset
+   * that took the updated start point, or was told to merge it: the clone's path.
+   * Never raises needs_human.
+   */
+  "parent-pinned",
+  /**
+   * `parent_reset`: a parent moved back, so the card's work from a stage on is
+   * stale: payload { from, to, parents: [{ cardId, number, pinned, current }],
+   * resets, maxResets, superseded, actor }. `to` is the stage it was sent back
+   * to, or null for a finished card, which is not moved and raises needs_human.
+   * Else it raises only for a card that keeps an open item (stalled, parked).
+   */
+  "card-parent-reset",
   "card-retried",
   "card-parked",
   /** A preset's notify command ran for a card: payload { state, key, reason, ok, exitCode, signal, timedOut, firstError }. */

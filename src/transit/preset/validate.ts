@@ -20,6 +20,7 @@ import {
   DEFAULT_CONFIRM_CHECK_TIMEOUT_SECS,
   DEFAULT_EFFECT_TIMEOUT_SECS,
   DEFAULT_HOST_CHECK_TIMEOUT_SECS,
+  DEFAULT_MAX_RESETS,
   MAX_HOST_CHECK_TIMEOUT_SECS,
   type HostCheckConfig,
   DEFAULT_SCRIPT_CONCURRENCY,
@@ -53,6 +54,7 @@ import {
   type NotifyConfig,
   type TouchLockConfig,
   type QueueOrder,
+  type ParentResetConfig,
   type OperatorConfig,
   type NotifyOn,
   type OnOutcome,
@@ -135,6 +137,7 @@ const TOP_KEYS = [
   "operator",
   "touch_lock",
   "queue_order",
+  "parent_reset",
   "min_nexus_version",
   "mur_version",
   "commit_identity",
@@ -656,6 +659,7 @@ class Validator {
     }
     const touchLock = this.touchLock(top, raw.touch_lock, drafts);
     const queueOrder = this.queueOrder(top, raw);
+    const parentReset = this.parentReset(top, raw.parent_reset);
 
     const draft: Preset = {
       file: this.ctx.file,
@@ -675,6 +679,7 @@ class Validator {
       operator,
       touchLock,
       queueOrder,
+      parentReset,
       minNexusVersion,
       murVersion,
       commitIdentity,
@@ -881,6 +886,22 @@ class Validator {
       return null;
     }
     return value;
+  }
+
+  /** `parent_reset:` { max_resets? }: a mapping, `max_resets` a positive integer, default 3. */
+  private parentReset(top: Scope, value: unknown): ParentResetConfig | null {
+    if (value === undefined || value === null) return null;
+    if (!isObj(value)) {
+      this.add(top, ["parent_reset"], `parent_reset must be a mapping { max_resets: <positive integer> }; got ${describe(value)}`);
+      return null;
+    }
+    this.checkKeys(top, ["parent_reset"], value, ["max_resets"]);
+    const max = value.max_resets ?? DEFAULT_MAX_RESETS;
+    if (typeof max !== "number" || !Number.isInteger(max) || max < 1) {
+      this.add(top, ["parent_reset", "max_resets"], `max_resets must be a positive integer; got ${describe(max)}`);
+      return null;
+    }
+    return { maxResets: max };
   }
 
   /**

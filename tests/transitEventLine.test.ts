@@ -804,6 +804,22 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
       `${TS}  card-deleted  card 1 "Watch me" · legacy T-12 · dependents crd_2  by robin via nexus transit delete`,
     ],
   ],
+  "parent-pinned": [
+    [
+      ev("parent-pinned", { stage: "Build", track: "Build", visit: 2, fence: 4, parents: [{ cardId: "crd_2", passage: "trn_1", commit: "0123456789abcdef" }] }),
+      `${TS}  parent-pinned  Build · visit 2 · 1 parent · at 0123456789ab`,
+    ],
+  ],
+  "card-parent-reset": [
+    [
+      ev("card-parent-reset", { from: "Ship", to: "Plan", parents: [{ cardId: "crd_2", number: 2 }], resets: 1, maxResets: 3, superseded: 2, actor: DAEMON }),
+      `${TS}  card-parent-reset  Ship → Plan · card 2 moved back · reset 1 of 3 · superseded 2 deliverables  by ${DAEMON}`,
+    ],
+    [
+      ev("card-parent-reset", { from: "Done", to: null, parents: [{ cardId: "crd_2", number: 2 }], resets: 0, maxResets: 3, actor: DAEMON }),
+      `${TS}  card-parent-reset  finished in Done, not moved · card 2 moved back  by ${DAEMON}`,
+    ],
+  ],
   "card-retried": [
     [
       ev("card-retried", {
