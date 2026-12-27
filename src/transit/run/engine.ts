@@ -3036,7 +3036,9 @@ class Engine implements TickEngine {
       rules.push(rule);
     }
     if (rules.length === 0) return [];
-    return (await this.board.settleAwaiting(rules, this.daemonId)).flatMap((s): TickEntry[] => {
+    // A parent can move while a confirm_check runs, after this tick's resets: the next tick resets the card.
+    const settled = await this.board.settleAwaiting(rules, this.daemonId, (tx, card) => this.staleWork(tx, card));
+    return settled.flatMap((s): TickEntry[] => {
       if (s.kind === "confirmed") {
         const confirmed: TickEntry = { kind: "confirmed", cardId: s.cardId, number: s.number, stage: s.stage, to: s.to, eventId: s.eventId };
         const held = s.waiting ? waits.get(s.cardId) : undefined;

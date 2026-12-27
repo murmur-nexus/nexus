@@ -9,6 +9,7 @@ import { openBoard, type BoardService, type StoredCard } from "../src/transit/bo
 import { createTickEngine, type TickEngine, type TickEntry } from "../src/transit/run/index.js";
 import { PARENT_RESET_EVENT, PARENT_PIN_EVENT, standingPins } from "../src/transit/run/parentPins.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
+import { setStageKeys } from "./support/intervene.js";
 import { NO_REPORT_STORE, PASSING_PREFLIGHT } from "./support/reportStore.js";
 import { dmn, loadTestPreset, makeRunProject, seedCards, type SeedCard, type StageSpec } from "./support/transitRun.js";
 
@@ -30,16 +31,22 @@ interface World {
   board: BoardService;
   cards: StoredCard[];
   dir: string;
+  /** What each confirm_check does, and its exit code. Replaceable; "not yet" until then. */
+  check: () => Promise<number>;
+  /** The preflight probes the engine ran. */
+  probed: string[];
   engine: () => Promise<TickEngine>;
   tick: (engine: TickEngine) => Promise<TickEntry[]>;
 }
 
-async function world(cards: SeedCard[], opts: { stages?: StageSpec[]; maxResets?: number; off?: boolean } = {}): Promise<World> {
+async function world(cards: SeedCard[], opts: { stages?: StageSpec[]; maxResets?: number; off?: boolean; keys?: Record<string, Record<string, unknown>> } = {}): Promise<World> {
   const project = makeRunProject({
     stages: opts.stages ?? STAGES,
+    deliverableKinds: ["waiver"],
     ...(opts.off === true ? {} : { parentReset: opts.maxResets === undefined ? {} : { max_resets: opts.maxResets } }),
   });
   made.push(project.dir, project.workspaceRoot);
+  if (opts.keys !== undefined) setStageKeys(project.presetFile, opts.keys);
   const board = await openBoard({ projectDir: project.dir });
   boards.push(board);
   const preset = await loadTestPreset(project.presetFile);
@@ -51,13 +58,18 @@ async function world(cards: SeedCard[], opts: { stages?: StageSpec[]; maxResets?
       launcher: fakeLauncher(),
       reports: NO_REPORT_STORE,
       daemonId: dmn(1),
-      preflight: PASSING_PREFLIGHT,
+      preflight: async (probe) => {
+        w.probed.push(probe);
+        return PASSING_PREFLIGHT();
+      },
+      checks: async () => ({ exitCode: await w.check(), signal: null, timedOut: false, stdout: "", stderr: "" }),
     });
   const tick = async (e: TickEngine) => {
     const entries = (await e.tick()).entries;
     return [...entries, ...(await e.drain()).entries];
   };
-  return { board, cards: await seedCards(board, cards), dir: project.dir, engine, tick };
+  const w: World = { board, cards: await seedCards(board, cards), dir: project.dir, check: async () => 1, probed: [], engine, tick };
+  return w;
 }
 
 /** A person's move, as `mv` records it. */
@@ -77,11 +89,14 @@ const at = async (w: World, i: number) => {
 
 const eventsOf = async (w: World, i: number, kind: string) => (await w.board.listEvents({ cardId: w.cards[i].cardId })).filter((e) => e.kind === kind);
 
-/** Ticks until card `i` sits complete at Ship. */
-async function toShip(w: World, engine: TickEngine, i: number): Promise<void> {
-  for (let n = 0; n < 10 && (await at(w, i)) !== "Ship complete"; n++) await w.tick(engine);
-  assert.equal(await at(w, i), "Ship complete");
+/** Ticks until card `i` is at `where`, a stage and a status. */
+async function until(w: World, engine: TickEngine, i: number, where: string): Promise<void> {
+  for (let n = 0; n < 10 && (await at(w, i)) !== where; n++) await w.tick(engine);
+  assert.equal(await at(w, i), where);
 }
+
+/** Ticks until card `i` sits complete at Ship. */
+const toShip = (w: World, engine: TickEngine, i: number) => until(w, engine, i, "Ship complete");
 
 const PAIR: SeedCard[] = [
   { title: "parent", stage: "Done" },
@@ -150,6 +165,119 @@ test("a result that arrives after the parent moved back is not applied, and the 
   await engine.tick();
   assert.equal(await at(w, 1), "Plan idle");
   delete process.env.HOLD;
+});
+
+const VERIFY: StageSpec = {
+  name: "Verify",
+  script: true,
+  advanceOn: "external_confirmation",
+  confirmedBy: "verified",
+  confirmCheck: { command: "injected" },
+};
+
+/** One tick whose confirm_check first runs `during`, after the tick's resets, then exits `code`. */
+async function tickMoving(w: World, engine: TickEngine, code: number, during: () => Promise<void>): Promise<TickEntry[]> {
+  let ran = 0;
+  w.check = async () => {
+    if (ran++ === 0) await during();
+    return code;
+  };
+  const { entries } = await engine.tick();
+  assert.equal(ran, 1);
+  w.check = async () => 1;
+  return entries;
+}
+
+const resetTo = (w: World, i: number, entries: TickEntry[]) =>
+  entries.flatMap((e) => (e.kind === "parent-reset" && e.cardId === w.cards[i].cardId ? [e.to] : []));
+
+test("a card confirmed while its parent moved back and forward again stays awaiting, and the next pass resets it", async () => {
+  const stages: StageSpec[] = [{ name: "Build", script: true, depsMustReachTerminal: true }, VERIFY, { name: "Done", roster: null }];
+  const w = await world([{ title: "parent", stage: "Done" }, { title: "child", stage: "Build", dependsOn: [0] }], { stages });
+  const engine = await w.engine();
+  await until(w, engine, 1, "Verify awaiting");
+
+  const entries = await tickMoving(w, engine, 0, async () => {
+    await move(w, 0, "Build");
+    await move(w, 0, "Done");
+  });
+  assert.ok(entries.some((e) => e.kind === "checked" && e.result === "confirmed"));
+  assert.equal(entries.filter((e) => e.kind === "confirmed").length, 0);
+  assert.equal(await at(w, 1), "Verify awaiting");
+
+  assert.deepEqual(resetTo(w, 1, await w.tick(engine)), ["Build"]);
+  // The confirmation of the stale work does not confirm the work done again.
+  await until(w, engine, 1, "Verify awaiting");
+  await w.tick(engine);
+  assert.equal(await at(w, 1), "Verify awaiting");
+  await w.board.appendDomainEvent({ name: "verified", cardId: w.cards[1].cardId }, { needsHumanNames: [] });
+  await until(w, engine, 1, "Done idle");
+});
+
+test("a card confirmed at the last stage while its parent moved back does not finish before its parent", async () => {
+  const stages: StageSpec[] = [{ name: "Build", script: true, depsMustReachTerminal: true }, VERIFY];
+  const w = await world([{ title: "parent", stage: "Verify" }, { title: "child", stage: "Build", dependsOn: [0] }], { stages });
+  await w.board.write((tx) => tx.setCardStatus(w.cards[0].cardId, "complete"));
+  const engine = await w.engine();
+  await until(w, engine, 1, "Verify awaiting");
+
+  await tickMoving(w, engine, 0, () => move(w, 0, "Build"));
+  assert.equal(await at(w, 1), "Verify awaiting");
+
+  assert.deepEqual(resetTo(w, 1, await w.tick(engine)), ["Build"]);
+  assert.equal(await at(w, 1), "Build idle");
+  w.check = async () => 0;
+  await until(w, engine, 0, "Verify complete");
+  assert.notEqual(await at(w, 1), "Verify complete");
+  await until(w, engine, 1, "Verify complete");
+});
+
+/**
+ * A child at Check whose parent moves back and forward again in a tick, after
+ * its resets: the confirm_check of a third card moves it. `status` is the
+ * child's before that tick.
+ */
+async function movedMidTick(status: "idle" | "complete", keys: Record<string, unknown> = {}): Promise<{ w: World; engine: TickEngine; entries: TickEntry[] }> {
+  const stages: StageSpec[] = [
+    { name: "Build", script: true, depsMustReachTerminal: true },
+    { name: "Check", script: true },
+    VERIFY,
+    { name: "Done", roster: null },
+  ];
+  const cards: SeedCard[] = [{ title: "parent", stage: "Done" }, { title: "child", stage: "Build", dependsOn: [0] }, { title: "other", stage: "Verify" }];
+  const w = await world(cards, { stages, keys: { Check: keys } });
+  const engine = await w.engine();
+  await w.tick(engine);
+  assert.equal(await at(w, 1), "Check idle");
+  assert.equal(await at(w, 2), "Verify awaiting");
+  await w.board.write((tx) => tx.setCardStatus(w.cards[1].cardId, status));
+  const entries = await tickMoving(w, engine, 1, async () => {
+    await move(w, 0, "Build");
+    await move(w, 0, "Done");
+  });
+  return { w, engine, entries: entries.filter((e) => "cardId" in e && e.cardId === w.cards[1].cardId) };
+}
+
+test("a complete card is not promoted on work that became stale in the same tick", async () => {
+  const { w, engine, entries } = await movedMidTick("complete");
+  assert.deepEqual(entries, []);
+  assert.equal(await at(w, 1), "Check complete");
+  assert.deepEqual(resetTo(w, 1, await w.tick(engine)), ["Build"]);
+});
+
+test("a stage's skip_if does not move a card on whose work became stale in the same tick", async () => {
+  const { w, engine, entries } = await movedMidTick("idle", { skip_if: { lacks: ["waiver"] } });
+  assert.deepEqual(entries, []);
+  assert.equal(await at(w, 1), "Check idle");
+  assert.deepEqual(resetTo(w, 1, await w.tick(engine)), ["Build"]);
+});
+
+test("a run is given up before its preflight when the card's work became stale in the same tick", async () => {
+  const { w, engine, entries } = await movedMidTick("idle", { preflight: ["network"] });
+  assert.deepEqual(entries, []);
+  assert.deepEqual(w.probed, []);
+  assert.equal(await at(w, 1), "Check idle");
+  assert.deepEqual(resetTo(w, 1, await w.tick(engine)), ["Build"]);
 });
 
 test("a chain resets together, a finished child is raised once and not moved", async () => {

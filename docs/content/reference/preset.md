@@ -1381,6 +1381,9 @@ A card waiting in a stage never takes up the `stage_slots` or `epic_slots` room 
 dependencies need, so with `epic_slots: 1` a dependency can still enter the stage its dependent is
 waiting in.
 
+[`parent_reset`](#resetting-a-card-when-its-dependency-moves-back-parent_reset) sets what happens
+when a dependency moves back after the card has run.
+
 ## Resetting a card when its dependency moves back: `parent_reset`
 
 ```yaml
@@ -1397,19 +1400,29 @@ parent_reset:
 
 Without `parent_reset`, a dependency moving back changes nothing for the cards that depend on it.
 
-With it, each run is pinned to where the card's dependencies stood. A stage with
-`deps_must_reach_terminal` waited for each dependency to reach a terminal stage; any other stage
-waited for each to move past it. When a dependency moves back so that it no longer has, the work of
-the dependent card from that stage on is stale, and the next pass:
+With it, the board records before each run which move of each dependency the run relies on. The
+work of a stage, and of every stage after it, is stale once a dependency moves back out of what
+that stage waited for:
 
-- moves the card back to the earliest such stage, where it waits until each dependency passes again;
-- supersedes the deliverables produced from that stage on, and stops the card's runs;
-- leaves a `stalled`, `parked` or `blocked` card in that status;
-- stalls the card instead of letting it go on when this is more than `max_resets` resets of it.
+| The stage | Its work is stale once a dependency |
+|---|---|
+| Sets `deps_must_reach_terminal` | Leaves its terminal stage |
+| Any other | Is no longer past this stage |
 
-A card that has reached a terminal stage is not moved: it needs a person. A chain of cards resets
-together. A dependency that moved back and forward again while no daemon ran is caught by the next
-pass. No result of a run is applied, and no card is moved on by the board, while its work is stale.
+A dependency that moved back and forward again counts too, even when no daemon was running. No
+result of a run is applied, and no card is moved on by the board, while its work is stale.
+
+The next pass sends the card back to the earliest stale stage, where it waits until each dependency
+passes again. The deliverables produced from that stage on are superseded, and the card's runs are
+stopped. The cards that depend on this one are judged the same way in the same pass. What becomes
+of the card depends on where it was:
+
+| The card | What happens |
+|---|---|
+| Is running, idle, waiting or complete in a stage | It goes back, and runs again once each dependency passes |
+| Is `stalled`, `parked` or `blocked` | It goes back and keeps that status |
+| Has had `max_resets` resets already | It goes back and stalls, with a reason that names the limit. A `parked` card stays parked |
+| Has reached a terminal stage, or finished the last one | It is not moved. It needs a person, and is raised once |
 
 Before its work is redone, the card's `git-clone` workspace is rebased onto `start_point`, as
 [`rebase_on_start`](#starting-each-run-on-the-current-start-point-rebase_on_start) does, whether or
@@ -1423,6 +1436,18 @@ When the rebase conflicts:
 
 A reset runs no `reverse` script, and takes back nothing already merged or published. A run is
 stopped by the pass that sees the move, so a script that merges can still do so before that pass.
+
+The tick line, and the lines in `nexus transit logs <card>`:
+
+```text
+parent-reset card 2  Ship  card 1 moved back after card 2 built on it, so its work from "Plan" on is stale; it goes back to "Plan"
+parent-pinned  Build · visit 2 · 1 parent · at 0123456789ab
+card-parent-reset  Ship → Plan · card 1 moved back · reset 1 of 3 · superseded 2 deliverables  by dmn_…
+card-parent-reset  finished in Done, not moved · card 1 moved back  by dmn_…
+```
+
+`parent-pinned` comes before each run of a card with dependencies. It ends with the last commit each
+dependency pushed, on a board that [pushes](#keeping-each-cards-work-on-origin).
 
 ## Holding back cards that change the same files
 

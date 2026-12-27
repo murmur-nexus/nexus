@@ -801,9 +801,14 @@ export class BoardService {
    * event and `timeoutSecs` elapsed, it stalls, and only then is `needs_human`
    * raised. A domain event with no card id confirms nothing. A confirmation
    * that would enter `next` more times than its `maxVisits` stalls the card in
-   * place instead (`capped`), before `hold` is considered.
+   * place instead (`capped`), before `hold` is considered. A card `leave` names,
+   * asked in the same write, stays as it is: not confirmed, capped or timed out.
    */
-  async settleAwaiting(rules: AwaitingRule[], actor: string): Promise<SettledAwaiting[]> {
+  async settleAwaiting(
+    rules: AwaitingRule[],
+    actor: string,
+    leave: (tx: ContentTx, card: StoredCard) => boolean = () => false,
+  ): Promise<SettledAwaiting[]> {
     this.assertOpen();
     if (!Array.isArray(rules)) throw new TypeError("settleAwaiting needs a list of rules");
     if (typeof actor !== "string" || actor === "") throw new TypeError("settleAwaiting needs an actor");
@@ -814,7 +819,7 @@ export class BoardService {
       const settled: SettledAwaiting[] = [];
       for (const card of tx.listCards({ status: "awaiting" })) {
         const rule = byStage.get(card.stage);
-        if (rule === undefined) continue;
+        if (rule === undefined || leave(tx, card)) continue;
         const events = tx.listEvents({ cardId: card.cardId });
         const anchor = awaitingSince(card, events);
         const confirmation = confirmationOf(events, rule.confirmedBy, anchor.eventId);
