@@ -22,6 +22,7 @@ export const WAIT_SUPERSEDING_KINDS: ReadonlySet<string> = new Set([
   "card-claimed",
   "card-advanced",
   "card-routed",
+  "card-parent-reset",
   "card-moved",
   "card-reversed",
   "card-rerun",

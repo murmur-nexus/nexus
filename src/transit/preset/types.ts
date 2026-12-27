@@ -449,6 +449,17 @@ export interface TouchLockConfig {
   until: string | null;
 }
 
+/** `parent_reset.max_resets` when absent. */
+export const DEFAULT_MAX_RESETS = 3;
+
+/**
+ * `parent_reset:` a card whose dependency moves back goes back to the earliest
+ * stage that waited for it. More than `maxResets` resets of one card stall it.
+ */
+export interface ParentResetConfig {
+  maxResets: number;
+}
+
 export interface NotifyConfig {
   /** A shell line, run on the host by `/bin/sh -c`. */
   command: string;
@@ -501,6 +512,8 @@ export interface Preset {
   touchLock: TouchLockConfig | null;
   /** `queue_order`; `furthest` when absent. */
   queueOrder: QueueOrder;
+  /** `parent_reset:`; null when the preset has none, and then a dependency moving back changes nothing downstream. */
+  parentReset: ParentResetConfig | null;
   /** `min_nexus_version`, a MAJOR.MINOR.PATCH; null when the preset has none. Only the drivers compare it. */
   minNexusVersion: string | null;
   /** `mur_version`, a MAJOR.MINOR.PATCH; null when the preset has none. Used by host setup, never by a driver. */

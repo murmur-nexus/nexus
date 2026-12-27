@@ -27,6 +27,7 @@ This page lists the keys and describes each in full.
 | `mur_version` | The mur release the preset was written for; checked for form only, nothing installs it; see [`mur_version`](#mur_version) |
 | `touch_lock` | The stages where a card's declared paths hold back other cards that change the same paths; see [Holding back cards that change the same files](#holding-back-cards-that-change-the-same-files) |
 | `queue_order` | Which of the cards that finished their stage and wait to enter the next one goes first: `furthest` (default) or `longest_chain`; see [Which waiting card goes first](#which-waiting-card-goes-first-queue_order) |
+| `parent_reset` | Sends a card back when a card it depends on moves back; see [Resetting a card when its dependency moves back](#resetting-a-card-when-its-dependency-moves-back-parent_reset) |
 | `commit_identity` | The author and co-author line of every commit the board causes, or `false`; see [`commit_identity`](#commit_identity) |
 | `board_files` | Files in the preset's folder copied into each card's `git-clone` workspace before every run, and never committed; see [Copying the board's files into each clone](#copying-the-boards-files-into-each-clone-board_files) |
 | `start_command` | The board's own start, a shell command run in the board's folder, such as `bash .nexus/transit/scripts/board.sh start`. [`target provision`](cli.md#starting-the-daemon-the-boards-own-way) runs it and starts the daemon with the environment it builds |
@@ -1379,6 +1380,49 @@ The first `tick`, `run` or `daemon` pass after the last dependency finishes star
 A card waiting in a stage never takes up the `stage_slots` or `epic_slots` room its own
 dependencies need, so with `epic_slots: 1` a dependency can still enter the stage its dependent is
 waiting in.
+
+## Resetting a card when its dependency moves back: `parent_reset`
+
+```yaml
+parent_reset:
+  max_resets: 3
+```
+
+| Key | Sets |
+|---|---|
+| `max_resets` | How many times one card may be sent back before it stalls, counted over the card's whole life. A positive integer; default `3` |
+
+`parent_reset: {}` turns it on with the default. A reset also counts towards the
+[`max_visits`](#capping-a-judges-loop) of the stage the card goes back to.
+
+Without `parent_reset`, a dependency moving back changes nothing for the cards that depend on it.
+
+With it, each run is pinned to where the card's dependencies stood. A stage with
+`deps_must_reach_terminal` waited for each dependency to reach a terminal stage; any other stage
+waited for each to move past it. When a dependency moves back so that it no longer has, the work of
+the dependent card from that stage on is stale, and the next pass:
+
+- moves the card back to the earliest such stage, where it waits until each dependency passes again;
+- supersedes the deliverables produced from that stage on, and stops the card's runs;
+- leaves a `stalled`, `parked` or `blocked` card in that status;
+- stalls the card instead of letting it go on when this is more than `max_resets` resets of it.
+
+A card that has reached a terminal stage is not moved: it needs a person. A chain of cards resets
+together. A dependency that moved back and forward again while no daemon ran is caught by the next
+pass. No result of a run is applied, and no card is moved on by the board, while its work is stale.
+
+Before its work is redone, the card's `git-clone` workspace is rebased onto `start_point`, as
+[`rebase_on_start`](#starting-each-run-on-the-current-start-point-rebase_on_start) does, whether or
+not the stage sets that key. A run without a workspace leaves this to the next run that has one.
+When the rebase conflicts:
+
+| The stage | What happens |
+|---|---|
+| Runs a script, or sets `rebase_on_start` | The card stalls with the workspace as it was, and the reason names the commit and the files. Rebase it by hand and run `nexus transit retry <card>` |
+| Runs a model, without `rebase_on_start` | The run starts on the workspace as it was, with a note to merge `start_point` and resolve the named files |
+
+A reset runs no `reverse` script, and takes back nothing already merged or published. A run is
+stopped by the pass that sees the move, so a script that merges can still do so before that pass.
 
 ## Holding back cards that change the same files
 

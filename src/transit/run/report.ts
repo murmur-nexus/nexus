@@ -225,10 +225,17 @@ export type TickEntry =
   /**
    * A result that was not applied. `reason` is a StaleFenceReason when the run
    * lost its lease, `card-moved` when the card left the run's stage, visit or
-   * track, and `card-changed` when it is no longer idle or was archived.
+   * track, `card-changed` when it is no longer idle or was archived, and
+   * `parent-moved` when a parent moved back under `parent_reset`.
    */
   | (CardRef & { kind: "fenced-out"; address: string; runId: string | null; reason: string })
   | (CardRef & { kind: "skipped"; reason: string })
+  /**
+   * `parent_reset`: a parent moved back, so the card's work is stale. `to` is
+   * the stage it was sent back to from `stage`; null for a finished card, which
+   * was not moved and needs a person.
+   */
+  | (CardRef & { kind: "parent-reset"; to: string | null; reason: string })
   /**
    * The capsule at `address` is not ready on this host (mur doctor refused it, or gave no
    * document), so the card was not claimed there. `capsule` is the capsule's label;
@@ -285,6 +292,7 @@ export const ACTIVE_KINDS: ReadonlySet<TickEntryKind> = new Set<TickEntryKind>([
   "stalled",
   "memory-raised",
   "fenced-out",
+  "parent-reset",
   "released",
   "shelved",
   "kept",
@@ -397,6 +405,7 @@ function detail(entry: TickEntry): string {
             : "";
       return `${entry.branch} at ${entry.commit.slice(0, 12)} to ${entry.url}${how}`;
     }
+    case "parent-reset":
     case "waiting":
     case "skipped":
     case "stalled":

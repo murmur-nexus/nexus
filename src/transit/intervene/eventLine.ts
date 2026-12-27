@@ -660,6 +660,25 @@ export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> =
       ),
     };
   },
+  "parent-pinned": (p) => {
+    const parents = Array.isArray(p.parents) ? p.parents.filter(isRecord) : [];
+    const commits = parents.flatMap((x) => str(x.commit)?.slice(0, 12) ?? []);
+    return {
+      fields: fields(str(p.track), label("visit", num(p.visit)), parents.length > 0 && (parents.length === 1 ? "1 parent" : `${parents.length} parents`), commits.length > 0 && `at ${commits.join(", ")}`),
+    };
+  },
+  "card-parent-reset": (p) => {
+    const parents = Array.isArray(p.parents) ? p.parents.filter(isRecord) : [];
+    return {
+      fields: fields(
+        p.to === null ? `finished in ${str(p.from) ?? "?"}, not moved` : arrow(p.from, p.to, "none"),
+        parents.length > 0 && `${parents.map((x) => `card ${num(x.number) ?? "?"}`).join(", ")} moved back`,
+        p.to !== null && num(p.resets) !== null && `reset ${num(p.resets)} of ${num(p.maxResets) ?? "?"}`,
+        label("superseded", count(p.superseded, "deliverable")),
+      ),
+      actor: actorOf(p),
+    };
+  },
   "needs-human-resolved": (p) => ({ fields: fields(resolves(p), label("note", str(p.note))), actor: actorOf(p) }),
   "needs-human-cleared": (p) => ({
     fields: fields(words(CLEAR_CAUSE_WORDS, p.cause), arrow(p.from, p.to, "none"), label("clears", str(p.raisedEventId))),

@@ -37,6 +37,7 @@ import {
   type Report,
   type ReportOutcome,
   type RunToken,
+  type StoredCard,
 } from "../board/index.js";
 import {
   defaultRunStopDeps,
@@ -112,6 +113,15 @@ import { defaultPresetLibrary } from "../presetPackage/source.js";
 import { shownPath } from "../readiness/capsules.js";
 import { shellQuote } from "../host/shell.js";
 import { LaunchMemoryResolver, learnedProblemText } from "./launchMemory.js";
+import {
+  PARENT_RESET_EVENT,
+  parentResetReason,
+  PARENT_PIN_EVENT,
+  pinsFor,
+  owesStartPoint,
+  staleness,
+  type Judged,
+} from "./parentPins.js";
 import { currentTrack } from "./addressing.js";
 import { cardWorkspacePaths, goneRequiredPath, requiredKinds } from "./deliverableFiles.js";
 import { chainBelow } from "./queueOrder.js";
@@ -219,6 +229,9 @@ import { errorMessage } from "../../util.js";
 // provision, compose, dispatch. Check runs each due confirm_check and records
 // its stage's `confirmed_by` event on exit 0, so the settle after it confirms. Reconcile stops each run a crashed driver left
 // in flight and stalls its card; the old run is never relaunched or resumed.
+// Under `parent_reset`, a step before settle sends a card whose parent moved
+// back to the earliest stage that waited for it (parentPins.ts), and no run is
+// launched or routed, and no card moved on, while its work is stale.
 // Expiry never sets a card idle: a run's lease that lapses while its card is
 // idle in its stage stalls the card, since its run never reported an end.
 // A run's end is judged by its capsule's task report, read by the session id
@@ -241,6 +254,8 @@ export const RECONCILE_TTL_MS = 60_000;
 export const SWEEP_LEASE_MS = 30 * 60_000;
 
 const RESULT_SUMMARY_MAX = 2000;
+/** The origin of the stage note a parent reset leaves. */
+const PARENT_RESET_NOTE = "parent-reset";
 const BRIEFING_DIR = "nexus-transit-briefings";
 
 export interface TickEngineOptions {
@@ -508,7 +523,7 @@ type CapPayload =
   | { exit: string; outcome: ReportOutcome; rounds: number; maxRounds: number; to: string };
 
 /** Why a result was not applied, though the run still held its lease. */
-type Fenced = "card-moved" | "card-changed";
+type Fenced = "card-moved" | "card-changed" | "parent-moved";
 
 function flightKey(cardId: string, address: string, fence: number): string {
   return `${cardId}\n${address}\n${fence}`;
@@ -922,6 +937,7 @@ class Engine implements TickEngine {
     }
     entries.push(...(await this.reap()));
     entries.push(...(await this.expire()));
+    entries.push(...(await this.resetStale()));
     if (this.dispatching) entries.push(...(await this.check()));
     entries.push(...(await this.settle()));
     entries.push(...(await this.retryPushes()));
@@ -1367,6 +1383,8 @@ class Engine implements TickEngine {
           return { fenced: "card-moved" };
         }
         if (now.archivedAt !== null || now.status !== "idle") return { fenced: "card-changed" };
+        // A result about work a parent's move made stale is not applied; the next pass resets the card.
+        if (this.staleWork(tx, now)) return { fenced: "parent-moved" };
 
         const ended = { exitCode: end.exitCode, signal: end.signal, stoppedByTransit: end.stoppedByTransit };
         const memoryLimit =
@@ -1437,6 +1455,8 @@ class Engine implements TickEngine {
         if (touches?.kind === "set") tx.setCardTouches(flight.cardId, touches.entries);
         // A success settles what this address asked of other stages before; what it asks now stands.
         if (outcome === "success") tx.clearStageNotes(flight.cardId, { originStage: run.track });
+        // Kept until a run succeeds, so a retry is told to merge too.
+        if (outcome === "success" && this.preset.parentReset !== null) tx.clearStageNotes(flight.cardId, { stage: stage.name, originStage: PARENT_RESET_NOTE });
         for (const note of attachments.notes) {
           tx.putStageNote({ cardId: flight.cardId, stage: note.stage, originStage: run.track, body: note.body });
         }
@@ -2425,15 +2445,18 @@ class Engine implements TickEngine {
   }
 
   /**
-   * `rebase_on_start`: reads the start point's tip now (`startPointTip`) and
+   * `rebase_on_start`, and the first run after a parent reset whose clone can
+   * take the updated start point: reads its tip now (`startPointTip`) and
    * moves the card's clone onto it (`rebase`), before the stage entry is
    * recorded, so a rerun of the stage resets to the rebased HEAD. A fetch
    * that fails waits as a provisioning fetch does; `current` writes nothing;
    * `adopted`, `moved` and `rebased` write `workspace-rebased` and a
    * `rebased` tick entry to `notes`; a conflict writes
-   * `workspace-rebase-conflict` and stalls under the same fenced write; a
-   * refusal or an error stalls. Null to go on; else the entry to return,
-   * launching nothing.
+   * `workspace-rebase-conflict` and, under the same fenced write, stalls or
+   * leaves the run a note to merge, as `onConflict` says; a refusal or an
+   * error stalls. To go on: `took` when the clone holds the tip or the run is
+   * told to merge it, `kept` when the provider has no start point to take.
+   * Else the entry to return, launching nothing.
    */
   private async rebaseOnStart(
     run: RunToken,
@@ -2443,7 +2466,8 @@ class Engine implements TickEngine {
     provider: WorkspaceProvider,
     handle: WorkspaceHandle,
     notes: TickEntry[],
-  ): Promise<TickEntry | null> {
+    onConflict: "stall" | "note",
+  ): Promise<TickEntry | "took" | "kept"> {
     const address = candidate.address;
     let tip: StartPointTip | null;
     try {
@@ -2452,16 +2476,45 @@ class Engine implements TickEngine {
       if (err instanceof WorkspaceError && err.reason === "fetch-failed") return this.fetchWait(run, ref, address, stallTrack, err.message);
       return this.stallClaimed(run, ref, stallTrack, rebaseFailedReason(message(err)));
     }
-    if (tip === null) return null;
+    if (tip === null) return "kept";
     let result: WorkspaceRebaseResult | null;
     try {
       result = await provider.rebase(handle, { onto: tip.commit });
     } catch (err) {
       return this.stallClaimed(run, ref, stallTrack, rebaseFailedReason(message(err)));
     }
-    if (result === null || result.outcome === "current") return null;
+    if (result === null) return "kept";
+    if (result.outcome === "current") return "took";
     if (result.outcome === "refused") return this.stallClaimed(run, ref, stallTrack, rebaseRefusedReason(tip.startPoint, result.message));
     const where = { stage: candidate.stage.name, track: address, path: handle.path, startPoint: tip.startPoint, source: tip.source, from: tip.from, ref: tip.ref };
+
+    if (result.outcome === "conflict" && onConflict === "note") {
+      // After a parent reset the run goes ahead on the clone as it was, told to merge: a stage can resolve what a rebase cannot.
+      const conflict = result;
+      try {
+        await this.board.writeFenced(run, (tx) => {
+          tx.appendEvent({
+            cardId: ref.cardId,
+            kind: REBASE_CONFLICT_EVENT,
+            payload: { ...where, previousBase: conflict.previousBase, tip: conflict.tip, at: conflict.at, paths: conflict.paths, actor: this.daemonId },
+            needsHuman: false,
+          });
+          tx.putStageNote({
+            cardId: ref.cardId,
+            stage: candidate.stage.name,
+            originStage: PARENT_RESET_NOTE,
+            body:
+              `A card this one depends on was redone. This branch does not hold ${tip.startPoint} at ${conflict.tip}: ` +
+              `merge that commit (refs/remotes/nexus-transit/start-point) and resolve the conflicts in ${conflict.paths.join(", ")}.`,
+          });
+        });
+      } catch (err) {
+        if (err instanceof BoardStaleFenceError) return { kind: "fenced-out", ...ref, address, runId: null, reason: err.reason };
+        throw err;
+      }
+      notes.push({ kind: "warning", stage: ref.stage, message: `card ${ref.number} does not rebase onto ${tip.startPoint} after its reset; its run is told to merge it` });
+      return "took";
+    }
 
     if (result.outcome === "conflict") {
       const conflict = result;
@@ -2533,7 +2586,7 @@ class Engine implements TickEngine {
       outcome: moved.outcome,
       commits: commits.length,
     });
-    return null;
+    return "took";
   }
 
   /**
@@ -2643,6 +2696,152 @@ class Engine implements TickEngine {
     }
     await this.board.release(run);
     return { kind: "fetch-waiting", ...card, address, reason };
+  }
+
+  // ── Parent reset ────────────────────────────────────────────────────────
+
+  /** Under `parent_reset`, whether a parent's move made the card's work stale. */
+  private staleWork(tx: ContentTx, card: StoredCard): boolean {
+    return this.preset.parentReset !== null && staleness(this.preset, tx, card) !== null;
+  }
+
+  /**
+   * Under `parent_reset`, sends each card whose work is stale back to the
+   * earliest stale stage, supersedes what it produced from there on, and stops
+   * its runs. A stalled, parked or blocked card stays so. A finished card is
+   * not moved and is raised to a person, once. More than `max_resets` resets
+   * stall the card. A card leased to someone else is left for a later tick.
+   */
+  private async resetStale(): Promise<TickEntry[]> {
+    const config = this.preset.parentReset;
+    if (config === null) return [];
+    const flying = [...this.flights.values()];
+    const others = new Set(
+      (await this.board.liveLeases())
+        .filter((l) => !flying.some((f) => f.cardId === l.cardId && f.run.fence === l.fence && f.run.track === l.track))
+        .map((l) => l.cardId),
+    );
+    const listed = (await this.board.listCards()).filter((c) => c.archivedAt === null && c.dependsOn.length > 0 && !others.has(c.cardId));
+    if (listed.length === 0) return [];
+    // Judged in one transaction, which writes nothing: most ticks find no stale card.
+    const stale = await this.board.write((tx) => {
+      const judged: Judged = new Map();
+      return listed.filter((c) => {
+        const now = tx.getCard(c.cardId);
+        return now !== null && staleness(this.preset, tx, now, judged) !== null;
+      });
+    });
+    const entries: TickEntry[] = [];
+    for (const { cardId } of stale) {
+      const entry = await this.board.write((tx) => this.resetCard(tx, cardId, config.maxResets));
+      if (entry === null) continue;
+      entries.push(entry);
+      if (entry.kind !== "parent-reset" || entry.to === null) continue;
+      // The card has a new visit, so whatever a stopped run still reports is fenced out when it is reaped.
+      await Promise.all(flying.filter((f) => f.cardId === cardId && f.end === null).map((f) => f.launched.stop()));
+    }
+    return entries;
+  }
+
+  private resetCard(tx: ContentTx, cardId: string, maxResets: number): TickEntry | null {
+    const card = tx.getCard(cardId);
+    if (card === null || card.archivedAt !== null) return null;
+    const stale = staleness(this.preset, tx, card);
+    if (stale === null) return null;
+    const ref = { cardId, number: card.number, stage: card.stage };
+    const parents = stale.parents.map((p) => ({ ...p }));
+    const past = tx.listEvents({ cardId, kinds: [PARENT_RESET_EVENT] }).filter((e) => (e.payload as { to?: unknown }).to !== null);
+
+    if (isFinished(this.preset, card)) {
+      const reason = parentResetReason(card, stale, null);
+      tx.appendEvent({
+        cardId,
+        kind: PARENT_RESET_EVENT,
+        payload: { from: card.stage, to: null, parents, resets: past.length, maxResets, superseded: 0, actor: this.daemonId },
+        needsHuman: true,
+        reason,
+      });
+      return { kind: "parent-reset", ...ref, to: null, reason };
+    }
+
+    const to = stale.stage;
+    const from = this.preset.stages.find((s) => s.name === card.stage)!;
+    const resets = past.length + 1;
+    const over = resets > maxResets;
+    const reason = parentResetReason(card, stale, to.name) + (over ? `; this is reset ${resets} and max_resets is ${maxResets}` : "");
+    const keeps = card.status === "stalled" || card.status === "parked" || card.status === "blocked";
+    const open = tx.listNeedsHuman({ cardId })[0];
+    const fromTrack = countVisits(card, tx.listTransitions(cardId)).current.track;
+    const kept = this.keptTrack(tx, cardId, to.name);
+    const toTrack = kept.kind === "track" ? kept.track : null;
+
+    tx.moveCard(cardId, { stage: to.name, position: to.name === card.stage ? card.position : positionFor(tx, to.name, to.newCardPosition) });
+    if (!keeps && card.status !== "idle") tx.setCardStatus(cardId, "idle");
+    const move = { cardId, fromStage: card.stage, fromTrack, toStage: to.name, toTrack, resultSummary: truncate(reason), actor: this.daemonId };
+    const transition = tx.recordTransition({ ...move, outcome: "routed" });
+    const producers = supersededProducers(this.preset.stages, from.index, to.index, tx.listDeliverables(cardId));
+    const superseded = tx.supersedeDeliverables(cardId, producers, transition.transitionId);
+    tx.clearStageNotes(cardId, { originStage: PARENT_RESET_NOTE });
+    // A kept card's item was closed by the move: it is raised again with what it said.
+    const raise = keeps && open !== undefined ? open.reason : null;
+    tx.appendEvent({
+      cardId,
+      kind: PARENT_RESET_EVENT,
+      payload: { from: card.stage, to: to.name, parents, resets, maxResets, superseded, actor: this.daemonId },
+      needsHuman: raise !== null,
+      ...(raise === null ? {} : { reason: raise }),
+    });
+    if (over && card.status !== "parked") {
+      tx.setCardStatus(cardId, "stalled");
+      tx.recordTransition({ ...move, fromStage: to.name, fromTrack: toTrack, outcome: "stalled" });
+      tx.appendEvent({ cardId, kind: "card-stalled", payload: { reason }, needsHuman: true, reason });
+    }
+    return { kind: "parent-reset", ...ref, to: to.name, reason };
+  }
+
+  /**
+   * The `parent-pinned` event before a run, under the run's fence. False once
+   * written; else the claim is released and the entry to return, launching
+   * nothing: the card's work is stale, or a parent is no longer past the stage.
+   * `tookStartPoint`: this run settles the start point a reset left due.
+   */
+  private async pinParents(
+    run: RunToken,
+    ref: { cardId: string; number: number; stage: string },
+    candidate: Candidate,
+    tookStartPoint: boolean,
+  ): Promise<false | TickEntry | null> {
+    const dependencies = await this.board.listDependencies(ref.cardId);
+    const commits = new Map<string, string | null>();
+    for (const id of dependencies) commits.set(id, lastPushedCommit(await this.board.listEvents({ cardId: id })));
+    let pinned: boolean;
+    try {
+      pinned = await this.board.writeFenced(run, (tx) => {
+        if (!this.stillCandidate(tx, candidate)) return false;
+        const pins = pinsFor(this.preset, tx, tx.getCard(ref.cardId)!, candidate.stage);
+        if (pins === null) return false;
+        tx.appendEvent({
+          cardId: ref.cardId,
+          kind: PARENT_PIN_EVENT,
+          payload: {
+            stage: candidate.stage.name,
+            track: candidate.address,
+            visit: candidate.visit,
+            fence: run.fence,
+            parents: pins.map((p) => ({ ...p, commit: commits.get(p.cardId) ?? null })),
+            ...(tookStartPoint ? { tookStartPoint } : {}),
+          },
+          needsHuman: false,
+        });
+        return true;
+      });
+    } catch (err) {
+      if (err instanceof BoardStaleFenceError) return { kind: "fenced-out", ...ref, address: candidate.address, runId: null, reason: err.reason };
+      throw err;
+    }
+    if (pinned) return false;
+    await this.board.release(run);
+    return null;
   }
 
   // ── Expire and settle ───────────────────────────────────────────────────
@@ -2908,6 +3107,7 @@ class Engine implements TickEngine {
       const entry = await this.board.write((tx): TickEntry | null => {
         const now = tx.getCard(card.cardId);
         if (now === null || now.status !== "complete" || now.stage !== from.name || now.archivedAt !== null) return null;
+        if (this.staleWork(tx, now)) return null;
         const visits = countVisits(now, tx.listTransitions(card.cardId)).byStage[to.name] ?? 0;
         const refusal = visitCapRefusal(to, visits, `the card waited complete in ${from.name}`);
         if (refusal !== null) {
@@ -3155,6 +3355,7 @@ class Engine implements TickEngine {
     const admission = admit({ card: current, destination: next, point: "enter", capsules: 0, provider: providerAt(next, toTrack) }, facts);
     return this.board.write((tx): TickEntry[] => {
       if (!this.stillCandidate(tx, candidate) || tx.listNeedsHuman({ cardId: card.cardId }).length > 0) return [];
+      if (this.staleWork(tx, tx.getCard(card.cardId)!)) return [];
       if (!admission.admitted) {
         const reason = formatWait(admission.wait);
         tx.setCardStatus(card.cardId, "complete");
@@ -3293,7 +3494,7 @@ class Engine implements TickEngine {
     // The card may have moved, changed status or track, been archived, or had this track resulted since it was selected.
     let still: boolean;
     try {
-      still = await this.board.writeFenced(run, (tx) => this.stillCandidate(tx, candidate));
+      still = await this.board.writeFenced(run, (tx) => this.stillCandidate(tx, candidate) && !this.staleWork(tx, tx.getCard(card.cardId)!));
     } catch (err) {
       if (err instanceof BoardStaleFenceError) return { kind: "fenced-out", ...ref, address, runId: null, reason: err.reason };
       throw err;
@@ -3390,9 +3591,15 @@ class Engine implements TickEngine {
       }
     }
 
-    if (handle !== null && workspaceProvider !== null && stage.rebaseOnStart && !freshFromStartPoint) {
-      const rebased = await this.rebaseOnStart(run, ref, stallTrack, candidate, workspaceProvider, handle, notes);
-      if (rebased !== null) return rebased;
+    // The first run after a parent reset whose clone can take the updated start point does, on any stage.
+    const owes = preset.parentReset !== null && owesStartPoint(await this.board.listEvents({ cardId: card.cardId }));
+    let tookStartPoint = freshFromStartPoint;
+    if (handle !== null && workspaceProvider !== null && (stage.rebaseOnStart || owes) && !freshFromStartPoint) {
+      // A script reads no note, so it stalls as `rebase_on_start` does.
+      const onConflict = stage.rebaseOnStart || executor.type === "script" ? "stall" : "note";
+      const rebased = await this.rebaseOnStart(run, ref, stallTrack, candidate, workspaceProvider, handle, notes, onConflict);
+      if (typeof rebased !== "string") return rebased;
+      tookStartPoint = rebased === "took";
     }
 
     if (handle !== null && workspaceProvider !== null && preset.boardFiles.length > 0) {
@@ -3403,6 +3610,11 @@ class Engine implements TickEngine {
     if (handle !== null && workspaceProvider !== null) {
       const entered = await this.recordStageEntry(run, ref, stallTrack, candidate, workspaceProvider, handle, startedOver);
       if (entered !== null) return entered;
+    }
+
+    if (preset.parentReset !== null && (card.dependsOn.length > 0 || owes)) {
+      const refused = await this.pinParents(run, ref, candidate, owes && tookStartPoint);
+      if (refused !== false) return refused;
     }
 
     if (executor.type === "script") {
