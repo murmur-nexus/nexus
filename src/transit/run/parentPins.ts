@@ -54,6 +54,7 @@ export function passageOf(
   transitions: readonly Transition[],
   stage: Stage,
   resetTo: Stage | null = null,
+  pinned: string | null = null,
 ): string | null {
   const done = stage.depsMustReachTerminal;
   const last = preset.stages.length - 1;
@@ -70,6 +71,11 @@ export function passageOf(
   let passage: string | null = past(origin) ? "origin" : null;
   for (const t of transitions) {
     if (t.outcome === "stalled" || t.toStage === null) continue;
+    if (!preset.stages.some((s) => s.name === t.toStage)) {
+      // A stage the preset no longer has: the move counts only as the one pinned.
+      if (passage === null && t.transitionId === pinned) passage = pinned;
+      continue;
+    }
     if (!past(t.toStage)) passage = null;
     else passage ??= t.transitionId;
   }
@@ -90,8 +96,11 @@ export function standingPins(preset: Preset, events: readonly Pick<BoardEvent, "
     if (event.kind === PARENT_RESET_EVENT) {
       // A finished card is not moved (`to` null): it is raised once, so all its pins go.
       const from = p.to === null ? 0 : indexOf(p.to);
+      if (from < 0) continue;
       for (const name of [...found.keys()]) if (indexOf(name) >= from) found.delete(name);
     } else if (event.kind === PARENT_PIN_EVENT && typeof p.stage === "string" && Array.isArray(p.parents)) {
+      // A stage the preset no longer has pins nothing, and says nothing about the other stages.
+      if (indexOf(p.stage) < 0) continue;
       const pins = p.parents as ParentPin[];
       // A run at this stage means later stages are redone, so what they pinned no longer stands.
       for (const name of [...found.keys()]) if (indexOf(name) > indexOf(p.stage)) found.delete(name);
@@ -108,11 +117,11 @@ export function standingPins(preset: Preset, events: readonly Pick<BoardEvent, "
  * itself stale counts as already back at the stage it will be reset to, so a
  * chain of cards is judged alike in any order.
  */
-function passageNow(preset: Preset, reader: PinReader, parentId: string, stage: Stage, judged: Judged): string | null {
+function passageNow(preset: Preset, reader: PinReader, parentId: string, stage: Stage, judged: Judged, pinned: string | null = null): string | null {
   const parent = reader.getCard(parentId);
   if (parent === null) return null;
   const pending = isFinished(preset, parent) ? null : staleness(preset, reader, parent, judged);
-  return passageOf(preset, parent, reader.listTransitions(parentId), stage, pending?.stage ?? null);
+  return passageOf(preset, parent, reader.listTransitions(parentId), stage, pending?.stage ?? null, pinned);
 }
 
 /**
@@ -141,8 +150,9 @@ function judge(preset: Preset, reader: PinReader, card: StoredCard, judged: Judg
     for (const pin of pins.get(stage.name) ?? []) {
       // A dependency removed since holds nothing back.
       if (!card.dependsOn.includes(pin.cardId)) continue;
-      if (!now.has(pin.cardId)) now.set(pin.cardId, passageNow(preset, reader, pin.cardId, stage, judged));
-      const current = now.get(pin.cardId)!;
+      const key = `${pin.cardId} ${pin.passage}`;
+      if (!now.has(key)) now.set(key, passageNow(preset, reader, pin.cardId, stage, judged, pin.passage));
+      const current = now.get(key)!;
       if (current === pin.passage) continue;
       const number = reader.getCard(pin.cardId)?.number ?? 0;
       parents.set(pin.cardId, { cardId: pin.cardId, number, pinned: pin.passage, current });

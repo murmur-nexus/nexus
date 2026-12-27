@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { parse, stringify } from "yaml";
 
 import { openBoard, type BoardService, type StoredCard } from "../src/transit/board/index.js";
 import { createTickEngine, type TickEngine, type TickEntry } from "../src/transit/run/index.js";
@@ -31,6 +32,7 @@ interface World {
   board: BoardService;
   cards: StoredCard[];
   dir: string;
+  presetFile: string;
   /** What each confirm_check does, and its exit code. Replaceable; "not yet" until then. */
   check: () => Promise<number>;
   /** The preflight probes the engine ran. */
@@ -68,7 +70,7 @@ async function world(cards: SeedCard[], opts: { stages?: StageSpec[]; maxResets?
     const entries = (await e.tick()).entries;
     return [...entries, ...(await e.drain()).entries];
   };
-  const w: World = { board, cards: await seedCards(board, cards), dir: project.dir, check: async () => 1, probed: [], engine, tick };
+  const w: World = { board, cards: await seedCards(board, cards), dir: project.dir, presetFile: project.presetFile, check: async () => 1, probed: [], engine, tick };
   return w;
 }
 
@@ -415,3 +417,49 @@ test("a run at an earlier stage drops what later stages pinned", async () => {
   const pins = standingPins(preset, [pinned("Plan", 1), pinned("Build", 1), pinned("Ship", 1), pinned("Build", 2)]);
   assert.deepEqual([...pins.keys()], ["Plan", "Build"]);
 });
+
+const CHECKED: StageSpec[] = [
+  { name: "Build", script: true, depsMustReachTerminal: true },
+  { name: "Check", script: true },
+  { name: "Ship", script: true, advanceOn: "manual" },
+  { name: "Done", roster: null },
+];
+
+/** The preset of `w` with its Check stage removed, or renamed to `to`. */
+async function withoutCheck(w: World, to: string | null) {
+  const file = path.join(w.dir, "reloaded.yaml");
+  const raw = parse(fs.readFileSync(w.presetFile, "utf8")) as { stages: { name: string }[] };
+  raw.stages = raw.stages.flatMap((s) => (s.name !== "Check" ? [s] : to === null ? [] : [{ ...s, name: to }]));
+  fs.writeFileSync(file, stringify(raw));
+  return loadTestPreset(file);
+}
+
+for (const [change, to] of [
+  ["removed", null],
+  ["renamed", "Verify"],
+] as const) {
+  test(`after a stage is ${change} in the preset, the edit resets nothing and a parent moved back still does`, async () => {
+    const w = await world(
+      [
+        { title: "parent", stage: "Done" },
+        { title: "child", stage: "Build", dependsOn: [0] },
+        { title: "finished child", stage: "Build", dependsOn: [0] },
+      ],
+      { stages: CHECKED },
+    );
+    const engine = await w.engine();
+    await toShip(w, engine, 1);
+    await toShip(w, engine, 2);
+    await move(w, 2, "Done");
+
+    engine.usePreset(await withoutCheck(w, to));
+    await w.tick(engine);
+    assert.equal((await eventsOf(w, 1, PARENT_RESET_EVENT)).length, 0);
+    assert.equal((await eventsOf(w, 2, PARENT_RESET_EVENT)).length, 0);
+
+    await move(w, 0, "Build");
+    await move(w, 0, "Done");
+    const entries = await w.tick(engine);
+    assert.ok(entries.some((e) => e.kind === "parent-reset" && e.cardId === w.cards[1].cardId && e.to === "Build"));
+  });
+}
