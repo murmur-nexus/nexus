@@ -52,6 +52,7 @@ import {
   type JoinMode,
   type NotifyConfig,
   type TouchLockConfig,
+  type QueueOrder,
   type OperatorConfig,
   type NotifyOn,
   type OnOutcome,
@@ -133,6 +134,7 @@ const TOP_KEYS = [
   "notify",
   "operator",
   "touch_lock",
+  "queue_order",
   "min_nexus_version",
   "mur_version",
   "commit_identity",
@@ -653,6 +655,7 @@ class Validator {
       this.measureEffect(top, drafts, hasEffect);
     }
     const touchLock = this.touchLock(top, raw.touch_lock, drafts);
+    const queueOrder = this.queueOrder(top, raw);
 
     const draft: Preset = {
       file: this.ctx.file,
@@ -671,6 +674,7 @@ class Validator {
       notify,
       operator,
       touchLock,
+      queueOrder,
       minNexusVersion,
       murVersion,
       commitIdentity,
@@ -741,6 +745,15 @@ class Validator {
       out.push({ index, entry: { from, source: path.resolve(baseDir, from), to } });
     });
     return out;
+  }
+
+  /** `queue_order`: absent gives `furthest`; any other value than the two, an empty one included, is refused. */
+  private queueOrder(top: Scope, raw: Obj): QueueOrder {
+    if (!has(raw, "queue_order")) return "furthest";
+    const value = raw.queue_order;
+    if (value === "furthest" || value === "longest_chain") return value;
+    this.add(top, ["queue_order"], `queue_order must be furthest or longest_chain; got ${describe(value)}`);
+    return "furthest";
   }
 
   /**

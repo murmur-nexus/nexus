@@ -9,6 +9,7 @@ import {
   admit,
   checkRule,
   formatWait,
+  isFinished,
   holdingOf,
   skipRuleHolds,
   moveInFacts,
@@ -113,6 +114,7 @@ import { shellQuote } from "../host/shell.js";
 import { LaunchMemoryResolver, learnedProblemText } from "./launchMemory.js";
 import { currentTrack } from "./addressing.js";
 import { cardWorkspacePaths, goneRequiredPath, requiredKinds } from "./deliverableFiles.js";
+import { chainBelow } from "./queueOrder.js";
 import { demandFor, gatherAdmissionFacts, promotionOf, reservationFor, WorkspaceHolders, type ChosenBy, type Promotion } from "./admit.js";
 import { BriefingError, briefingLogNotes, composeBriefing, type BriefingDependency } from "./briefing.js";
 import {
@@ -2859,9 +2861,11 @@ class Engine implements TickEngine {
   /**
    * Moves each `complete` card waiting to leave its stage into the stage its
    * refused move was for (`promotionOf`) once admission lets it, furthest along
-   * first. A card refused stays where it is and reports why, unless this tick
-   * already reported the same reason for it. A card with an open needs_human
-   * item stays put, as it does at dispatch, until a person resolves it.
+   * first. Among cards equally far along `queue_order` decides, then position
+   * and number. A card refused stays where it is and reports why, unless this
+   * tick already reported the same reason for it. A card with an open
+   * needs_human item stays put, as it does at dispatch, until a person resolves
+   * it.
    */
   private async promote(entries: TickEntry[]): Promise<void> {
     const live = new Set((await this.board.liveLeases()).map((l) => l.cardId));
@@ -2876,8 +2880,16 @@ class Engine implements TickEngine {
       const promotion = promotionOf(this.preset, card, await this.board.listEvents({ cardId: card.cardId }));
       if (promotion !== null) ready.push({ card, promotion });
     }
+    const chain =
+      this.preset.queueOrder === "longest_chain"
+        ? chainBelow(await this.board.listCards(), (c) => isFinished(this.preset, c))
+        : new Map<string, number>();
     ready.sort(
-      (a, b) => b.promotion.from.index - a.promotion.from.index || a.card.position - b.card.position || a.card.number - b.card.number,
+      (a, b) =>
+        b.promotion.from.index - a.promotion.from.index ||
+        (chain.get(b.card.cardId) ?? 0) - (chain.get(a.card.cardId) ?? 0) ||
+        a.card.position - b.card.position ||
+        a.card.number - b.card.number,
     );
     for (const { card, promotion } of ready) {
       const { from, fromTrack, to, toTrack, route } = promotion;

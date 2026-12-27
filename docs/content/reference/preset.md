@@ -26,6 +26,7 @@ This page lists the keys and describes each in full.
 | `min_nexus_version` | The oldest nexus whose `tick`, `run`, `daemon` and `prove` run this board; see [`min_nexus_version`](#min_nexus_version) |
 | `mur_version` | The mur release the preset was written for; checked for form only, nothing installs it; see [`mur_version`](#mur_version) |
 | `touch_lock` | The stages where a card's declared paths hold back other cards that change the same paths; see [Holding back cards that change the same files](#holding-back-cards-that-change-the-same-files) |
+| `queue_order` | Which of the cards waiting to move goes first: `furthest` (default) takes the one furthest along, then by position and number; `longest_chain` puts, among cards equally far along, the one with the longest line of unfinished cards depending on it first, then goes by position and number. See [Who waits for whom](#who-waits-for-whom) |
 | `commit_identity` | The author and co-author line of every commit the board causes, or `false`; see [`commit_identity`](#commit_identity) |
 | `board_files` | Files in the preset's folder copied into each card's `git-clone` workspace before every run, and never committed; see [Copying the board's files into each clone](#copying-the-boards-files-into-each-clone-board_files) |
 | `start_command` | The board's own start, a shell command run in the board's folder, such as `bash .nexus/transit/scripts/board.sh start`. [`target provision`](cli.md#starting-the-daemon-the-boards-own-way) runs it and starts the daemon with the environment it builds |
@@ -1444,7 +1445,10 @@ the lock and never holds it. A card is never held back by:
 | A card that depends on it, directly or through other cards | A dependent must not hold the paths its own dependency needs, so the lock cannot deadlock with `depends_on` |
 
 When several cards wait for the same paths, one pass lets one of them in: the one furthest along,
-then by position and number. The others keep waiting for it.
+then by position and number. With `queue_order: longest_chain`, the longest line of unfinished cards
+depending on a card counts before its position: a card with three cards in a row behind it goes
+before a card with five cards that each depend on it directly. The others keep waiting for the card
+that was let in.
 
 ### Cards that skip stages of the lock
 

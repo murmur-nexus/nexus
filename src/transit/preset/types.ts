@@ -436,6 +436,9 @@ export interface EffectConfig {
   unblock: Unblock | null;
 }
 
+/** `queue_order`: which of the cards waiting to enter their next stage is asked first. */
+export type QueueOrder = "furthest" | "longest_chain";
+
 /**
  * `touch_lock:` the span of stages where a card's touch declaration holds a
  * lock: every stage from `from` up to, not including, `until`; to the end with
@@ -496,6 +499,8 @@ export interface Preset {
   operator: OperatorConfig | null;
   /** `touch_lock:`; null when the preset has none, and then no declaration holds anything back. */
   touchLock: TouchLockConfig | null;
+  /** `queue_order`; `furthest` when absent. */
+  queueOrder: QueueOrder;
   /** `min_nexus_version`, a MAJOR.MINOR.PATCH; null when the preset has none. Only the drivers compare it. */
   minNexusVersion: string | null;
   /** `mur_version`, a MAJOR.MINOR.PATCH; null when the preset has none. Used by host setup, never by a driver. */
