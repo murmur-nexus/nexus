@@ -16,6 +16,7 @@ import path from "node:path";
 
 import { parse } from "yaml";
 
+import { fillParamDefaults } from "./support/paramDefaults.js";
 import { memberSettings, readRosterText, type RosterMember } from "../src/transit/preset/rosterMembers.js";
 import { DECLARING_DRIVERS, declaredFor } from "./fixtures/driverInferenceSettings.js";
 
@@ -99,7 +100,7 @@ function bindingsOf({ file, dir }: { file: string; dir: string }): Binding[] {
 /** The roster's members as a run reads them, with the transport filled in. */
 function membersOf(b: Binding, transport: string): RosterMember[] {
   const file = path.join(b.dir, b.roster, "roster.yaml");
-  return readRosterText(withTransport(readText(file), transport), file).members;
+  return readRosterText(fillParamDefaults(withTransport(readText(file), transport), b.dir), file).members;
 }
 
 /** What roster.yaml sets on each member, named by the binding, and by `<binding>/<member>` in a roster of more than one. */

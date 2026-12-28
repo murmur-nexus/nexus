@@ -2,7 +2,6 @@
 # Route: rebases onto main; creates child cards on a split; otherwise picks the Review track and hashes the
 # contract and Plan's tests. Exit 99 (the branch does not rebase) goes back to Plan.
 route_check() (
-  # Check exits: 0 sealed, 1 waiting for split children, 2 broken.
   # shellcheck source=lib.sh
   . "$(dirname "$0")/lib.sh"
   P="$(rs_project_from_workspace)"
@@ -82,7 +81,6 @@ fi
 held="$(rs_committed_contracts)"
 [ -z "$held" ] || refuse "A contract is in a commit and would reach the remote: $(tr '\n' ';' <<< "$held") Keep it only at $RS_CONTRACT, and take it out of the commit that added it (git reset --soft to the commit before, then commit the rest again). A later commit that deletes it is not enough."
 
-# A changelog holds no card back: every card adds to it, and rs_rebase keeps both entries.
 kept=""; left=""
 while IFS= read -r line || [ -n "$line" ]; do
   read -r f <<< "$line"; while [ "${f#./}" != "$f" ]; do f="${f#./}"; done
@@ -115,17 +113,14 @@ else
   rs_note "Route: the reviewer is Review.$want, as Plan chose ($(code | wc -l) file(s) besides documentation${why:+; $why})."
 fi
 
-# Warm build only; failures are Build's to find.
 stack_compile >/dev/null 2>&1 || rs_note "Route: the branch does not compile yet; Build starts from a cold or partial cache."
 stack_lint >/dev/null 2>&1 || true
 
-# A guard test that selects nothing would pass every later stage unnoticed.
 guards="$(for c in $contracts; do rs_guard_tests "$c"; done)"
 unknown="$(printf '%s\n' "$guards" | sed -n 's/^unknown //p' | tr '\n' ';')"
 [ -z "$unknown" ] || rs_note "Route: could not list what these guard commands run, so they are unchecked: $unknown"
 dead="$(printf '%s\n' "$guards" | sed -n 's/^none //p' | tr '\n' ';')"
 [ -z "$dead" ] || refuse "These test (guard) commands run no test on $STACK_TRUNK: $dead Name tests that exist; cargo nextest list shows which binary holds a module."
-# A `ci` criterion passes only on a check Ship can find: one that a workflow of this branch names.
 ref="$(rs_ci_refusals "$RS_CONTRACT")"
 [ -z "$ref" ] || refuse "$ref"
 

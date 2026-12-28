@@ -653,6 +653,19 @@ Known limits:
 - `board.sh start` reads the project's checkout, once. A card that takes the workspace past 300 packages, or a checkout behind the trunk, is seen at the next start.
 - No card has run with this change yet, so the new peak in a capsule is not measured.
 
+## 0.32.2: Opus and Sonnet 5.6, and the model and effort as settings
+
+| Stage or track | Model | Effort | Thinking | Was | Why |
+|---|---|---|---|---|---|
+| Plan | `claude-opus-5-6` | `medium` | `enabled` | `claude-opus-5-5` | The same role, on the newer Opus |
+| Build | `claude-sonnet-5-6` | `high` | `enabled` | `claude-sonnet-5-5` | The same role, on the newer Sonnet |
+| Review.standard | `claude-sonnet-5-6` | `medium` | `enabled` | `claude-sonnet-5-5` | The same role, on the newer Sonnet |
+| Review.careful | `claude-opus-5-6` | `medium` | `enabled` | `claude-opus-5-5` | The same role, on the newer Opus |
+| Verify | `claude-sonnet-5-6` | `medium` | `enabled` | `claude-sonnet-5-5` | The same role, on the newer Sonnet |
+| Ship.rescue | `claude-haiku-5-5` | `medium` | `enabled` | `claude-haiku-5-5` | A mechanical step; Haiku has no 5.6 |
+
+The effort values did not change, so the 0.24.0 reasoning holds. The table is also the default of twelve settings, `<stage>_model` and `<stage>_effort`, that the rosters read; a project changes one at install. The provider is not a setting: the driver, the credential and the network follow `transport`. No board has run these models yet, so this table is a claim about the settings, not about the proof.
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.

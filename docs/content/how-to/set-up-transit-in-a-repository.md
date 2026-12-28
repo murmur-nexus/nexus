@@ -181,7 +181,6 @@ git status --porcelain --untracked-files=all
 ?? .nexus/transit/.gitignore
 ?? .nexus/transit/.preset-install.json
 ?? .nexus/transit/CHANGELOG.md
-?? .nexus/transit/DESIGN.md
 ?? .nexus/transit/README.md
 ?? .nexus/transit/VERSION
 ?? .nexus/transit/capsules/github/capsule.wasm

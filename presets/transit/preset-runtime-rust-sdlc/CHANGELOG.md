@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.2
+
+- **The package carries less than it runs.** `DESIGN.md` is no longer in the package: it moved to the maintainers' folder in the Nexus repository (`docs/design/`), so it is not installed on a board. The scripts lost 147 comment lines that only explained why a line is there; each script keeps its header and a one line description above each function. No script, manifest or roster changed in behavior.
+- **Opus and Sonnet are 5.6.** Plan and careful Review run `claude-opus-5-6`; Build, standard Review and Verify run `claude-sonnet-5-6`. Ship rescue stays on `claude-haiku-5-5`. The efforts and thinking did not change. The manifests of both sets carry the same defaults. No board has run these models yet.
+- **The model and the effort of each stage are settings.** `plan_model`, `plan_effort`, and the same pair for `build`, `review`, `review_careful`, `verify` and `ship`: twelve settings whose defaults are the values the rosters held (Plan and careful Review `claude-opus-5-6`, Build, Review and Verify `claude-sonnet-5-6`, Ship rescue `claude-haiku-5-5`; effort `high` for Build, `medium` elsewhere). The rosters read them. Thinking stays `enabled`. A value the driver does not take is refused when the board checks its readiness (`E-ROS-009`). The provider is not a setting: the driver, the credential and the network still follow `transport`.
+- **Upgrading:** install again with `nexus transit preset install preset-runtime-rust-sdlc --project .` and commit the changed files. A project's old `.nexus/transit/DESIGN.md` can be deleted. Nothing else needs a decision.
+
 ## 0.32.0
 
 - **A request that Plan splits goes on to Route without a person.** The planner is told to write no contract for a split, but Plan's post-conditions asked for one, so every split stalled at Plan. Now a plan with the line `Split: yes` needs at least one child brief with content under `.transit/split/`, and no contract. Route then creates the child cards as before.

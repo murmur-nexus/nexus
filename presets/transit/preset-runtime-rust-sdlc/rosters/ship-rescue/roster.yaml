@@ -6,6 +6,6 @@ members:
   - name: shipper
     source: ../../capsules/{{ param.transport }}/shipper
     entry: true
-    model: claude-haiku-5-5
-    effort: medium
+    model: "{{ param.ship_model }}"
+    effort: "{{ param.ship_effort }}"
     thinking: enabled

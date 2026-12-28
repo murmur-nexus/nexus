@@ -16,7 +16,6 @@ reviewed="$(git rev-parse HEAD)"   # before any rebase: the commit Review read a
 rs_fetch_trunk 2>.transit/fetch.err || broke "cannot fetch $STACK_TRUNK: $(rs_why .transit/fetch.err)"
 if [ -n "$(git rev-list HEAD..origin/$STACK_TRUNK 2>/dev/null | head -n 1)" ]; then
   if ! rs_rebase; then
-    # A text conflict goes back to Build with the markers in the files.
     conflicted="$(rs_rebase_keep_markers)" || broke "the branch does not rebase onto $STACK_TRUNK and Build cannot resolve it: $conflicted. Re-plan it on the new trunk: nexus transit restart $number Plan"
     rs_changelog_keep
     fail "merge conflict with $STACK_TRUNK, which moved under this card, in: $conflicted. The branch is now on the new $STACK_TRUNK with the conflict markers committed. Edit those files so both changes are kept, remove every marker, run the gate and commit."
@@ -73,7 +72,6 @@ cp "$RS_HERE/variations.sh" "$bundle/variations.sh" || broke "could not copy var
 printf '%s\n' "$regress" | grep -E '^variation | \(under ' > "$D/evidence/$number/variations.log" || true
 host="$(rs_host_record "$reviewed" "$bundle")"; [ -z "$host" ] || rs_note "Guard: $host"
 
-# A script writes the pull request body, so no model composes it.
 {
   echo "## Tests"; echo
   echo "Added $(rs_new_tests | grep -c .), removed $(rs_removed_test_count). $(stack_where_suite_runs)"

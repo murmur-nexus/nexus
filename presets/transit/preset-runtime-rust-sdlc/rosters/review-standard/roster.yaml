@@ -6,6 +6,6 @@ members:
   - name: reviewer
     source: ../../capsules/{{ param.transport }}/reviewer
     entry: true
-    model: claude-sonnet-5-5
-    effort: medium
+    model: "{{ param.review_model }}"
+    effort: "{{ param.review_effort }}"
     thinking: enabled

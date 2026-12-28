@@ -7,12 +7,10 @@ export RSDLC_HOST=1
 T="$(rs_board)"; P="$(rs_project)"; D="$(rs_data)"
 mkdir -p "$D/evidence/$number"
 printf '%s\n' "$T" > "$workspace/board-dir"     # the card's effect measure (preset.yaml, effect:) runs in this workspace and finds the board's scripts from here
-# The card merged: its contract joins the ones later cards can read.
 if [ -f "$D/evidence/$number/contract.md" ]; then
   mkdir -p "$D/contracts" && cp "$D/evidence/$number/contract.md" "$D/contracts/$number.md"
   shelf="$(rs_contract_shelf "$(cd "$P" && pwd -P)-clones")" && mkdir -p "$shelf" && cp "$D/contracts/"*.md "$shelf/" || rs_note "Observe: could not copy the contracts to where Plan reads them."
 fi
-# Skip when an Observe started after this card merged.
 start="$(date +%s)"; stamp="$D/seals/observed.at"; mkdir -p "$D/seals"
 url="$(git -C "$P" remote get-url origin)" || { echo "the project has no origin" >&2; exit 1; }
 merged=""
@@ -26,7 +24,6 @@ if [ -n "$merged" ] && [ "$(date -d "$merged" +%s 2>/dev/null || echo 9999999999
   cd "$workspace" && rs_deliver observation observation.md
   exit 0
 fi
-# The clone is outside /tmp: Murmur refuses a grant there, and some tests fail there.
 key="observe-$(printf '%s' "$P" | sha1sum | cut -c1-8)"
 clone="${RSDLC_CACHE:-$HOME/.cache/rsdlc}/clone-$key"
 mkdir -p "$(dirname "$clone")"
@@ -34,7 +31,6 @@ rm -rf -- "${workspace:?}/main"
 checkout() { # checkout <work folder>   trunk as GitHub has it now, at depth 1, in a new checkout at $clone
   local d="$1" r="refs/remotes/origin/$STACK_TRUNK" here
   git -C "$d" init -q --bare repo || return 1
-  # What this machine holds already is not downloaded again. Without it the fetch is only longer.
   git -C "$d/repo" fetch -q --no-tags --depth 1 "$clone" "+HEAD:$r" 2>/dev/null ||
     for here in "$r" "refs/heads/$STACK_TRUNK"; do git -C "$d/repo" fetch -q --no-tags --depth 1 "$P" "+$here:$r" 2>/dev/null && break; done
   RS_GH_TIMEOUT=1500 rs_gh "$d" "$(rs_gh_calls --arg b "$STACK_TRUNK" '[{op: "fetch", repo_path: "repo", branch: $b, depth: 1}]')" >/dev/null || return 1
@@ -52,7 +48,6 @@ else
 fi
 ln -s "$clone" "$workspace/main" || exit 1
 cd "$clone" || exit 1
-# One warm build folder per board.
 RSDLC_TARGET_KEY="$key"; export RSDLC_TARGET_KEY
 stack_env
 sha="$(git rev-parse --short HEAD)"
@@ -62,7 +57,6 @@ if stack_scoped; then
   grc=0; mkdir -p .transit; : > .transit/gate.md   # the full suite runs in CI, which passed before the merge; nothing is run twice
 else
   bash "$RS_HERE/gate.sh" host > "$workspace/gate.out" 2>&1; grc=$?
-  # A gate that names no failing step did not finish: run it once more.
   if [ "$grc" = 1 ] && ! grep -q '^FAIL' .transit/gate.md 2>/dev/null; then bash "$RS_HERE/gate.sh" host > "$workspace/gate.out" 2>&1; grc=$?; fi
 fi
 [ "$grc" = 0 ] && gate_ok=1

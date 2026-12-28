@@ -1,8 +1,6 @@
 #!/bin/bash
 # Does a test that passes on trunk fail with this change, in the situation the card names?
 # The situation is situation() in .transit/checks.sh, which runs "$@" under that condition.
-# The touched and contract-named tests run on trunk and on the result, then once per variation in variations.sh.
-# Exit 0 none, 3 regressed ("REGRESSED <package> <test>"), 1 could not compare.
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 export RSDLC_HOST=1
@@ -52,7 +50,6 @@ run_side() {
   local side="$1" pkg="$2" target="$3" filters="$4" feat manifest dir
   manifest="$(cd "$work/$side" && grep -l "^name *= *\"$pkg\"" Cargo.toml crates/*/Cargo.toml 2>/dev/null | head -n 1)"
   feat="$(cd "$work/$side" && stack_features "$manifest")"
-  # --target-dir, not CARGO_TARGET_DIR: tests must not see a variable the situation does not set.
   dir="--target-dir $work/target-$side"
   if [ "$intree" = 1 ]; then
     dir=""; mkdir -p "$work/target-$side"; rm -rf -- "$work/$side/target"; ln -s "$work/target-$side" "$work/$side/target"

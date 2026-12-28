@@ -4,13 +4,9 @@
 
 [ -f "$(dirname "${BASH_SOURCE[0]}")/env.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 STACK_TRUNK="${RSDLC_TRUNK:-main}"
-# Paths only Plan may change, in the root package and in workspace members.
 STACK_PROTECTED_RE='^((crates/[^/]+/)?tests/|AGENTS\.md$|rust-toolchain)'
-# Paths only Review may add; matched before STACK_PROTECTED_RE.
 STACK_REGRESS_RE='^(tests|crates/[^/]+/tests)/regress_[^/]*\.rs$'
-# Test registries: whoever adds a test file declares it there.
 STACK_REGISTRY_RE='^(\.config/nextest\.toml|(crates/[^/]+/)?tests/[^/]+/main\.rs)$'
-# Lists Plan may add lines to but not otherwise change.
 STACK_APPEND_RE='^\.config/test-classes\.tsv$'
 stack_protected() { printf '%s' "$1" | grep -Eq "$STACK_PROTECTED_RE" && ! printf '%s' "$1" | grep -Eq "$STACK_REGRESS_RE|$STACK_REGISTRY_RE"; }
 stack_proof_file() { # a proof named <file>::<fn> lives in tests/<file>.rs or in a workspace member's crates/<m>/tests/<file>.rs
@@ -21,11 +17,9 @@ stack_proof_file() { # a proof named <file>::<fn> lives in tests/<file>.rs or in
 }
 stack_proof_pkg() { case "$1" in crates/*/tests/*) sed -n 's/^name *= *"\(.*\)"/\1/p' "crates/$(printf '%s' "$1" | cut -d/ -f2)/Cargo.toml" | head -n 1 ;; esac; }
 stack_proof_fn() { printf '%s' "${1##*::}"; }
-# Test name prefixes: perf_ runs serially, host_ needs the host, ns_ needs OS isolation.
 STACK_PERF_PREFIX='perf_'
 STACK_HOST_PREFIX='host_'
 STACK_NS_PREFIX='ns_'
-# A test that prints this skipped itself and proves nothing.
 STACK_SKIP_MARK='\[SKIP[A-Za-z -]*\]'
 
 # One build folder per clone: a shared one makes clones run each other's binaries.
@@ -47,12 +41,10 @@ stack_env() {
     RSDLC_TARGET_KEY="${RSDLC_TARGET_KEY:-$(pwd | sha1sum | cut -c1-10)}"; export RSDLC_TARGET_KEY
     export CARGO_TARGET_DIR="$RSDLC_CACHE/target-$RSDLC_TARGET_KEY"
     mkdir -p "$CARGO_TARGET_DIR"
-    # Some tests write under <checkout>/target even when cargo builds elsewhere.
     [ ! -f Cargo.toml ] || mkdir -p target
     [ -f "$CARGO_TARGET_DIR/CACHEDIR.TAG" ] || printf 'Signature: 8a477f597d28d172789f06886806bc55\n# Cargo build cache of runtime-rust-sdlc.\n' > "$CARGO_TARGET_DIR/CACHEDIR.TAG"
     stack_debuginfo
   else
-    # Jobs and test threads follow the capsule's CPU limit.
     if [ -n "${RSDLC_CAPSULE_JOBS:-}" ]; then
       export CARGO_BUILD_JOBS="$RSDLC_CAPSULE_JOBS" NEXTEST_TEST_THREADS="$RSDLC_CAPSULE_JOBS" RUST_TEST_THREADS="$RSDLC_CAPSULE_JOBS"
     fi
@@ -67,7 +59,6 @@ stack_distrust_seed() {
 }
 
 # A project with class-* nextest profiles decides what runs where; a plain `cargo test` in a capsule
-# would skip isolation tests and still pass.
 stack_has_classes() { [ -f .config/nextest.toml ] && grep -q '^\[profile\.class-capsule\]' .config/nextest.toml; }
 stack_classes() { stack_has_classes && command -v cargo-nextest >/dev/null; }
 stack_class_args() { sed -n 's/^args = \[\(.*\)\]/\1/p' .config/test-classes.toml 2>/dev/null | head -n 1 | tr -d '",'; }
@@ -165,7 +156,6 @@ stack_fmt() { cargo fmt --all --check 2>&1; }
 stack_seed_build_cache() {
   command -v mur >/dev/null 2>&1 && stack_large && [ -d "${CARGO_TARGET_DIR:-}" ] || return 0
   stack_forget_members "$CARGO_TARGET_DIR" || { echo "not seeded: could not list the workspace crates, and a seed that holds them can run another clone's binary"; return 0; }
-  # --workdir-max-bytes must match workdir_max_bytes of the builder and the planner.
   mur build-cache add --lockfile "$PWD/Cargo.lock" --workdir-max-bytes "${RSDLC_WORKDIR_MAX_BYTES:-107374182400}" "$CARGO_TARGET_DIR" 2>&1 | head -n 1
 }
 # Drops workspace fingerprints from the seed, so a capsule never runs another clone's binary.
@@ -181,13 +171,9 @@ stack_lint() { cargo clippy --workspace --all-targets -q -- -D warnings 2>&1; }
 
 # With full_suite=ci, local stages run only the tests the diff affects.
 stack_scoped() { [ "${RSDLC_FULL_SUITE:-local}" = ci ]; }
-# Log lines that mean the code failed, not the runner or the network.
 STACK_CI_CODE_FAILURE='error(\[E[0-9]+\])?: |(FAIL|TIMEOUT) \[|test result: FAILED|panicked at|Diff in '
-# Files that are part of every build: a change to one can break any crate.
 STACK_WHOLE_BUILD_RE='(^|/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|\.?(clippy|rustfmt)\.toml)$|^\.(cargo|config|github)(/|$)'
 # The failing items of a CI job's log on stdin, one per line: package, tab, text. The package is ? when the log does not say
-# it and @<path> for a file. A ? item also stands for failures the log counts and no longer shows, and for those a log cut at its
-# start (rs_log_cut) may have lost: nothing counts compile errors and format differences. No item found: no output.
 stack_ci_failures() {
   awk '
     function name(p, t) { if (!((p "\t" t) in said)) { said[p "\t" t] = 1; print p "\t" t } }
@@ -228,7 +214,6 @@ stack_ci_failures() {
   '
 }
 # The workspace's packages as a JSON array of {name, dir, abs, deps}: dir from the repository root, deps the folders of its
-# path dependencies, dev and build ones included. Empty when cargo fails.
 stack_ci_packages() {
   cargo metadata --offline --no-deps --format-version 1 2>/dev/null | jq -c '(.workspace_root + "/") as $root | [.packages[]
     | {name, dir: (.manifest_path | ltrimstr($root) | rtrimstr("Cargo.toml")), abs: (.manifest_path | rtrimstr("/Cargo.toml")), deps: [.dependencies[].path // empty]}]'
@@ -238,8 +223,6 @@ stack_ci_package_of() { # stack_ci_package_of <packages>
   jq -rR --argjson p "$1" '. as $f | [$p[] | select(.dir as $d | if $d == "" then ($f | test("^(src|tests|benches|examples)(/|$)|^build\\.rs$")) else ($f | startswith($d)) end)] | max_by(.dir | length) | .name // ""'
 }
 # The packages this change reaches, one per line: those of .transit/touch.txt and of the diff, those whose code names one of
-# these files, those .config/rsdlc-cross-tests ties to one, and every workspace package that depends on any of them.
-# Returns 1 with the reason on stderr when it cannot tell.
 stack_ci_reach() { # stack_ci_reach <base>
   local base="$1" pkgs files diff f p row names="" d
   grep -Eqv '^[[:space:]]*(#|$)' .transit/touch.txt 2>/dev/null || { echo "no touch list" >&2; return 1; }
@@ -248,7 +231,6 @@ stack_ci_reach() { # stack_ci_reach <base>
   files="$({ grep -Ev '^[[:space:]]*(#|$)' .transit/touch.txt | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s#^\./##; s#/$##'; printf '%s\n' "$diff"; } | grep . | sort -u)"
   while IFS= read -r f; do
     if [ "$f" = .config/nextest.toml ] || [ "$f" = .config/test-classes.tsv ]; then
-      # A test registry: only the packages its changed lines name.
       while read -r row; do
         p="$(case "$f" in *.tsv) sed 's/[[:space:]].*//; s/::.*//' ;; *) grep -oE '(binary_id|package)\(=?[A-Za-z0-9_-]+' | sed 's/.*[(=]//' ;; esac <<< "$row")"
         [ -n "$p" ] || { echo "$f changes a line that names no package" >&2; return 1; }
@@ -260,7 +242,6 @@ stack_ci_reach() { # stack_ci_reach <base>
     names+="$(jq -r --arg d "$f/" '.[] | select(.dir | startswith($d)) | .name' <<< "$pkgs")"$'\n'   # a listed folder covers what is under it
     p="$(stack_ci_package_of "$pkgs" <<< "$f")"
     if [ -n "$p" ]; then names+="$p"$'\n'; continue; fi
-    # A file of no package reaches the packages whose code names it or a folder it is in.
     set -- -e "$f" -e "$(basename -- "$f")"; d="$(dirname -- "$f")"
     while [ "$d" != . ]; do case "$d" in */*) set -- "$@" -e "$d" ;; *) set -- "$@" -e "\"$d\"" ;; esac; d="$(dirname -- "$d")"; done
     names+="$(git -c core.quotePath=false grep -lF "$@" HEAD -- '*.rs' | sed 's/^HEAD://' | stack_ci_package_of "$pkgs" | sort -u)"$'\n'
@@ -277,13 +258,11 @@ stack_ci_reach() { # stack_ci_reach <base>
     $s | split("\n") | map(select(. as $n | any($p[]; .name == $n))) | unique | grow | .[]'
 }
 # Of the items on stdin (stack_ci_failures), those in a package the change reaches and those it cannot place, unchanged.
-# What it does not print is in a package the change does not reach.
 stack_ci_in_reach() { # stack_ci_in_reach <reached packages>
   local pkgs item p f; pkgs="$(stack_ci_packages)"
   while IFS= read -r item; do
     p="${item%%$'\t'*}"
     if [ "${p#@}" != "$p" ]; then
-      # The log has the runner's absolute path: drop folders from its front until git knows the rest.
       f="${p#@}"
       while [ -n "$f" ] && ! git --literal-pathspecs ls-files --error-unmatch -- "$f" >/dev/null 2>&1; do case "$f" in */*) f="${f#*/}" ;; *) f="" ;; esac; done
       p="$([ -z "$f" ] || stack_ci_package_of "$pkgs" <<< "$f")"
@@ -395,7 +374,6 @@ stack_lint_affected() {
   cargo clippy $(for p in $pkgs; do printf -- '-p %s ' "$p"; done) --all-targets -q -- -D warnings 2>&1
 }
 # Everything that needs no host, isolation or perf run.
-# .config/rsdlc-capsule-exclude lists tests that cannot pass in a capsule.
 stack_test_fast() {
   if stack_scoped; then stack_test_affected; return; fi
   if stack_classes; then
@@ -500,7 +478,6 @@ stack_proof() {
   target="$(stack_test_target "$path")" || { echo NONE; return; }
   read -r bin mod <<<"$target"
   if stack_classes; then
-    # nextest, because some tests skip themselves under plain `cargo test`.
     out="$(cargo nextest run "${pa[@]}" $(stack_features "$(dirname "$(dirname "$path")")/Cargo.toml") --test "$bin" -E "test(=${mod:+$mod::}$fn)" --run-ignored all --no-fail-fast --no-capture 2>&1)"
     if printf '%s' "$out" | grep -q 'error: could not compile\|error\[E'; then echo FAIL; return; fi
     if printf '%s' "$out" | grep -Eq "$STACK_SKIP_MARK"; then echo NONE; return; fi
@@ -529,7 +506,6 @@ stack_vendor() {
 stack_vendor_config() {
   mkdir -p .cargo
   printf '[source.crates-io]\nreplace-with = "vendored-sources"\n[source.vendored-sources]\ndirectory = "%s"\n[net]\noffline = true\n' "$1" > .cargo/config.toml
-  # Large workspaces build without debug info, or they outgrow the capsule's work folder.
   if stack_large; then
     printf '[profile.dev]\ndebug = %s\n[profile.test]\ndebug = %s\n' "${RSDLC_DEBUGINFO:-0}" "${RSDLC_DEBUGINFO:-0}" >> .cargo/config.toml
   fi
@@ -539,7 +515,6 @@ stack_vendor_config() {
 stack_coverage() {  # stack_coverage [capsule]: "capsule" leaves out the ns_ proofs, which a capsule cannot run
   local d="$PWD/target/rsdlc-cov" sysroot bin tests f args=() host skip=()
   [ "${1:-}" = capsule ] && skip=(-- --skip "$STACK_NS_PREFIX")
-  # Say why on stderr: silence must not pass for a measurement.
   command -v jq >/dev/null || { echo "coverage: jq is not installed" >&2; return 0; }
   sysroot="$(rustc --print sysroot)"; host="$(rustc -vV | sed -n 's/^host: //p')"
   bin="$sysroot/lib/rustlib/$host/bin"; [ -x "$bin/llvm-cov" ] || { echo "coverage: llvm-tools is missing from the toolchain (rustup component add llvm-tools)" >&2; return 0; }
@@ -560,7 +535,6 @@ stack_coverage() {  # stack_coverage [capsule]: "capsule" leaves out the ns_ pro
   for b in "${paths[@]:1}"; do extra+=(-object "$b"); done
   "$bin/llvm-cov" export -summary-only -instr-profile="$d/all.profdata" --ignore-filename-regex='/\.cargo/|/rustc/|/tests/|/vendor/|rsdlc-cov' \
     "${paths[0]}" "${extra[@]}" 2>/dev/null > "$d/export.json"
-  # Least covered files, lowest first.
   jq -r '.data[0].files[] | "\(.summary.lines.percent|floor) \(.filename)"' "$d/export.json" 2>/dev/null | sort -n | head -n 8 > .transit/coverage-files.txt 2>/dev/null
   jq -r '.data[0].totals.lines.percent' "$d/export.json" | cut -c1-5
 }

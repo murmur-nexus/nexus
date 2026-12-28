@@ -69,7 +69,6 @@ fi
 if [ "$mode" = host ]; then
   step "isolation proofs (${STACK_NS_PREFIX}*)" stack_test_ns
   plog="$(mktemp)"
-  # A card that changes no code cannot change performance, so perf proofs are skipped.
   codechanged="$(git diff --name-only "origin/$STACK_TRUNK" 2>/dev/null | grep -Ev "$STACK_PROTECTED_RE|$STACK_REGISTRY_RE" | head -n 1)"
   perfnew="$(git diff "origin/$STACK_TRUNK" 2>/dev/null | grep -E "^\+.*fn ${STACK_PERF_PREFIX}" | head -n 1)"
   if stack_scoped; then say "SKIP  lasting perf proofs: only this card's own claims are measured (full_suite: ci)"
@@ -92,7 +91,6 @@ if [ "$fail" != 0 ]; then say "GATE FAIL ($mode)"
 elif [ "$busy" != 0 ]; then say "GATE BUSY ($mode): everything else passed; rerun when the host is quiet"
 else
   say "GATE PASS ($mode)"
-  # preset.yaml requires this heading, so test output above is indented to never look like one.
   say ""; say "## Passed"
 fi
 cat "$out"

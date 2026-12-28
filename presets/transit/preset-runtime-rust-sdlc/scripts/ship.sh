@@ -3,7 +3,6 @@
 # Idempotent. `ship.sh check` hands the card to the rescue capsule when this route fails twice.
 RS_SUPERSEDED="Superseded: this change is being redone"
 ship_check() (
-  # Check exits: 0 merged, 1 waiting, 2 closed or cannot be kept current, 3 a tool failed.
   cd "${workspace:?}" || exit 3
   # shellcheck source=lib.sh
   . "$(dirname "$0")/lib.sh" || exit 3
@@ -32,8 +31,6 @@ ship_check() (
   prs="$(rs_gh_data "$out" 0 | rs_pr_mine)"; remote_tip="$(rs_gh_data "$out" 1 | jq -r '.head_sha // ""')"
   merged="$(rs_merged_pr "$prs" 2>"$err")"; mrc=$?   # this card's own merged pull request wins over a later duplicate
   if [ "$mrc" = 0 ]; then
-    # A person may merge before CI proved the `ci` criteria: the card stays here until it has, on the merged head, unless it
-    # was waiting for them with a failure of that head the change did not cause.
     ids="$(rs_ci_list 1)"
     if [ -n "$ids" ]; then
       mn="${merged%% *}"; mhead="$(jq -r --argjson n "$mn" '[.[] | select(.number == $n)][0].head_sha // empty' <<< "$prs")"
@@ -49,7 +46,6 @@ ship_check() (
         *) toolfail "cannot read the CI of the merged pull request #$mn: $(rs_why "$err")" ;;
       esac
     fi
-    # The owner's log goes, and the marker stays: a check that runs again must finish the card again.
     [ ! -e "$D/seals/$card_id.ci.owner" ] || rm -f .transit/ci-failure.log
     rm -f "$count" "$count.sha"; echo "merged: pull request #${merged%% *}"; exit 0
   fi
@@ -68,8 +64,6 @@ ship_check() (
   fi
 
   behind="$(git rev-list HEAD..origin/$STACK_TRUNK | head -n 1)"
-  # Leave the pull request alone when trunk moved in other files, where a rebase only costs a CI run, unless the
-  # repository requires an up-to-date branch: then GitHub refuses the merge until it is rebased.
   if [ -n "$behind" ] && [ "$(git rev-parse HEAD)" = "$remote_tip" ]; then
     rs_rebase_wanted "$num" 2>"$err"
     case $? in 1) behind="" ;; 2) toolfail "cannot read pull request #$num: $(rs_why "$err")" ;; esac
@@ -101,9 +95,7 @@ ship_check() (
     rs_note "Ship: rebased PR #$num onto $STACK_TRUNK $(git rev-parse --short origin/$STACK_TRUNK) and re-checked (gate and regression comparison passed), pushed. $([ "$RSDLC_MERGE" = auto ] && echo 'The check merges it when CI has passed.' || echo 'Waiting for the owner to merge it.')"
   fi
   rm -f "$count" "$count.sha"
-  # A failure left with the owner was of the commit before the rebase.
   [ "$(head -n 1 "$D/seals/$card_id.ci.owner" 2>/dev/null | cut -d' ' -f1)" = "$(git rev-parse HEAD)" ] || rs_ci_owner_over
-  # The `ci` criteria, whatever full_suite is: their checks must pass on this commit and show their lines.
   rs_ci_proof "$num" "$(git rev-parse HEAD)" 2>"$err"
   case $? in
     0) stack_scoped || rs_ci_owner_over ;;   # with full_suite=ci another check may still fail
@@ -125,7 +117,6 @@ ship_check() (
     esac
   fi
   if [ "$RSDLC_MERGE" = auto ]; then
-    # No $(...): what rs_merge_pr read of the pull request is used again below.
     if rs_merge_pr "$num" > "$err" 2>&1; then rm -f "$count.merge" "$count.pending" "$count.stuck"; exit 1; fi   # merged or queued: the next check sees it
     why="$(head -n 1 "$err")"
     case "$why" in
@@ -141,7 +132,6 @@ ship_check() (
          [ "$mf" = 1 ] && rs_note "WAITING FOR THE OWNER: pull request #$num is verified but GitHub refuses the board's merge ($why). A required review or a branch policy needs a person: review and merge it, or change the policy. Do NOT record the merge event by hand: the check sees the merge itself."
          [ "$mf" -ge 3 ] && { echo "pull request #$num is open and verified, but the merge is refused: $why" >&2; exit 2; } ;;
     esac
-    # Blocked after checks finished will not clear by waiting: ask a person.
     rs_pr_need "$num" 2>"$err" || toolfail "cannot read pull request #$num: $(rs_why "$err")"
     if [ "$(rs_pr_get .mergeable_state)" = blocked ] && rs_ci_load "$num" 2>"$err" && [ "$RS_CI" != pending ]; then
       sk=$(( $(cat "$count.stuck" 2>/dev/null || echo 0) + 1 )); echo "$sk" > "$count.stuck"
@@ -152,10 +142,7 @@ ship_check() (
 )
 [ "${1:-}" = check ] && { ship_check; exit $?; }
 if [ "${1:-}" = reverse ]; then
-  # Reverse: close the card's pull request and delete its branch, so a restarted card has no stale one. On a failure the
-  # reason is the only line on stderr: Nexus shows it and leaves the card where it is.
   cd "${workspace:?}" || exit 0
-  # Not when going back to fix CI: the fix goes to the same pull request.
   keep="${workspace%-clones/*}/.nexus/transit-run/seals/$card_id.ci.keeppr"
   [ ! -f "$keep" ] || { rm -f "$keep"; exit 0; }
   # shellcheck source=lib.sh
@@ -165,7 +152,6 @@ if [ "${1:-}" = reverse ]; then
   out="$(rs_gh_ask --arg h "$(rs_gh_owner):$branch" --arg b "$branch" '[{op: "pr_list", head: $h, state: "open"}, {op: "branch_view", branch: $b}]')" || exit 1
   open="$(rs_gh_data "$out" 0 | jq -c --arg b "$branch" '[.prs[] | select(.head_ref == $b) | .number]')"
   exists="$(rs_gh_data "$out" 1 | jq -r .exists)"
-  # The branch also goes when no pull request is open: an earlier reverse may have closed it and failed on the branch.
   [ "$open" != "[]" ] || [ "$exists" = true ] || exit 0
   rs_gh_ask --argjson open "$open" --argjson exists "$exists" --arg b "$branch" --arg c "$RS_SUPERSEDED on the current trunk." \
     '[($open[] | {op: "pr_close", number: ., comment: $c}), (if $exists then {op: "branch_delete", branch: $b} else empty end)]' >/dev/null || exit 1
@@ -179,7 +165,6 @@ T="$(rs_board)"; D="$(rs_data)"
 branch="transit/$card_id"
 mkdir -p "$D/seals"; rm -f "$D/seals/$card_id.ci.sent"; rs_ci_owner_over
 err="$D/seals/$card_id.ship.err"
-# A rerun after the merge must not open a second pull request.
 merged="$(rs_merged_pr 2>"$err")"
 case $? in
   0) rs_note "Ship: pull request #${merged%% *} for this card is already merged; nothing to publish."; rs_deliver change "${merged#* }"; exit 0 ;;
@@ -206,7 +191,6 @@ fi
 rs_push_branch >/dev/null 2>"$err" || { rs_note "Ship: the host could not push $branch ($(rs_why "$err")); the rescue capsule will."; exit 0; }
 
 # Opens the card's pull request or gives the open one this run's body, and sets pr and url. Returns 1 when none could be
-# opened, 2 when an open one could not be edited; the reason is on stderr.
 publish() { # publish <work folder>
   local d="$1" out rc mine
   cp .transit/pr-body.md "$d/pr-body.md" || return 1
@@ -215,7 +199,6 @@ publish() { # publish <work folder>
   if [ -z "$pr" ]; then
     out="$(rs_gh "$d" "$(rs_gh_calls --arg h "$branch" --arg b "$STACK_TRUNK" --arg t "${commit_type:-chore}: $title" \
       '[{op: "pr_create", head: $h, base: $b, title: $t, body_file: "pr-body.md"}]')" 2>"$d/why")"; rc=$?
-    # The pull request is open, and GitHub kept another body than the one sent.
     if [ "$rc" != 0 ] && [ "$(rs_gh_kind "$out")" = body_mismatch ]; then pr="$(rs_gh_data "$out" 0 | jq -r '.number // empty')"; fi
     [ "$rc" = 0 ] || [ -n "$pr" ] || { cat "$d/why" >&2; return 1; }
   else
@@ -236,7 +219,6 @@ case $? in
 esac
 [ -n "$url" ] && rs_deliver change "$url"
 ci_ids="$(rs_ci_list 1)"; ci_names="$(rs_ci_list 2)"
-# The note below names the checks, so the check's first wait need not.
 [ -z "$ci_ids" ] || git rev-parse HEAD > "$D/seals/$card_id.ci.waits"
 if [ "$RSDLC_MERGE" = auto ]; then
   rs_merge_pr "$pr" > "$err" 2>&1; mrc=$?; why="$(head -n 1 "$err")"
