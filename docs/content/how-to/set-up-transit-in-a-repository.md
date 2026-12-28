@@ -170,7 +170,6 @@ git status --porcelain --untracked-files=all
 ?? .nexus/transit/CHANGELOG.md
 ?? .nexus/transit/README.md
 ?? .nexus/transit/VERSION
-?? .nexus/transit/capsules/operator-rules.md
 ?? .nexus/transit/capsules/set1-process/builder/instructions.md
 ?? .nexus/transit/capsules/set1-process/builder/murmur.lock
 …
@@ -188,10 +187,10 @@ git status --porcelain --untracked-files=all
 ?? .nexus/transit/templates/verify-briefing.md
 ```
 
-That is the `.gitignore` change and 46 files under `.nexus/transit/`, including the artifact pins of
+That is the `.gitignore` change and 45 files under `.nexus/transit/`, including the artifact pins of
 both capsule manifest sets, `capsules/set1-process/` and `capsules/set2-http/`. Nothing under
 `board/` or `cards/`, no `.preset-install.local.json`, no `scripts/machine.conf`, no capsule
-`murmur.yaml` of either set and no `proving/`. None of the 46 holds a path or a limit of this
+`murmur.yaml` of either set and no `proving/`. None of the 45 holds a path or a limit of this
 machine.
 
 Commit and push. The board pushes each card to the trunk too, so the trunk must accept direct pushes:
@@ -270,7 +269,7 @@ git -C ~/.nexus/transit/boards/app status --porcelain --untracked-files=all
 nexus transit preset verify --project ~/.nexus/transit/boards/app
 ```
 
-`git status` prints nothing, and verify ends with `matches: 54 files as installed` and exits 0. Do
+`git status` prints nothing, and verify ends with `matches: 53 files as installed` and exits 0. Do
 not edit or commit in this folder: change the process in your own clone, as in Step 1.
 
 Provision installs the preset-runtime-rust-sdlc version that the host's nexus ships. Run the same nexus
