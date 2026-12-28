@@ -41,7 +41,6 @@ const MACHINE = {
   cargo_home: path.join(HOME, "cargo"),
   vendor_dir: path.join(HOME, "cache", "vendor"),
   verify_dir: path.join(HOME, "cache", "verify"),
-  github_repo: "example/tally",
 };
 
 function factsFile(name: string, facts: Record<string, unknown>): string {
@@ -53,8 +52,8 @@ const BIG = factsFile("big", { memAvailableBytes: 68719476736, memTotalBytes: 13
 const NO_MEMORY = factsFile("no-memory", { memAvailableBytes: null, memTotalBytes: 137438953472, vcpus: 32 });
 const MISSING = path.join(TMP, "no-such-facts.json");
 
-const STAGES = ["plan", "build", "review", "verify", "ship"];
-const ROLES = ["builder", "planner", "reviewer", "shipper", "verifier"];
+const STAGES = ["plan", "build", "review", "verify"];
+const ROLES = ["builder", "planner", "reviewer", "verifier"];
 const MANIFESTS = ["set1-process", "set2-http"].flatMap((set) => ROLES.map((r) => `capsules/${set}/${r}/murmur.yaml`)).sort();
 const SHARE_MEMORY = 45097156608;
 const SHARE_CPU = 1066;
@@ -115,7 +114,7 @@ function records(project: string): { tracked: Record<string, any>; machine: Reco
 }
 
 function roleOf(rel: string): string {
-  return { builder: "build", planner: "plan", reviewer: "review", shipper: "ship", verifier: "verify" }[rel.split("/")[2]]!;
+  return { builder: "build", planner: "plan", reviewer: "review", verifier: "verify" }[rel.split("/")[2]]!;
 }
 
 test("with no limit given on a 32 vCPU, 128 GiB host, no manifest caps CPU and each takes the host's memory share", async () => {
@@ -128,7 +127,7 @@ test("with no limit given on a 32 vCPU, 128 GiB host, no manifest caps CPU and e
   }
   assert.match(r.out, /^ {2}route_timeout_secs +3600 +default$/m);
 
-  // Ten manifests: no own cgroup_cpu_percent key, not even in the text, and the memory share.
+  // Eight manifests: no own cgroup_cpu_percent key, not even in the text, and the memory share.
   for (const rel of MANIFESTS) {
     const res = resources(project, rel);
     assert.equal(Object.hasOwn(res, "cgroup_cpu_percent"), false, rel);
@@ -216,7 +215,7 @@ function oldPackage(): string {
   const text = fs
     .readFileSync(file, "utf8")
     .replace(/^ {4}auto: (cpu|memory)\n/gm, "")
-    .replace('version: "0.32.3"', 'version: "0.22.0"')
+    .replace('version: "0.33.0"', 'version: "0.22.0"')
     .replace(/(name: route_timeout_secs\n(?: {4}.*\n)*? {4}default: )3600/, "$1900");
   fs.writeFileSync(file, text);
   return dir;
@@ -227,23 +226,20 @@ test("an older record's numbers are kept, with source recorded, and Route's 900 
   const old = await install(oldPackage(), project, BIG);
   assert.equal(old.code, 0, `${old.out}\n${old.err}`);
   assert.equal(records(project).tracked.values.build_cpu_percent, 400);
-  assert.equal(resources(project, "capsules/set1-process/shipper/murmur.yaml").cgroup_cpu_percent, 100);
   execFileSync("git", ["-C", project, "add", "-A"]);
   execFileSync("git", ["-C", project, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "board"]);
 
   const r = await install(PACKAGE, project, BIG);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /preset-runtime-rust-sdlc 0\.32\.3 into .* \(upgrade from 0\.22\.0\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.33\.0 into .* \(upgrade from 0\.22\.0\)/);
   assert.match(r.out, /^ {2}route_timeout_secs +900 +recorded$/m);
-  const want: Record<string, number> = { plan: 200, build: 400, review: 400, ship: 100, verify: 400 };
+  const want: Record<string, number> = { plan: 200, build: 400, review: 400, verify: 400 };
   for (const stage of STAGES) {
     assert.match(r.out, new RegExp(`^ {2}${stage}_cpu_percent +${want[stage]} +recorded$`, "m"), stage);
     assert.match(r.out, new RegExp(`^ {2}${stage}_memory_bytes +2147483648 +recorded$`, "m"), stage);
   }
   for (const rel of MANIFESTS) assert.deepEqual(Object.values((({ cgroup_cpu_percent, cgroup_memory_bytes }) => ({ cgroup_cpu_percent, cgroup_memory_bytes }))(resources(project, rel))), [want[roleOf(rel)], 2147483648], rel);
   assert.equal(jobs(project), "4");
-  // The shippers were tracked files; with a number recorded they still hold no machine value.
-  assert.equal(records(project).tracked.values.ship_cpu_percent, 100);
 });
 
 test("a host with no memory figure gives each memory limit its default, and the CPU share still sets the jobs", async () => {
@@ -291,7 +287,7 @@ test("preset needs reads no host fact, and its document keeps its shape", async 
     const doc = JSON.parse(r.out);
     assert.equal(doc.schema, 4);
     assert.deepEqual(Object.keys(doc).sort(), ["capsules", "credentials", "firstInstall", "harnessLogins", "package", "reach", "requires", "schema", "systemPackages", "unresolved"]);
-    assert.deepEqual(doc.requires, { mur: ">=0.18.0", nexus: ">=0.12.0" });
+    assert.deepEqual(doc.requires, { mur: ">=0.18.0", nexus: ">=0.14.0" });
   } finally {
     if (before === undefined) delete process.env[HOST_FACTS_ENV];
     else process.env[HOST_FACTS_ENV] = before;

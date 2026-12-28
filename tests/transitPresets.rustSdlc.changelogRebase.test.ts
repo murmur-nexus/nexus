@@ -20,13 +20,13 @@ interface Ran {
   err: string;
 }
 interface Clone extends Repos {
-  /** Runs `body` in the clone with the package's lib.sh sourced, as Route, Guard and Ship source it. */
+  /** Runs `body` in the clone with the package's lib.sh sourced, as Route and Guard source it. */
   lib(body: string): Promise<Ran>;
   head(): string;
 }
 
 /**
- * A bare repository for GitHub's main and the card's clone one commit ahead of it, with the package's lib.sh and the two files
+ * A bare origin and the card's clone one commit ahead of it, with the package's lib.sh and the file
  * it sources in .transit/. There is no board.conf, which lib.sh then does without: the one setting rs_rebase reads comes from
  * the environment. transitPresets.rustSdlc.test.ts checks the line the install writes for it.
  */
@@ -45,13 +45,13 @@ function repos(): Clone {
   fs.appendFileSync(path.join(clone, ".git", "info", "exclude"), ".transit/\n");
   commit(clone, "src/mine.txt", "mine\n");
   fs.mkdirSync(path.join(clone, ".transit"));
-  for (const f of ["lib.sh", "stack.sh", "github.sh"]) fs.copyFileSync(path.join(SCRIPTS, f), path.join(clone, ".transit", f));
+  for (const f of ["lib.sh", "stack.sh"]) fs.copyFileSync(path.join(SCRIPTS, f), path.join(clone, ".transit", f));
   const env: NodeJS.ProcessEnv = { ...GIT_ENV, RSDLC_CHANGELOG_FILES: LOG };
   for (const k of ["RSDLC_BOARD", "RSDLC_TRUNK"]) delete env[k];
   return {
     dir,
     clone,
-    github: { remote },
+    origin: remote,
     lib: (body) =>
       new Promise((resolve) => {
         execFile("bash", ["-c", `. .transit/lib.sh; ${body}`], { cwd: clone, env, encoding: "utf8" }, (err, _out, stderr) =>
@@ -62,7 +62,7 @@ function repos(): Clone {
   };
 }
 
-/** rs_rebase onto GitHub's main as it is now. */
+/** rs_rebase onto origin's main as it is now. */
 const rebase = (w: Clone, options = ""): Promise<Ran> => w.lib(`rs_fetch_trunk && rs_rebase ${options}`);
 
 let shared: { w: Clone; main: string; head: string } | undefined;
@@ -70,10 +70,10 @@ let shared: { w: Clone; main: string; head: string } | undefined;
 function rebaseWorld(): Clone {
   if (shared === undefined) {
     const w = repos();
-    shared = { w, main: git(w.github.remote, ["rev-parse", "main"]), head: w.head() };
+    shared = { w, main: git(w.origin, ["rev-parse", "main"]), head: w.head() };
   }
   const { w, main, head } = shared;
-  git(w.github.remote, ["update-ref", "refs/heads/main", main]);
+  git(w.origin, ["update-ref", "refs/heads/main", main]);
   if (fs.existsSync(path.join(w.clone, ".git", "rebase-merge"))) git(w.clone, ["rebase", "--abort"]);
   git(w.clone, ["reset", "-q", "--hard", head]);
   fs.rmSync(path.join(w.clone, ".git", "info", "attributes"), { force: true });

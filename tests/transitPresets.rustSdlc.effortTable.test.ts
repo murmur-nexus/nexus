@@ -1,4 +1,4 @@
-// ea9d10c8, d565e242 (S5): preset-runtime-rust-sdlc runs its six model stages and tracks at medium
+// ea9d10c8, d565e242 (S5): preset-runtime-rust-sdlc runs its five model stages and tracks at medium
 // effort, and a stage that needs more gets a better model rather than xhigh. TABLE is the one
 // statement of the values. Since 0.27.0 every model stage binds a one member roster: the
 // roster.yaml member states the stage's model, effort and thinking, and the capsule's manifest holds
@@ -40,7 +40,6 @@ const TABLE: readonly Row[] = [
   { address: "Review.standard", roster: "review-standard", member: "reviewer", model: "claude-sonnet-5-6", effort: "medium", thinking: "enabled" },
   { address: "Review.careful", roster: "review-careful", member: "reviewer", model: "claude-opus-5-6", effort: "medium", thinking: "enabled" },
   { address: "Verify", roster: "verify", member: "verifier", model: "claude-sonnet-5-6", effort: "medium", thinking: "enabled" },
-  { address: "Ship.rescue", roster: "ship-rescue", member: "shipper", model: "claude-haiku-5-5", effort: "medium", thinking: "enabled" },
 ];
 
 /** Each role's defaults in its manifest's inference block, the same in both sets. */
@@ -49,7 +48,6 @@ const DEFAULTS: Readonly<Record<string, { model: string; effort: string; thinkin
   builder: { model: "claude-sonnet-5-6", effort: "high", thinking: "enabled" },
   reviewer: { model: "claude-sonnet-5-6", effort: "medium", thinking: "enabled" },
   verifier: { model: "claude-sonnet-5-6", effort: "medium", thinking: "enabled" },
-  shipper: { model: "claude-haiku-5-5", effort: "medium", thinking: "enabled" },
 };
 const KEYS = ["model", "effort", "thinking"] as const;
 
@@ -107,11 +105,8 @@ function setsFor(transport: string): Record<string, string> {
     cargo_home: cargo,
     vendor_dir: path.join(TMP, "cache", "vendor"),
     verify_dir: path.join(TMP, "cache", "verify"),
-    github_repo: "example/tally",
-    allow_merge: "false",
     trunk: "trunk",
     coverage: "false",
-    full_suite: "local",
   };
 }
 
@@ -191,7 +186,7 @@ test("S5: installed with either transport, each stage's roster resolves to the t
   }
 });
 
-test("each of the ten manifests holds its role's defaults under inference, and names no system_prompt_file", () => {
+test("each of the eight manifests holds its role's defaults under inference, and names no system_prompt_file", () => {
   for (const transport of TRANSPORTS) {
     for (const [role, want] of Object.entries(DEFAULTS)) {
       const file = path.join(PACKAGE, "capsules", transport, role, "murmur.yaml");
@@ -228,7 +223,8 @@ test("DESIGN.md's section for 0.32.2, the version that set these values, holds t
     return i;
   };
   const body = rows.slice(2).map((r) => ({ address: r[at("Stage or track")], model: r[at("Model")], effort: r[at("Effort")], thinking: r[at("Thinking")] }));
-  assert.deepEqual(body, TABLE.map(({ address, model, effort, thinking }) => ({ address, model, effort, thinking })));
+  // Ship.rescue was a model track until 0.33.0; the section of 0.32.2 keeps its row.
+  assert.deepEqual(body.filter((r) => r.address !== "Ship.rescue"), TABLE.map(({ address, model, effort, thinking }) => ({ address, model, effort, thinking })));
 
   const old = sectionOf("## 0.9.12: effort and thinking per stage");
   assert.ok(old !== undefined, "DESIGN.md keeps its 0.9.12 section");
@@ -244,10 +240,10 @@ test("DESIGN.md's section for 0.32.2, the version that set these values, holds t
 test("S5 (planted): tableProblems names each changed value and its address", () => {
   const texts = shippedRosters();
   texts.set("plan", texts.get("plan")!.replace('model: "claude-opus-5-6"', 'model: "claude-sonnet-5-6"').replace('effort: "medium"', 'effort: "high"'));
-  texts.set("ship-rescue", texts.get("ship-rescue")!.replace('effort: "medium"', 'effort: "low"'));
+  texts.set("verify", texts.get("verify")!.replace('effort: "medium"', 'effort: "low"'));
   assert.deepEqual(tableProblems(texts), [
     "Plan: model claude-sonnet-5-6, want claude-opus-5-6",
     "Plan: effort high, want medium",
-    "Ship.rescue: effort low, want medium",
+    "Verify: effort low, want medium",
   ]);
 });

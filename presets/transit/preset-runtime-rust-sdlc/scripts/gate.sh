@@ -21,7 +21,7 @@ coverage_check() {
   return 0
 }
 if [ "${2:-}" = coverage ]; then coverage_check; exit $?; fi
-{ [ "$RSDLC_COVERAGE" = on ] && ! stack_scoped; } || withcov=0   # coverage needs the whole suite, and the ratchet is opt in
+[ "$RSDLC_COVERAGE" = on ] || withcov=0   # the ratchet is opt in
 out=.transit/gate.md
 : > "$out"
 fail=0
@@ -50,15 +50,9 @@ say "NOTE  tests added: $(rs_new_tests | grep -c .), removed: $(rs_removed_test_
 marked="$(rs_conflict_markers)"
 [ -z "$marked" ] || { say "FAIL  conflict markers are still in: $marked"; fail=1; }
 step "format" stack_fmt
-if stack_scoped; then
-  step "lint (changed packages)" stack_lint_affected
-  step "affected tests (the full suite runs in CI)" stack_test_fast
-  stack_affected | sed 's/^/NOTE  affected: /' >> "$out"
-else
-  step "lint" stack_lint
-  step "compile" stack_compile
-  step "tests (no host access, no perf)" stack_test_fast
-fi
+step "lint" stack_lint
+step "compile" stack_compile
+step "tests (no host access, no perf)" stack_test_fast
 
 if rows="$(stack_missing_class_rows)"; then
   [ -z "$rows" ] || printf '%s\n' "$rows" | sed 's/^/NOTE  test class rows /' >> "$out"
@@ -71,8 +65,7 @@ if [ "$mode" = host ]; then
   plog="$(mktemp)"
   codechanged="$(git diff --name-only "origin/$STACK_TRUNK" 2>/dev/null | grep -Ev "$STACK_PROTECTED_RE|$STACK_REGISTRY_RE" | head -n 1)"
   perfnew="$(git diff "origin/$STACK_TRUNK" 2>/dev/null | grep -E "^\+.*fn ${STACK_PERF_PREFIX}" | head -n 1)"
-  if stack_scoped; then say "SKIP  lasting perf proofs: only this card's own claims are measured (full_suite: ci)"
-  elif [ -z "$codechanged" ] && [ -z "$perfnew" ]; then say "SKIP  perf proofs: this card changes no code and adds no perf proof"
+  if [ -z "$codechanged" ] && [ -z "$perfnew" ]; then say "SKIP  perf proofs: this card changes no code and adds no perf proof"
   elif stack_test_perf > "$plog" 2>&1; then say "PASS  perf proofs, alone (${STACK_PERF_PREFIX}*)"
   else
     prc=$?

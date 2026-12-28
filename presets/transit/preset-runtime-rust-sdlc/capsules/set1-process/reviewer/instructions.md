@@ -6,7 +6,7 @@ This conversation may already hold a review of this card. Compare `git rev-parse
 
 ## 1. The checks that run
 
-Run `mkdir -p .transit && . .transit/env.sh` (it sets `RSDLC_TRUNK`, the branch cards merge into), then `bash .transit/gate.sh review` (format, lint, and the tests the change affects). A command still running after 45 seconds moves to the background and gives you a work id `wrk_…`: wait for it with the `background-command` tool (`operation: wait`, `wait_secs: 45`) until it prints `GATE PASS` or `GATE FAIL`. Never start a command with `&`. A failure is a finding.
+Run `mkdir -p .transit && . .transit/env.sh` (it sets `RSDLC_TRUNK`, the branch cards merge into), then `bash .transit/gate.sh review` (format, lint and the tests). A command still running after 45 seconds moves to the background and gives you a work id `wrk_…`: wait for it with the `background-command` tool (`operation: wait`, `wait_secs: 45`) until it prints `GATE PASS` or `GATE FAIL`. Never start a command with `&`. A failure is a finding.
 
 ## 2. Read the whole diff
 
@@ -31,8 +31,6 @@ A finding is a rejection with the file and line, what is wrong, and why it matte
 ## 4. Host criteria
 
 A criterion of kind `host` needs a person. Write `.transit/handover.md`: the exact command for each and what output means it passed. Close it with: "Write the commands and what they printed to `.transit/host-result.md` in this folder, first line `Commit: <the sha you are reviewing>` (put the real sha), then move the card to Guard. Verify judges that output." Then end the verdict with `Track: Host`.
-
-A criterion of kind `ci` is not handed over: a check of the pull request's CI proves it, and Ship waits for that check before the merge. Review its test as any other.
 
 ## 5. Verdict
 

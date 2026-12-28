@@ -8,7 +8,7 @@ team of one: its `roster.yaml` has one member, the stage's capsule.
 | Preset | Stages | A card carries |
 |---|---|---|
 | `research` | Requests, Gather, Synthesize, Edit, Approve, Publish, Done. Ends with a published document | `question` |
-| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Guard, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to merged code | `request`, `kind` and `commit_type` |
+| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Guard, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to code on its trunk | `request`, `kind` and `commit_type` |
 
 preset-runtime-rust-sdlc's `README.md`, in its folder, says what each stage does.
 
@@ -29,7 +29,7 @@ The presets pin different drivers, and each driver needs its own `mur`:
 | Preset | Driver its capsules pin | `mur` it needs |
 |---|---|---|
 | `research` | `murmur/driver-claude-code` 0.11.0 | murmur v0.18.0 or later, and nexus 0.9.0 or later; the install [refuses a lower one](../reference/preset.md#the-versions-a-package-needs) and writes nothing |
-| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.11.0 or later, refused the same way |
+| `preset-runtime-rust-sdlc` | `murmur/driver-claude-code` 0.16.0 (`transport: set1-process`) or `murmur/driver-anthropic` 0.26.0 (`transport: set2-http`) | murmur v0.18.0 or later, and nexus 0.14.0 or later, refused the same way |
 
 Research's capsules run Claude Code on your login. Install, once per machine,
 the exact versions its capsule manifests pin:
@@ -65,37 +65,38 @@ nexus transit preset install <presets>/research --project <project>
 
 preset-runtime-rust-sdlc declares parameters: which manifest set runs the capsules (`transport`), which
 sets are installed (`install_set1_process` and `install_set2_http`, both by default), each
-capsule's CPU and memory, the rustup, cargo, vendor and verify folders, the GitHub repository,
-whether the board merges, the trunk branch, the changelog files (`changelog_files`), coverage, where
-the whole suite runs, and the extra programs the project's tests run (`extra_programs`). At a
+capsule's CPU and memory, the rustup, cargo, vendor and verify folders, how many cards the merge queue
+tests at once (`queue_depth`) and how long one test may run (`land_timeout_secs`), the trunk branch, the
+changelog files (`changelog_files`), coverage, and the extra programs the project's tests run
+(`extra_programs`). At a
 terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
-every default. The repository defaults to the project's github.com `origin`, and the trunk to its
-head branch:
+every default. The trunk defaults to the head branch of the project's `origin`:
 
 ```bash
 nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project>
 ```
 
-Two settings have no value that works everywhere:
+One setting has no value that works everywhere:
 
 | Setting | Give it when |
 |---|---|
-| `github_repo` | The project is not a clone of a github.com repository: `--set github_repo=<owner/name>` |
 | `rustup_home` | rustup's folder is neither `$RUSTUP_HOME` nor `~/.rustup`: `--set rustup_home=<path>` |
 
-### Who merges
+### How a card lands
 
-| `allow_merge` | Ship |
-|---|---|
-| `false` (the default) | Opens the pull request, and the card waits at Ship until you merge it |
-| `true` | Opens the pull request and merges it once its checks have passed |
+Ship is a [merge queue](../reference/preset.md#merge-queue). The board opens no pull request. It
+merges the card onto the trunk plus the cards ahead of it, runs the project's whole test suite on that
+commit, offline, and pushes the commit that passed to the trunk.
 
-```bash
-nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set allow_merge=true
-```
+| Setting | Default | What it is |
+|---|---|---|
+| `queue_depth` | 4 (1 to 32) | How many cards are tested at once. Each one builds and tests at the same time as the others |
+| `land_timeout_secs` | 3600 (300 to 14400) | How long one card's test may run, a cold build included |
 
-A later install keeps the value the project recorded, `true` as well as `false`. See what a board has
-with `jq .values.allow_merge .nexus/transit/.preset-install.json`, and change it with `--set`.
+A card that fails, or conflicts, goes back to Build. Two cards that add a changelog entry at the same
+place conflict when the second one lands; a committed `.gitattributes` with `CHANGELOG.md merge=union`
+keeps both entries. The trunk must accept direct pushes: a project
+whose trunk requires a pull request cannot use this preset.
 
 ### Pack the preset
 
@@ -104,8 +105,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.32.3.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.32.3 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.33.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.33.0 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
@@ -113,7 +114,7 @@ nexus transit preset install local/preset-runtime-rust-sdlc@0.32.3 --project <pr
 
 ### Which manifest set runs
 
-Both manifest sets are installed, so switching the set that runs changes only the six rosters'
+Both manifest sets are installed, so switching the set that runs changes only the five rosters'
 `source:` lines, `scripts/board.conf` and `.preset-install.json`, and checks only the new set's login
 or key. `transport` takes `set1-process` or `set2-http`; any other value is refused, naming both:
 
@@ -204,7 +205,7 @@ When a program is a script, name its interpreter too, such as `python3` for a Py
 
 | Program | Why |
 |---|---|
-| `npm`, `node` | They need more than their name allowed. A test that needs them runs in the pull request's CI: see [Tests the capsules cannot run](#tests-the-capsules-cannot-run) |
+| `npm`, `node` | They need more than their name allowed. A person runs a test that needs them: see [Tests the capsules cannot run](#tests-the-capsules-cannot-run) |
 | `g++`, `python3.12` | A name holds only letters, digits, `_` and `-` |
 
 ### System packages
@@ -228,61 +229,26 @@ nexus transit preset needs preset-runtime-rust-sdlc --project <project> --json
 
 ### Tests the capsules cannot run
 
-When a card's outcome needs a program no capsule has, such as a `node` test, Plan names the GitHub
-Actions job that runs it on pull requests, and a line that job's log prints when the test passed.
-The project needs a workflow under `.github/workflows/` that runs the test on pull requests:
-
-```yaml
-on:
-  pull_request:
-jobs:
-  test:
-    name: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: node --test 'tests/*.test.mjs'
-```
-
-What the card does depends on that job, on the pull request's latest commit:
-
-| The job | The card |
-|---|---|
-| Is not named by any file under `.github/workflows/` | Goes back to Plan |
-| Has not finished | Waits at Ship |
-| Succeeded, and its log shows the line | Leaves Ship once the pull request is merged: by Ship with `allow_merge=true`, else by you |
-| Failed, and the change can have caused it | Goes back to Build, with the log in `.transit/ci-failure.log`, at most three times |
-| Failed, and the change cannot have caused it | Waits at Ship for you, after one rerun of the failed jobs. Its log says why and what you can do |
-| Did not run, was skipped, or succeeded without the line | Stops at Ship for a person |
-
-When the card waits for you after a failure, you can:
-
-- rerun the failed jobs on GitHub: the card goes on with the new result;
-- merge the pull request: the card finishes, and its log says that the criterion was not proven;
-- send the card back with `nexus transit mv <n> Build`: this closes the pull request, and Ship opens
-  another.
-
-The card also stops at Ship when no workflow ran on the commit within ten minutes, and when someone
-merged the pull request before the job passed, unless the card was already waiting for you after a
-failure of that commit.
-
-Ship reads the end of the job's log, at most its last 5000 lines and 64 KiB, so the line must be
-printed late in a long job: give the test its own job when the job prints more than that after it.
-
-When no workflow runs the test on pull requests, a person runs it at Host. The pull request lists
-both kinds under `### Not run by the capsules`.
+When a card's outcome needs a program no capsule has, such as a `node` test, Plan gives the criterion
+the kind `host`. A person runs it when the card waits at Host, writes the output to
+`.transit/host-result.md`, and Verify judges that record. The board reads no CI.
 
 ### The token and the checks
 
-The install's `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the board's GitHub
-token, is set. Its `left to do` list names the command that starts its daemon and, when the token is
-not set, the `mur config set` command that stores it, with the permissions the token needs. Install
-it again with `--set <name>=<value>` to change one value; the others are kept, and so is any file you
-edited.
+The install's `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the token for
+`origin`, is set. Its `left to do`
+list names the command that starts the daemon and, when the token is not set, the `mur config set`
+command that stores it. Install it again with `--set <name>=<value>` to change one value; the others are
+kept, and so is any file you edited.
 
-Everything the board does on GitHub uses that one token, so the host needs no `gh` login. A private
-repository also needs a git credential on the host that can read it, because Transit fetches the
-trunk for each card with the host's git. Check the board before you start it:
+| A fine grained GitHub token needs | When |
+|---|---|
+| Contents read and write on the repository | Always |
+| Workflows read and write on the repository | A card changes a file under `.github/workflows/`. GitHub refuses that push without it, and the preflight's dry run does not show it |
+
+For an `https` origin, `board.sh` gives git that token, for origin's host only: from the environment,
+else from mur's config file. A command you run yourself uses your own git login, and so does an `ssh`
+origin. Check the board before you start it:
 
 ```bash
 bash .nexus/transit/scripts/board.sh preflight
@@ -290,7 +256,9 @@ bash .nexus/transit/scripts/board.sh preflight
 
 It checks:
 
-- the programs on this machine, the token's permissions and the fetch
+- the programs on this machine
+- that git can read the trunk from `origin`, and that `origin` accepts a dry-run push. A dry run shows
+  write access, not branch rules
 - that `cargo`, `cargo-nextest` for a project with test classes, and each program in
   `extra_programs` start inside the Build, Review and Verify capsules
 - that the trunk's tests compile offline, from the vendored dependencies. The first compile can take
@@ -309,26 +277,22 @@ It prints a `MISSING` line for each thing the board lacks, and a last line that 
 preflight: nothing was started. Missing: <first>; <second>
 ```
 
-`board.sh start` runs the same check and refuses to start until everything is fixed. To check that
-the token can push, the check creates branches named `rsdlc-preflight-…` in the repository and
-deletes them.
+`board.sh start` runs the same check and refuses to start until everything is fixed. The check creates
+nothing on `origin`.
 
-The board pushes its commits unsigned, also when your git config signs them. On a repository whose
-rules require signed commits on every branch, GitHub blocks the merge and the card stops for a
-person.
+The board's commits are unsigned, also when your git config signs them. A trunk whose rules require
+signed commits refuses the push, and the card stops at Ship.
 
-The board names its work after the card. A check on titles or commit subjects in the project's CI has
-to accept these forms:
+The board names its work after the card. A check on commit subjects in the project's CI has to accept
+these forms:
 
-| On GitHub | Form | Example |
+| Commit | Subject | Example |
 |---|---|---|
-| Pull request title | `<commit type>: <card title>` | `feat: Print the version` |
-| Commit subject | `<commit type>(<last 8 characters of the card ID>): <card title>` | `feat(8a29a045): Print the version` |
-| Subject of a commit Plan makes | `plan(<last 8 characters of the card ID>): <card title>` | `plan(8a29a045): Print the version` |
+| Build's | `<commit type>(<last 8 characters of the card ID>): <card title>` | `feat(8a29a045): Print the version` |
+| Plan's | `plan(<last 8 characters of the card ID>): <card title>` | `plan(8a29a045): Print the version` |
+| The merge queue's | `Merge card #<number>: <card title>` | `Merge card #7: Print the version` |
 
-The commit type is the card's `commit_type`, or `chore` when it is empty. In the text of a pull
-request and its merge message, `fixes #12` becomes `fixes # 12`, so a merge closes no issue: close it
-yourself.
+The commit type is the card's `commit_type`, or `chore` when it is empty.
 
 A second board on another owner's repository needs its own token. Give that board its own variable
 with `--credential`; later installs of that board keep it:
@@ -388,11 +352,11 @@ Stop the board and let the cards in flight stop. Then, on every machine that ins
     ```
 
 3. Install the new package, with `--set` for each value from step 1 that is not the default
-   (`transport`, `github_repo` and the toolchain folders at least), and `--credential` if you gave
+   (`transport` and the toolchain folders at least), and `--credential` if you gave
    one before:
 
     ```bash
-    nexus transit preset install preset-runtime-rust-sdlc --project . --set transport=<set> --set github_repo=<owner/repo>
+    nexus transit preset install preset-runtime-rust-sdlc --project . --set transport=<set>
     ```
 
 4. Commit `.nexus/transit/`. The board's cards and state, `learned-limits.json` included, are kept.

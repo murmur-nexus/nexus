@@ -1,5 +1,5 @@
 // 12b822cd: preset-runtime-rust-sdlc's regression comparison leaves its folder nowhere: the package's own regress.sh, guard.sh
-// and the cleaning line of observe.sh with a stand-in `cargo`, on the boards of rustSdlcGithub.ts. The stand-in writes a
+// and the cleaning line of observe.sh with a stand-in `cargo`, on the boards of rustSdlcBoard.ts. The stand-in writes a
 // target folder as cargo does and prints test results.
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { spawnScript } from "../src/transit/run/index.js";
-import { bash, commit, git, PACKAGE, TMP, world, write, type Ran, type World } from "./support/rustSdlcGithub.js";
+import { bash, commit, git, PACKAGE, TMP, world, write, type Ran, type World } from "./support/rustSdlcBoard.js";
 
 // Guard refuses a verify folder under /tmp, where the other folders of a world are.
 const VERIFY = fs.mkdtempSync("/var/tmp/nexus-rsdlc-build-output-");
@@ -63,13 +63,13 @@ interface Compare extends World {
 function compareWorld(name: string, change = "change"): Compare {
   const w = world(name);
   const seed = path.join(w.dir, "trunk");
-  git(w.dir, ["clone", "-q", `file://${w.github.remote}`, seed]);
+  git(w.dir, ["clone", "-q", `file://${w.origin}`, seed]);
   write(path.join(seed, "Cargo.toml"), '[package]\nname = "tally"\nversion = "0.1.0"\n');
   write(path.join(seed, "src", "main.rs"), "fn main() {}\n");
   git(seed, ["add", "."]);
   commit(seed, "src/lib.rs", "// trunk\n");
   git(seed, ["push", "-q", "origin", "main"]);
-  git(w.clone, ["fetch", "-q", `file://${w.github.remote}`, "+main:refs/remotes/origin/main"]);
+  git(w.clone, ["fetch", "-q", `file://${w.origin}`, "+main:refs/remotes/origin/main"]);
   git(w.clone, ["rebase", "-q", "origin/main"]);
   commit(w.clone, "src/lib.rs", `// ${change}\n`);
   write(path.join(w.clone, ".transit", "contract.md"), "| C1 | new | prints demo | run it | exit 0 |\n");
@@ -77,7 +77,7 @@ function compareWorld(name: string, change = "change"): Compare {
   const verify = path.join(VERIFY, name);
   const conf = path.join(w.clone, ".transit", "machine.conf");
   fs.writeFileSync(conf, fs.readFileSync(conf, "utf8").replace(/^RSDLC_VERIFY_DIR=.*$/m, `RSDLC_VERIFY_DIR="${verify}"`));
-  write(path.join(w.github.bin, "cargo"), CARGO, 0o755);
+  write(path.join(w.bin, "cargo"), CARGO, 0o755);
   const cache = path.join(w.dir, "cache");
   const log = path.join(w.dir, "cargo.log");
   const env = { ...w.env, RSDLC_BOARD: w.board, STUB_LOG: log };
@@ -161,7 +161,7 @@ async function until(what: string, ms: number, done: () => boolean): Promise<voi
 for (const script of ["regress.sh", "guard.sh"] as const) {
   test(`S13: ${script} stopped while cargo runs leaves no folder behind, though the removal outlasts the script`, async () => {
     const w = compareWorld(`stopped-${script}`);
-    write(path.join(w.github.bin, "rm"), SLOW_RM, 0o755);
+    write(path.join(w.bin, "rm"), SLOW_RM, 0o755);
     const waits = path.join(w.dir, "waits");
     const rm = path.join(w.dir, "rm.log");
     // As Nexus runs a script stage: SIGTERM to its group, SIGKILL 5 s later, and what is left of the group with the shell.
@@ -179,7 +179,7 @@ for (const script of ["regress.sh", "guard.sh"] as const) {
 
 test("S13: a script stopped while it removes the folder at its normal end leaves none either", async () => {
   const w = compareWorld("stopped-removing");
-  write(path.join(w.github.bin, "rm"), SLOW_RM, 0o755);
+  write(path.join(w.bin, "rm"), SLOW_RM, 0o755);
   const rm = path.join(w.dir, "rm.log");
   const run = await spawnScript({ script: "exec bash .transit/regress.sh", cwd: w.clone, env: { ...w.env, STUB_RM: rm }, timeoutMs: 60_000, outputFile: null });
   await until("the removal runs", 30_000, () => fs.existsSync(rm));

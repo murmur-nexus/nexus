@@ -1,6 +1,6 @@
-# preset-runtime-rust-sdlc 0.32.3
+# preset-runtime-rust-sdlc 0.33.0
 
-A Transit board that takes one change to a Rust command line project from request to merged code. It
+A Transit board that takes one change to a Rust command line project from request to code on the trunk. It
 spends most of its effort checking that the result is real: it runs the program built from main and
 from the change, and looks for the difference the card asked for.
 
@@ -16,14 +16,14 @@ from the change, and looks for the difference the card asked for.
 | Host | A person runs the checks no capsule can |
 | Guard | A script checks that no working test broke |
 | Verify | A capsule checks the result against the plan, without seeing the diff |
-| Ship | A script opens the pull request, and merges it if you allow that |
-| Observe | A script checks the merged code and proposes follow-up cards |
+| Ship | A merge queue tests the card on the trunk plus the cards ahead of it, and pushes that commit to the trunk |
+| Observe | A script checks the trunk and proposes follow-up cards |
 
 Plan splits a request that is too big. It writes `Split: yes` in its plan and one brief per child under
 `.transit/split/`, and a split needs no contract. Route then creates the child cards in Intake, where a
 person approves each one. A plan that says `Split: yes` and leaves no brief stops the card at Plan.
 
-Plan, Build, Review, Verify and Ship's rescue each bind a team of one, a roster folder under `rosters/`:
+Plan, Build, Review and Verify each bind a team of one, a roster folder under `rosters/`:
 
 | Stage or track | Roster | Model | Effort |
 |---|---|---|---|
@@ -32,7 +32,6 @@ Plan, Build, Review, Verify and Ship's rescue each bind a team of one, a roster 
 | Review.standard | `rosters/review-standard` | `claude-sonnet-5-6` | `medium` |
 | Review.careful | `rosters/review-careful` | `claude-opus-5-6` | `medium` |
 | Verify | `rosters/verify` | `claude-sonnet-5-6` | `medium` |
-| Ship.rescue | `rosters/ship-rescue` | `claude-haiku-5-5` | `medium` |
 
 Each roster's one member runs the capsule `capsules/<transport>/<role>/`, with thinking enabled. The
 member's `model`, `effort` and `thinking` in `roster.yaml` are what the stage runs with; the capsule's
@@ -46,109 +45,82 @@ pushes holds one, so a project may ignore `contracts/` or use a folder of that n
 ## Criteria the capsules cannot run
 
 A criterion about what a program or test does passes only when something ran it. Verify runs most of
-them. When one needs a program no capsule has, such as `node` or `npm`, Plan gives it one of these
-kinds:
+them. When one needs a program no capsule has, such as `node` or `npm`, Plan gives it the kind `host`:
+a person runs it at Host and records the output, and Verify judges that record. The board reads no CI,
+so Route sends a criterion of the kind `ci` back to Plan.
 
-| Kind | Who runs it | What the card waits for |
-|---|---|---|
-| `ci` | The pull request's CI. The criterion names the check and a line its log prints: ``ci: check `test` shows `llms.txt has no HTML comments` `` | Ship merges, and the card leaves Ship, only when that check succeeded on the pull request's head commit and its log shows the line. A check that failed is handled as in "When CI fails". A check that did not run, was skipped, or ran without the line stops the card for a person, also when a person merged the pull request first |
-| `host` | A person, at Host | Verify judges the output they recorded |
+## Publishing straight to main
 
-Route sends a `ci` criterion back to Plan when its check is not written that way, or when no file
-under `.github/workflows/` names the check. Verify gives a `ci` criterion the outcome `CI` and does
-not stand in for it with a search of the source. The pull request lists both kinds under
-`### Not run by the capsules`, or says the capsules ran every criterion.
+Ship is a merge queue. There is no pull request: a card that passes is on the trunk.
 
-## When CI fails
-
-Ship reads the logs of every failed GitHub Actions job on the pull request's head commit, and decides
-from the tests, crates and files that failed. It does this for the check a `ci` criterion names, and
-with `full_suite=ci` for every check.
-
-| The failure | What the card does |
+| Step | What happens |
 |---|---|
-| Related: the change can have caused one of the failing items | Goes back to Build with the log in `.transit/ci-failure.log`. The pull request stays open for the fix |
-| Unrelated: the change cannot have caused any of them | Ship reruns the failed jobs once. If the failure is still unrelated, the card waits at Ship for the owner |
-| No sign of the code in any log, such as a runner that stopped | Ship reruns the failed jobs once, then the card waits for a person |
-| Ship cannot tell | Goes back to Build, as for a related failure |
-| Related, a fourth time | Stays at Ship for a person: a card gets three fixes |
-| The check a `ci` criterion names failed | The same as above. The criterion stays unproven until that check succeeds |
+| Precheck | The card's HEAD must be the commit Guard recorded and the one the first line of Verify's report names, `Commit: <sha>` |
+| Candidate | The card is merged, with `--no-ff`, onto the trunk plus the cards ahead of it in the queue |
+| Check | The whole test suite runs on the candidate, offline: `cargo nextest run` and the doc tests when `cargo-nextest` is installed, else `cargo test`; with test classes, both classes and the doc tests. Format and lint are not run again |
+| Landing | Nexus pushes the commit the check ran on to the trunk. When the trunk moved meanwhile, the card is tested again |
 
-A failing item is unrelated when one of these holds:
-
-- **It is in a crate the change does not reach.** The change reaches the crates of the files in
-  `.transit/touch.txt` and in the card's diff, and every workspace crate that depends on them, dev and
-  build dependencies included. A file outside every crate reaches the crates whose code names it.
-- **It also fails on the trunk commit the pull request is based on.** When the same check failed there
-  and its log names no failing item, that counts too.
-
-Ship cannot tell when:
-
-- the card has no touch list;
-- a log cannot be read, names no failing item, or is cut so that one may be missing;
-- the change touches a file that is part of every build, such as `Cargo.lock` or a workflow;
-- `cargo metadata` fails.
-
-In each of these but an unreadable log, a failure on the trunk commit still makes the item unrelated.
-
-Ship gets the end of each log, at most 5000 lines and 64 KiB. What it does with a log whose start was
-cut off depends on what the log still shows:
-
-| The cut log shows | Ship |
+| A card that | Goes |
 |---|---|
-| Failing tests, and as many as the test runner counts at the end | Judges them, as in a whole log |
-| Fewer failing tests than the test runner counts | Cannot tell |
-| A crate that does not compile, or a file that is not formatted | Cannot tell: nothing counts these, so another may be missing |
-| No sign of the code, while another job's log has one | Cannot tell |
+| Fails the precheck or a test, or conflicts with the trunk or a card ahead | Back to Build, at most 4 times. The card's note holds the end of the output, or the files that conflict |
+| Passes, and origin refuses the push | Nowhere: it stops at Ship with origin's words |
 
-While a card waits for the owner, nothing merges by itself, also with `allow_merge=true`. Its log has
-one line with the failing check and test, why they look unrelated, and the owner's choices. After
-three checks, about six minutes, `nexus transit needs` lists the card too.
+- **A trunk that requires a pull request cannot use this preset.** The board pushes to the trunk.
+  Nothing but the check of Ship stands between a card and the trunk: no review on the host and no CI
+  gate. CI still runs on the trunk after the push.
+- **`queue_depth` cards build and test at once** (4 by default). Each takes a build slot of its own,
+  `target-land-<n>` and `vendor-land-<n>` in `~/.cache/rsdlc`, so CPU, memory and disk grow with it.
+  `land_timeout_secs` (3600) is how long one check may run.
+- **The merge commit the queue makes carries no sign-off.** With `signoff=true` the card's own commits
+  are signed off.
+- **`transit/<card id>` branches are pushed** after each stage and stay on origin.
+- **Two cards that add a changelog entry at the same place conflict at Ship** when the second lands, and
+  it goes back to Build to merge both. A committed `.gitattributes` with `CHANGELOG.md merge=union` lets
+  the queue keep both.
 
-| The owner | The card |
-|---|---|
-| Reruns the failed jobs on GitHub | Goes on with the new result, as with any other. When CI passes, `.transit/ci-failure.log` is removed |
-| Merges the pull request | Finishes. When a `ci` criterion was not proven, the card's log says so: the card finishes without that proof |
-| Sends it back: `nexus transit mv <n> Build` | Goes to Build with the failing log. This closes the pull request, and the next Ship opens another. It does not count as one of the three fixes |
+### The token
 
-Ship knows only the Cargo dependencies between crates. When a test starts another crate's program or reads
-its files, such as a fixture, with no Cargo dependency on that crate, Ship can call a failure unrelated
-that the change caused. Name such a pair in the project's `.config/rsdlc-cross-tests`, one line for each,
-with tabs between the fields:
+For an `https` origin the board gives git a credential helper, `scripts/git-credential.sh`, in the
+environment of `board.sh start` and `board.sh preflight`. No git config is written. The helper answers
+for the host of origin's URL only, with the token of the credential `github` (the variable
+`GITHUB_TOKEN`, or the one `--credential` named):
 
-| Field | Example |
-|---|---|
-| Pattern of the changed paths, an extended regular expression | `^crates/cli/tests/fixtures/` |
-| Package whose tests use them | `runtime` |
-| Integration test of that package, which the board also runs when a matching file changes | `guest` |
-| Module in that test, or nothing for the whole test | `fixtures` |
+1. the variable in the environment of `board.sh start`;
+2. else `credentials.<name>` in `~/.murmur/config.yaml`, on one line, plain or quoted.
+
+mur itself reads these the other way round. The token needs Contents write on the repository. A command
+you run yourself, outside `board.sh`, uses your own git login. For an `ssh` origin or a path the helper
+is not asked, and your own setup is used.
+
+### The preflight
+
+`board.sh start` reads the trunk from origin and makes a dry-run push. A failure is a `MISSING` line
+with the host and the variable. A dry run shows write access and creates nothing; it does not show the
+trunk's branch rules. A rule that requires a pull request therefore shows at the first landing, which
+stops at Ship.
 
 ## What you need
 
-- `mur` from murmur v0.18.0 or later, and nexus 0.12.0 or later
-- rustup with `rustfmt` and `clippy`, `git`, `jq` and a C compiler
+- `mur` from murmur v0.18.0 or later, and nexus 0.14.0 or later
+- rustup with `rustfmt` and `clippy`, `git`, `jq`, `flock` and a C compiler
 - The system libraries the project links, such as `libseccomp-dev`. Name them in `apt_packages`
   ("System packages")
 - A Claude Code login, or an Anthropic API key
-- A GitHub token for the project's repository
+- A token with Contents write for the `origin` repository
 
-The project is a GitHub repository with a committed `Cargo.lock` and an `AGENTS.md`.
+The project has an `origin` whose trunk accepts direct pushes, a committed `Cargo.lock` and an
+`AGENTS.md`.
 
 ## Before the first install
 
-Two settings have no value that works everywhere. An install fails, and writes nothing, when it finds
-no right value for one of them:
+One setting has no value that works everywhere. An install fails, and writes nothing, when it finds
+no right value for it:
 
 | Setting | What it must be | Its default, and when that fails | Give it with |
 |---|---|---|---|
-| `github_repo` | The GitHub repository Ship pushes to, as `owner/name` | The project's `origin` on github.com. It fails when the project is not a clone, or its `origin` is elsewhere | `--set github_repo=<owner/name>` |
 | `rustup_home` | rustup's folder, which must exist and hold `toolchains/` | `$RUSTUP_HOME`, else `~/.rustup`. It fails on a machine where rustup is not installed, or is installed elsewhere | `--set rustup_home=<path>` |
 
 `nexus transit preset needs <this folder> --json` gives the same list under `firstInstall`.
-
-The board does not merge. Ship opens the pull request and waits until you merge it. To let the board
-merge a verified pull request itself, install with `--set allow_merge=true`. A later install keeps the
-value the project has. To turn merging off again, set `allow_merge` to `false` the same way.
 
 ## Install and start
 
@@ -157,8 +129,7 @@ nexus transit preset install <this folder> --project <project>
 bash <project>/.nexus/transit/scripts/board.sh start daemon
 ```
 
-The install asks for each setting and lists what is left to do, the GitHub token's permissions
-included. `board.sh start` names anything missing before it starts. It also starts each program the
+The install asks for each setting and lists what is left to do, the token's permission included. `board.sh start` names anything missing before it starts. It also starts each program the
 tests need inside the Build, Review and Verify capsules, and compiles the trunk's tests offline. The
 first compile can take as long as a full build; later ones compile only what changed.
 
@@ -254,8 +225,8 @@ A `target/` that an earlier stage left in the clone counts too.
 
 ## Extra programs
 
-`extra_programs` lets the Build, Review and Verify capsules run more programs, by name. Plan and Ship
-do not get them.
+`extra_programs` lets the Build, Review and Verify capsules run more programs, by name. Plan does not
+get them.
 
 | To | Do |
 |---|---|
@@ -264,7 +235,7 @@ do not get them.
 | Allow none | Install again with `--set extra_programs=` |
 | Run `cargo-nextest` | Nothing: Plan, Build, Review and Verify may run it already |
 | Allow a name such as `g++` or `python3.12` | Not possible: a name holds only letters, digits, `_` and `-` |
-| Allow `npm` | Not possible: run the tests that need it in the pull request's CI ("Criteria the capsules cannot run") |
+| Allow `npm` | Not possible: make a criterion that needs it `host` ("Criteria the capsules cannot run") |
 
 `extra_programs` allows a program by its name and nothing else. `npm` needs more: `node`, read access
 to Node's install folder, `/etc/ssl` and `/usr/bin` (`interpreter_runtime` in the manifests), and a
@@ -320,17 +291,20 @@ Removed:
 - **Verify's target folders**, when its run ends in any way. This covers the capsule's `/tmp` and home
   folder, which `mur` keeps with the session's records, and the card's folder under `<verify_dir>/work/`.
   `verification.md`, the trace and the logs stay.
-- **The regression comparison's folder**, `~/.cache/rsdlc/regress-<key>`, when Guard or Ship is done with
+- **The regression comparison's folder**, `~/.cache/rsdlc/regress-<key>`, when Guard is done with
   it or is stopped. Each comparison therefore compiles from nothing.
-- **Old build folders** in `~/.cache/rsdlc`, by Observe, once they are more than 7 days old.
+- **Old build folders** in `~/.cache/rsdlc`, the landing check's slots included, by Observe, once they
+  are more than 7 days old.
 
 Kept, because a later run uses it:
 
 - **The vendored crates** in `vendor_dir`: the capsules build offline from them.
+- **The landing check's slots**, `target-land-<n>` and `vendor-land-<n>` in `~/.cache/rsdlc`: the next
+  check takes a free one.
 - **mur's build cache**: for a large workspace, the board fills it so that a capsule does not start from
   nothing.
-- **`target-<key>`** in `~/.cache/rsdlc`, one for each card's clone: Route, the gate on the host and Ship
-  share it. Observe removes it once it is more than 7 days old.
+- **`target-<key>`** in `~/.cache/rsdlc`, one for each card's clone: Route and the gate on the host share
+  it. Observe removes it once it is more than 7 days old.
 - **Observe's clone and target folder**, `clone-observe-<hash>` and `target-observe-<hash>`: one pair for
   each board, used by every Observe.
 - **The bundle** in `<verify_dir>/bundles/<card>`: the sources and programs Verify gets, with no target

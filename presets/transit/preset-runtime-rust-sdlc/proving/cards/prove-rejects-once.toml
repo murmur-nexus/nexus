@@ -39,6 +39,8 @@ event = "contract-sealed-or-split-done"
 at = "Build"
 outcome = "success"
 summary = "steered Build success"
+commit = "feat({card_id}): demo"
+files = { "docs/{card_id}.md" = "x" }
 write = { ".transit/build.md" = "build.md", ".transit/plan.md" = "plan-standard.md", ".transit/gate.md" = "gate-pass.md" }
 deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
 
@@ -71,15 +73,9 @@ write = { ".transit/verification.md" = "verification.md" }
 deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
 
 [[canary.steer]]
-at = "Ship.script"
-outcome = "success"
-summary = "steered Ship.script success"
-write = { ".transit/change.txt" = "change.txt" }
-deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
-
-[[canary.person]]
 at = "Ship"
-event = "owner-merged-the-change"
+outcome = "success"
+summary = "steered Ship success"
 
 [[canary.steer]]
 at = "Observe"

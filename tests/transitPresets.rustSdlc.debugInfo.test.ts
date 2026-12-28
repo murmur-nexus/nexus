@@ -11,10 +11,10 @@ import path from "node:path";
 
 import { parse } from "yaml";
 
-import { bash, installOnly, installWithExtraPrograms, write, type World } from "./support/rustSdlcGithub.js";
+import { bash, noDefaultBoard, installWithExtraPrograms, write, type World } from "./support/rustSdlcBoard.js";
 import { board, daemons, LOCK, programsWorld } from "./support/rustSdlcPrograms.js";
 
-installOnly();
+noDefaultBoard();
 installWithExtraPrograms("python3,cmake");
 
 const VARIABLES = ["CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG"] as const;
@@ -32,7 +32,7 @@ function largeWorld(name: string, packages: number | null): World {
   const file = path.join(w.project, "Cargo.lock");
   if (packages === null) fs.rmSync(file, { force: true });
   else write(file, lock(packages));
-  const nexus = path.join(w.github.bin, "nexus");
+  const nexus = path.join(w.bin, "nexus");
   const [first, ...rest] = fs.readFileSync(nexus, "utf8").split("\n");
   write(nexus, [first, `[ "$2" != daemon ] || env -0 > "${w.dir}/daemon.env"`, ...rest].join("\n"), 0o755);
   return w;

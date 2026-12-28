@@ -5,7 +5,7 @@ starts, so your own machine does not have to stay on. One command, `mcc board se
 sends your credentials to it and puts a preset's board on it, cloned from your GitHub repository.
 You add cards over SSH, follow the board from your machine, and bring the board and its records
 home when it is done. This article runs the shipped `preset-runtime-rust-sdlc` preset, which takes a change
-to a Rust command line project to a pull request that you merge.
+to a Rust command line project to code on its trunk.
 
 ??? definition "What is an MCC box?"
     An **MCC box** is a machine that MCC starts for one run, with mur, nexus, Claude Code, git and
@@ -14,7 +14,7 @@ to a Rust command line project to a pull request that you merge.
 
     - **Lifetime:** at most 24 hours for a board. The box also stops 30 minutes after it loses contact with MCC.
     - **Idle:** a box with no running card at the end of a paid hour is released, and its disk is deleted, unless you choose `hold` or `keep`. Step 4 sets `hold`.
-    - **Size:** small, medium or large, set by the number of capsules the preset runs. 1 capsule is small, 2 or 3 medium, 4 to 6 large. `preset-runtime-rust-sdlc` runs 6 capsules, so its box is large.
+    - **Size:** small, medium or large, set by the number of capsules the preset runs. 1 capsule is small, 2 or 3 medium, 4 to 6 large. `preset-runtime-rust-sdlc` runs 5 capsules, so its box is large.
 
 ---
 
@@ -24,7 +24,7 @@ to a Rust command line project to a pull request that you merge.
 
 | Program | Why |
 |---|---|
-| nexus 0.11.0 or later | The preset needs it. mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
+| nexus 0.14.0 or later | The preset needs it. mcc asks nexus what the preset needs, and follows the board through it. See [Install](../getting-started/install.md) |
 | `mur` | Keeps the credentials mcc sends, in its config |
 | `ssh` | Reaches the box |
 | `cargo` | Builds `mcc` |
@@ -62,7 +62,7 @@ value:
 | Name | What it is for | Where it comes from |
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code's login on the box. The box holds no browser login | `claude setup-token`, run where you can sign in. See [Claude Code with a setup token](../reference/cli.md#claude-code-with-a-setup-token) |
-| `GITHUB_TOKEN` | The board's GitHub token. The box clones the repository with it, the board pushes, opens and merges pull requests with it, and mur on the box looks up artifacts with it | A fine grained GitHub token on your repository with Contents, Pull requests, Actions and Workflows read and write, and Commit statuses read |
+| `GITHUB_TOKEN` | The board's GitHub token. The box clones the repository with it, the board pushes each card to its trunk with it, and mur on the box looks up artifacts with it | A fine grained GitHub token on your repository with Contents read and write, and Workflows read and write when a card changes a file under `.github/workflows/` |
 
 Store both in your mur config:
 
@@ -88,8 +88,8 @@ git clone https://github.com/murmur-nexus/nexus.git
 
 In the commands below, `<presets>` is the `presets/transit` folder of that clone.
 
-The board works on a GitHub repository, public or private, that holds a Rust command line program
-and has:
+The board works on a GitHub repository, public or private, that holds a Rust command line program.
+Its trunk must accept direct pushes: the board opens no pull request. The repository has:
 
 - a committed `Cargo.lock`
 - an `AGENTS.md`
@@ -99,53 +99,51 @@ and has:
 
 ### Check the GitHub token
 
-A token that has expired or lacks a permission shows up only on the box, after you have paid for it.
+A token that has expired or lacks the permission shows up only on the box, after you have paid for it.
 Check it on your own machine first, with the check the preset ships. Clone the repository into a
 new folder, install the preset there and run the check:
 
 ```bash
 git clone https://github.com/<owner>/<repo>.git token-check
-nexus transit preset install <presets>/preset-runtime-rust-sdlc --project token-check --yes \
-  --set github_repo=<owner>/<repo>
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project token-check --yes
 bash token-check/.nexus/transit/scripts/board.sh preflight
 ```
 
 If you keep the token under another name, add `--credential github=MY_BOARD_TOKEN` to the install.
 
-The check needs `mur`, `jq`, `flock`, `timeout` and an active rustup toolchain on your machine.
-Without them it does not get to the token. It asks GitHub with the token in your mur config and
-never prints it. A token GitHub refuses gives this line:
+The check needs `git`, `mur`, `jq`, `flock`, `timeout` and an active rustup toolchain on your machine.
+It reads the trunk from `origin` and makes a dry-run push with the token in `GITHUB_TOKEN`, or else in
+your mur config, and never prints it. A token GitHub refuses gives a line like this one, which starts
+`git cannot push to origin` when the repository is public:
 
 ```console
-MISSING  the GitHub token in mur's credentials is not valid: pr_list: GitHub answered HTTP 401: Bad credentials (upstream_unauthorized)
+MISSING  git cannot read origin at github.com: <git's reason>; the token in GITHUB_TOKEN needs Contents write
 ```
 
 | Line | What to do |
 |---|---|
-| `MISSING` about the token | Fix the token before you send the board. When it lacks a permission, the line names it |
+| `MISSING` about `origin` | Fix the token before you send the board |
 | `MISSING` about the project's tests | Fix the project before you send the board. The box compiles the same tests before its daemon starts |
-| `MISSING` about a program, the capsules or this host's git | Nothing, for the box. It reports on your own machine, and the box brings its own programs, capsules and git |
-| `note` | Something the check could not tell, such as Commit statuses on a repository with no pull request |
+| `MISSING` about a program or the capsules | Nothing, for the box. It reports on your own machine, and the box brings its own programs and capsules |
+| `note` | Something to know, such as that a dry run does not show the trunk's branch rules |
 
-The token comes first. After it, the check compiles the project's tests, which can take as long as a
-full build.
+After the check of `origin`, it compiles the project's tests, which can take as long as a full build.
+The check creates nothing in the repository. A rule that requires a pull request does not show in a
+dry run: the first card would then stop at Ship.
 
-To see that the token can push, the check creates branches named `rsdlc-preflight-…` in the
-repository and deletes them. The install can report capsules as `refused`, for example when Claude
-Code is not logged in on your machine; the token check works all the same. See
+The install can report capsules as `refused`, for example when Claude Code is not logged in on your
+machine; the token check works all the same. See
 [Install the preset into the project](shipped-presets.md#step-2-install-the-preset-into-the-project)
 for both commands. When you are done, delete the `token-check` folder and the check's build,
 `~/.cache/rsdlc/*preflight*`.
 
 ## Step 4 — send the board
 
-Send the preset with a board id of your choice, the repository to clone, and the repository the
-board pushes to:
+Send the preset with a board id of your choice and the repository to clone:
 
 ```bash
 mcc board send <presets>/preset-runtime-rust-sdlc --board demo \
-  --repo https://github.com/<owner>/<repo> \
-  --set github_repo=<owner>/<repo>
+  --repo https://github.com/<owner>/<repo>
 ```
 
 Run it yourself, in a terminal. mcc asks one question before it creates the box. It reads the answer
@@ -156,7 +154,7 @@ terminal, mcc stops with `MCC-BOARD-NO-TTY` and creates nothing.
 |---|---|
 | `--board <id>` | The board's name: lowercase letters, digits and `-`. The box's SSH alias is `board-<id>` |
 | `--repo <url>` | The repository the box clones. On a `https://github.com/` URL, git on the box reads it with `GITHUB_TOKEN`, so a private repository works too |
-| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). A parameter you leave out takes the value committed in the repository's `.nexus/transit/.preset-install.json`, or its default when the repository holds none. Add `--set allow_merge=true` to let the board merge its pull requests |
+| `--set <name>=<value>` | One of the preset's parameters, as in [`preset install`](../reference/cli.md#installing-a-preset). A parameter you leave out takes the value committed in the repository's `.nexus/transit/.preset-install.json`, or its default when the repository holds none. |
 | `--credential <NAME>=<LOCAL>` | Sends the credential `LOCAL` from your machine as `NAME` on the box |
 
 mcc asks your nexus what the preset needs, with
@@ -165,8 +163,8 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       preset-runtime-rust-sdlc@0.32.3, 6 capsules
-  Needs        mur >=0.18.0 and nexus >=0.11.0 on the box
+  Preset       preset-runtime-rust-sdlc@0.33.0, 5 capsules
+  Needs        mur >=0.18.0 and nexus >=0.14.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.
   Credentials  GITHUB_TOKEN, CLAUDE_CODE_OAUTH_TOKEN
@@ -307,8 +305,8 @@ too. An older one answers with an error naming the verbs it has; in that case ru
 `nexus transit mv 1 Plan --project .` in the board's folder on the box.
 
 From there the card runs on its own: Plan, Route, Build, Review, Guard, Verify, Ship and Observe.
-Ship opens the pull request, and merges it only when the board was installed with `allow_merge=true`.
-Otherwise the card waits at Ship until you merge the pull request. A small change takes a few minutes.
+Ship tests the card on the trunk and pushes it there: there is no pull request to merge. A small change
+takes a few minutes.
 
 ## Step 6 — follow the board
 
@@ -435,8 +433,8 @@ To end a board without its results, run `mcc box release board-demo`; that leave
 | Install | `cargo install --locked --git https://github.com/murmur-nexus/mcc.git mcc`, then `mcc login` with your account token |
 | Credentials | `CLAUDE_CODE_OAUTH_TOKEN` and `GITHUB_TOKEN` in your mur config. mcc sends them by name after your yes and never prints a value |
 | Another token name | `--credential GITHUB_TOKEN=<LOCAL>` sends `LOCAL` as `GITHUB_TOKEN` |
-| Check the token | `board.sh preflight` in a clone with the preset installed asks GitHub whether the token works, before you pay for a box |
-| Send | `mcc board send <presets>/preset-runtime-rust-sdlc --board <id> --repo <url> --set github_repo=<owner>/<repo>` prints a plan and asks one yes, on a terminal |
+| Check the token | `board.sh preflight` in a clone with the preset installed shows whether GitHub accepts a push with the token, before you pay for a box |
+| Send | `mcc board send <presets>/preset-runtime-rust-sdlc --board <id> --repo <url>` prints a plan and asks one yes, on a terminal |
 | Second board | `scp` the packed preset to the box, `mur install -g ./<file>` there, then `nexus transit target provision mcc-<box id> --board <second id> --preset local/<name>@<version>` from your machine. `mcc board home` does not bring it home |
 | Box | Sized by the preset's capsules. small, medium or large. `preset-runtime-rust-sdlc` takes a large box |
 | Lifetime | At most 24 hours, then the box stops itself. It also stops 30 minutes after it loses contact with MCC |

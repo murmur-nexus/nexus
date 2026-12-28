@@ -1,11 +1,11 @@
 // The programs world of tests/transitPresets.rustSdlc.programs*.test.ts (12604fd8, e05f7857): a world of
-// rustSdlcGithub.ts whose origin holds a crate, with the stand-in cargo below, and the helpers those files share.
+// rustSdlcBoard.ts whose origin holds a crate, with the stand-in cargo below, and the helpers those files share.
 // Each test file still calls installWithExtraPrograms for the extra_programs values its worlds use.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { bash, git, world, write, type Ran, type World } from "./rustSdlcGithub.js";
+import { bash, git, world, write, type Ran, type World } from "./rustSdlcBoard.js";
 
 export const NOTHING_STARTED = "preflight: nothing was started. Missing: ";
 export const CAPSULES = "builder, reviewer and verifier capsules";
@@ -41,9 +41,7 @@ esac
 /** A world whose project this machine's git can read, with the stand-in cargo, and `files` on origin's main. */
 export function programsWorld(name: string, files: Record<string, string> = CRATE, opts: Parameters<typeof world>[1] = { extraPrograms: "python3,cmake" }): World {
   const w = world(name, opts);
-  git(w.project, ["remote", "set-url", "origin", `file://${w.github.remote}`]);
-  for (const c of ["cargo", "cargo-nextest"]) write(path.join(w.github.bin, c), CARGO, 0o755);
-  w.github.openPr("main", { head_ref: "someone/else" });
+  for (const c of ["cargo", "cargo-nextest"]) write(path.join(w.bin, c), CARGO, 0o755);
   push(w, files);
   return w;
 }
@@ -51,7 +49,7 @@ export function programsWorld(name: string, files: Record<string, string> = CRAT
 /** Commits `files` to origin's main. */
 export function push(w: World, files: Record<string, string>): void {
   const other = path.join(w.dir, "other");
-  if (!fs.existsSync(other)) git(w.dir, ["clone", "-q", `file://${w.github.remote}`, other]);
+  if (!fs.existsSync(other)) git(w.dir, ["clone", "-q", `file://${w.origin}`, other]);
   for (const [f, text] of Object.entries(files)) write(path.join(other, f), text);
   git(other, ["add", "-A"]);
   git(other, ["commit", "-q", "--allow-empty", "-m", "trunk"]);
@@ -63,11 +61,11 @@ export const board = (w: World, command: "start" | "preflight", env: NodeJS.Proc
 
 export const lines = (w: World, file: string): string[] => (fs.existsSync(path.join(w.dir, file)) ? fs.readFileSync(path.join(w.dir, file), "utf8").split("\n").filter(Boolean) : []);
 export const compiles = (w: World): string[] => lines(w, "cargo.log").filter((l) => /^(test|nextest)/.test(l));
-/** The lines from the first of the two checks on. */
-export const checked = (r: Ran): string[] => r.out.trimEnd().split("\n").slice(r.out.split("\n").findIndex((l) => l.includes("can read origin")) + 1);
+/** The lines from the first after the checks of origin on. */
+export const checked = (r: Ran): string[] => r.out.trimEnd().split("\n").slice(r.out.split("\n").findIndex((l) => l.startsWith("note     the board publishes")) + 1);
 export const daemons = (w: World): string[] => lines(w, "nexus.log").filter((l) => l.startsWith('["transit","daemon"'));
 export const clones = (w: World): string[] => fs.readdirSync(path.join(w.dir, "cache")).filter((f) => f.startsWith("clone-") && !f.endsWith(".log"));
-export const probes = (w: World): string => git(w.github.remote, ["for-each-ref", "refs/heads/rsdlc-preflight-*"]);
+export const probes = (w: World): string => git(w.origin, ["for-each-ref", "refs/heads/transit-preflight"]);
 
 /** What a failed run must be: exit 1, every MISSING reason on the one stderr line, no daemon, no branch left. */
 export function assertStopped(w: World, r: Ran, reasons: string[]): void {
@@ -81,7 +79,7 @@ export function assertStopped(w: World, r: Ran, reasons: string[]): void {
 
 /** A stand-in for `program` on this machine, which records its arguments and exits with `code`. */
 export function onHost(w: World, program: string, code: number): void {
-  write(path.join(w.github.bin, program), `#!/bin/sh\necho "$*" >> "${w.dir}/${program}.log"\nexit ${code}\n`, 0o755);
+  write(path.join(w.bin, program), `#!/bin/sh\necho "$*" >> "${w.dir}/${program}.log"\nexit ${code}\n`, 0o755);
 }
 
 /** Changes a setting of the installed board.conf. */
@@ -99,7 +97,7 @@ export function dpkgQuery(w: World, code?: number): void {
   const answer = code !== undefined
     ? `exit ${code}`
     : `case "$3" in zlib1g-dev) printf installed ;; libseccomp-dev) echo "dpkg-query: no packages found matching $3" >&2; exit 1 ;; *) printf not-installed ;; esac`;
-  write(path.join(w.github.bin, "dpkg-query"), `#!/bin/sh\necho "$*" >> "${w.dir}/dpkg-query.log"\n${answer}\n`, 0o755);
+  write(path.join(w.bin, "dpkg-query"), `#!/bin/sh\necho "$*" >> "${w.dir}/dpkg-query.log"\n${answer}\n`, 0o755);
 }
 
 /** Every file under `dir` with its text. */

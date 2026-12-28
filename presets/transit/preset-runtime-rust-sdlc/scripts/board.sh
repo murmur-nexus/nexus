@@ -1,6 +1,7 @@
 #!/bin/bash
-# board.sh <command> ...   What an owner runs that Nexus does not. (The stages' own scripts are route.sh, guard.sh, ship.sh,
-# observe.sh; gate.sh and regress.sh are the checks; lib.sh and stack.sh are shared; board.conf holds the settings.)
+# board.sh <command> ...   What an owner runs that Nexus does not. (The stages' own scripts are route.sh, guard.sh,
+# land-precheck.sh, land-check.sh and observe.sh; gate.sh and regress.sh are the checks; lib.sh and stack.sh are shared;
+# git-credential.sh gives git the board's token; board.conf holds the settings.)
 board_env() {   # the board's settings and toolchain. Sets here, the board folder, and project
   here="$(cd "$(dirname "$0")/.." && pwd)"
   project="$(cd "$here/../.." && pwd)"
@@ -17,8 +18,18 @@ board_env() {   # the board's settings and toolchain. Sets here, the board folde
   stack_debuginfo "$project"   # for the cargo Plan and Build start themselves
 }
 
+# Gives git, in this process and what it starts, the board's token for origin and no other login: an empty helper resets
+# the list, then git-credential.sh. Added after what the caller's GIT_CONFIG_COUNT already holds.
+board_git_login() {
+  local n="${GIT_CONFIG_COUNT:-0}"
+  export "GIT_CONFIG_KEY_$n=credential.helper" "GIT_CONFIG_VALUE_$n="
+  export "GIT_CONFIG_KEY_$((n + 1))=credential.helper" "GIT_CONFIG_VALUE_$((n + 1))=!bash $(printf '%q' "$here/scripts/git-credential.sh")"
+  export GIT_CONFIG_COUNT=$((n + 2))
+}
+
 cmd_start() (
   board_env
+  board_git_login
   mode="${1:-daemon}"
   [ -z "${RSDLC_VERIFY_DIR:-}" ] || mkdir -p "$RSDLC_VERIFY_DIR/bundles" "$RSDLC_VERIFY_DIR/work" "$RSDLC_VERIFY_DIR/contracts"
   bash "$here/scripts/preflight.sh" || exit 1
@@ -66,6 +77,6 @@ cmd_operator() (
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   start|operator) "cmd_$cmd" "$@" ;;
-  preflight) board_env; exec bash "$here/scripts/preflight.sh" ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  preflight) board_env; board_git_login; exec bash "$here/scripts/preflight.sh" ;;
+  *) sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

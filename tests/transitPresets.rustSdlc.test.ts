@@ -1,4 +1,4 @@
-// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.26.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, GitHub reached through a script capsule, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, the extra programs its tests run and the apt packages it compiles with named, contracts kept off the remote, changelogs left out of the touch lock, its capsules sized from the host when nobody sets a limit, medium effort with a better model where a stage needs more, a README that says a memory limit on auto is raised and learned, and a criterion that only CI can run held to its named check) with no
+// 607c272b S7: runtime-rust-sdlc ships in presets/transit/ as a package (0.26.0: the 0.9.6 the rounds proved, with the manifest sets and two stages renamed, effort and thinking per stage, both sets installed unless one is left out, the kit only on request, its folders in machine files, origin reached with a credential helper, a setup token accepted beside a Claude Code login, the mur and nexus it needs declared, the extra programs its tests run and the apt packages it compiles with named, contracts kept off the remote, changelogs left out of the touch lock, its capsules sized from the host when nobody sets a limit, medium effort with a better model where a stage needs more, a README that says a memory limit on auto is raised and learned, and a criterion that only CI can run held to its named check) with no
 // installer of its own. Installed with every parameter given, it renders every value where
 // the old installer's sed put it, leaves no placeholder, and loads. c1a4b55f: it names its
 // GitHub credential `github`, and a board picks the variable with --credential.
@@ -67,11 +67,8 @@ const SETS = {
   cargo_home: cargo,
   vendor_dir: vendor,
   verify_dir: verify,
-  github_repo: "example/tally",
-  allow_merge: "false",
   trunk: "trunk",
   coverage: "false",
-  full_suite: "local",
 };
 
 test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders every value and loads", async () => {
@@ -80,22 +77,21 @@ test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders 
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /preset-runtime-rust-sdlc 0\.32\.3 into .* \(first install\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.33\.0 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
   assert.equal(fs.existsSync(path.join(transit, "capsules", "set1-process")), false);
   assert.equal(fs.existsSync(path.join(transit, "proving")), false);
-  assert.match(r.out, /^ {2}not placed proving\/ \(158 files\): placed only when proving is true$/m);
-  assert.match(r.out, /^ {2}not placed capsules\/set1-process\/ \(15 files\): placed only when install_set1_process is true$/m);
+  assert.match(r.out, /^ {2}not placed proving\/ \(153 files\): placed only when proving is true$/m);
+  assert.match(r.out, /^ {2}not placed capsules\/set1-process\/ \(12 files\): placed only when install_set1_process is true$/m);
   assert.doesNotMatch(r.out, /not placed capsules\/set2-http/);
 
   // 3ff5c639: the machine files are the chosen set's four manifests that grant a folder and scripts/machine.conf; they and the
-  // machine record hold this machine's folders. 7fe1c8be: the CPU and memory limits are auto, worked out on this host, so the
-  // shipper's manifest is one too. Every other file holds no path of this test's machine, and only preset.yaml keeps a
+  // machine record hold this machine's folders. Every other file holds no path of this test's machine, and only preset.yaml keeps a
   // placeholder: {{ param.verify_dir }}, filled in on read.
   const MACHINE_FILES = [
-    ...["builder", "planner", "reviewer", "shipper", "verifier"].map((c) => `capsules/set2-http/${c}/murmur.yaml`),
+    ...["builder", "planner", "reviewer", "verifier"].map((c) => `capsules/set2-http/${c}/murmur.yaml`),
     "scripts/machine.conf",
   ].sort();
   const record = JSON.parse(fs.readFileSync(path.join(transit, INSTALL_RECORD), "utf8"));
@@ -137,18 +133,13 @@ test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders 
       for (const want of [rustup, cargo, vendor]) assert.ok(dirs.includes(want), `${c} ${binary}: ${dirs.join(", ")}`);
     }
   }
-  const shipper = parseYaml(fs.readFileSync(path.join(transit, "capsules", "set2-http", "shipper", "murmur.yaml"), "utf8")) as Manifest;
-  const github = shipper.artifacts.find((a) => a.name === "murmur/tool-github")!;
-  assert.equal(github.config!.allow_merge, false);
-  assert.equal(github.config!.repo, "example/tally");
-
   // board.conf, as the scripts source it: the folders come from machine.conf beside it.
   const conf = execFileSync(
     "bash",
-    ["-c", `. "${path.join(transit, "scripts", "board.conf")}"; printf '%s|' "$RSDLC_MERGE" "$RSDLC_COVERAGE" "$RSDLC_FULL_SUITE" "$RSDLC_RUSTUP_HOME" "$RSDLC_VERIFY_DIR" "$RSDLC_CHANGELOG_FILES"`],
+    ["-c", `. "${path.join(transit, "scripts", "board.conf")}"; printf '%s|' "$RSDLC_GITHUB_CREDENTIAL" "$RSDLC_COVERAGE" "$RSDLC_RUSTUP_HOME" "$RSDLC_VERIFY_DIR" "$RSDLC_CHANGELOG_FILES"`],
     { encoding: "utf8" },
   );
-  assert.equal(conf, `owner|off|local|${rustup}|${verify}|CHANGELOG.md|`);
+  assert.equal(conf, `GITHUB_TOKEN|off|${rustup}|${verify}|CHANGELOG.md|`);
   assert.match(fs.readFileSync(path.join(transit, "scripts", "board.conf"), "utf8"), /^RSDLC_CHANGELOG_FILES="CHANGELOG\.md"$/m);
   assert.deepEqual(
     preset.boardFiles.map((b) => b.to).filter((to) => to.endsWith(".conf")),
@@ -175,7 +166,7 @@ test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders 
 
 test("every agent capsule of both manifest sets keeps its conversation, so a retry can continue it", () => {
   for (const set of ["set1-process", "set2-http"]) {
-    for (const role of ["planner", "builder", "reviewer", "verifier", "shipper"]) {
+    for (const role of ["planner", "builder", "reviewer", "verifier"]) {
       const manifest = path.join(PACKAGE, "capsules", set, role, "murmur.yaml");
       assert.ok(fs.existsSync(manifest), manifest);
       assert.equal(readManifestConversation(manifest), "threaded", manifest);
@@ -187,24 +178,23 @@ test("14b746ae: README.md says what a first install needs, naming what preset ne
   const section = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Before the first install\n([^]*?)^## Install and start$/m)![1];
   const doc = presetNeeds(readPackage(PACKAGE), new Map());
   assert.ok(doc.ok);
-  assert.deepEqual(doc.document.firstInstall.map((f) => f.parameter), ["rustup_home", "github_repo"]);
+  assert.deepEqual(doc.document.firstInstall.map((f) => f.parameter), ["rustup_home"]);
   for (const { parameter } of doc.document.firstInstall) assert.ok(section.includes(`\`--set ${parameter}=<`), parameter);
-  assert.ok(section.includes("`--set allow_merge=true`"));
 });
 
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "preset-runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.32.3");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.32.3");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.32\.3\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.32.3");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.32.3");
+  assert.equal(pkg.version, "0.33.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.33.0");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.33\.0\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.33.0");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.33.0");
   const buildOutput = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Build output\n([^]*?)^## /m)![1];
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
   assert.equal(pkg.requires.mur, ">=0.18.0");
-  assert.equal(pkg.requires.nexus, ">=0.12.0");
+  assert.equal(pkg.requires.nexus, ">=0.14.0");
   assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version.replace(/-dev$/, ""), pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
     { path: "proving/", when: { proving: true } },
@@ -212,20 +202,20 @@ test("S7: the package declares every parameter with a question, and carries no i
     { path: "capsules/set2-http/", when: { install_set2_http: true } },
   ]);
   assert.deepEqual(pkg.credentials, [
-    { name: "github", default: "GITHUB_TOKEN", description: "a token with Contents, Pull requests, Actions and Workflows read/write and Commit statuses read on {{ param.github_repo }} (board.sh start checks each one)", when: null },
+    { name: "github", default: "GITHUB_TOKEN", description: "a token with Contents write on the origin repository, which the board reads and pushes to the trunk with (board.sh start checks a dry-run push)", when: null },
     { name: "anthropic", default: "ANTHROPIC_API_KEY", description: "an Anthropic API key, read by the set2-http capsules (murmur/driver-anthropic)", when: { transport: "set2-http" } },
   ]);
   const byName = new Map(pkg.parameters.map((p) => [p.name, p]));
   for (const p of pkg.parameters) assert.ok(p.question, p.name);
   // 7fe1c8be: every stage's CPU and memory limit is auto, its default the number used where the host gives none.
-  for (const stage of ["plan", "build", "review", "verify", "ship"]) {
+  for (const stage of ["plan", "build", "review", "verify"]) {
     assert.equal(byName.get(`${stage}_cpu_percent`)!.auto, "cpu", stage);
     assert.equal(byName.get(`${stage}_memory_bytes`)!.auto, "memory", stage);
     assert.equal(byName.get(`${stage}_memory_bytes`)!.default, 2147483648, stage);
   }
-  assert.deepEqual(pkg.parameters.filter((p) => p.auto !== null).map((p) => p.name).length, 10);
+  assert.deepEqual(pkg.parameters.filter((p) => p.auto !== null).map((p) => p.name).length, 8);
   assert.equal(byName.get("route_timeout_secs")!.default, 3600);
-  for (const name of ["transport", "rustup_home", "cargo_home", "vendor_dir", "verify_dir", "github_repo", "allow_merge", "trunk", "coverage", "full_suite"]) {
+  for (const name of ["transport", "rustup_home", "cargo_home", "vendor_dir", "verify_dir", "trunk", "coverage"]) {
     assert.ok(byName.get(name), name);
   }
   assert.equal(byName.get("rustup_home")!.exists, "directory");
@@ -234,9 +224,11 @@ test("S7: the package declares every parameter with a question, and carries no i
   assert.equal(byName.get("cargo_home")!.exists, "directory");
   assert.equal(byName.get("cargo_home")!.create, true);
   assert.equal(byName.get("vendor_dir")!.create, true);
-  assert.equal(byName.get("github_repo")!.pattern, "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
-  assert.deepEqual(byName.get("github_repo")!.defaultFrom, { kind: "git", what: "origin-github-repo" });
-  assert.equal(byName.get("allow_merge")!.default, false);
+  assert.deepEqual([byName.get("queue_depth")!.type, byName.get("queue_depth")!.default], ["integer", 4]);
+  assert.deepEqual([byName.get("land_timeout_secs")!.type, byName.get("land_timeout_secs")!.default], ["integer", 3600]);
+  for (const gone of ["github_repo", "allow_merge", "release_note", "full_suite", "ship_cpu_percent", "ship_memory_bytes", "ship_model", "ship_effort"]) {
+    assert.equal(byName.get(gone), undefined, gone);
+  }
   assert.equal(byName.get("proving")!.type, "boolean");
   assert.equal(byName.get("proving")!.default, false);
   // ec4ba9a4: installed sets and the active set are separate choices.
@@ -270,19 +262,19 @@ test("S7: the package declares every parameter with a question, and carries no i
   assert.doesNotMatch(board, /cmd_install|cmd_configure/);
 });
 
-test("1d394d04: --set proving=true places the 158 files of the proving kit", async () => {
+test("1d394d04: --set proving=true places the 153 files of the proving kit", async () => {
   const project = path.join(TMP, "with-kit");
   fs.mkdirSync(project);
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, proving: "true" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
   const transit = path.join(project, ".nexus", "transit");
-  assert.equal(walk(path.join(transit, "proving")).length, 158);
+  assert.equal(walk(path.join(transit, "proving")).length, 153);
   assert.doesNotMatch(r.out, /not placed proving/);
   // ec4ba9a4: both manifest sets are placed by default.
   assert.doesNotMatch(r.out, /not placed capsules\//);
   // Each role folder holds murmur.yaml, murmur.lock and instructions.md.
-  for (const set of ["set1-process", "set2-http"]) assert.equal(walk(path.join(transit, "capsules", set)).length, 15, set);
+  for (const set of ["set1-process", "set2-http"]) assert.equal(walk(path.join(transit, "capsules", set)).length, 12, set);
 });
 
 const lib = path.join(PACKAGE, "scripts", "lib.sh");
@@ -323,13 +315,6 @@ echo '{"rust-suites":{"a":{"testcases":{"t":{"filter-match":{"status":"'$s'"}}}}
   assert.equal(fs.existsSync(path.join(dir, "pwned")), false);
 });
 
-test("the pull request opens with the criteria table and folds the output away", () => {
-  const report = path.join(PACKAGE, "proving", "fixtures", "verification.md");
-  const out = execFileSync("bash", ["-c", `. "${lib}"; rs_verification "${report}"`], { encoding: "utf8" });
-  assert.match(out, /^## Verification\n[\s\S]*\| C1 \| new \|[\s\S]*<details>[\s\S]*result: demo[\s\S]*<\/details>/);
-  assert.doesNotMatch(out, /every criterion passes|Track:/);
-});
-
 test("S7: a missing toolchain folder is refused before writing, naming the parameter", async () => {
   const project = path.join(TMP, "no-toolchain");
   fs.mkdirSync(project);
@@ -351,13 +336,9 @@ test("d565e242 S7: --set transport=set3 is refused with the select's options, an
   assert.equal(fs.existsSync(path.join(project, ".nexus")), false);
 });
 
-test("c1a4b55f: the shipper reads GITHUB_TOKEN by default, and a second board reads the variable --credential names", async () => {
-  const shipperKey = (project: string) => {
-    const m = parseYaml(fs.readFileSync(path.join(project, ".nexus", "transit", "capsules", "set2-http", "shipper", "murmur.yaml"), "utf8")) as {
-      artifacts: { name: string; gateway?: { api_key?: string } }[];
-    };
-    return m.artifacts.find((a) => a.name === "murmur/tool-github")!.gateway!.api_key;
-  };
+test("c1a4b55f: the board reads GITHUB_TOKEN by default, and a second board reads the variable --credential names", async () => {
+  const credential = (project: string) =>
+    execFileSync("bash", ["-c", `. "${path.join(project, ".nexus", "transit", "scripts", "board.conf")}"; printf '%s' "$RSDLC_GITHUB_CREDENTIAL"`], { encoding: "utf8" });
   const first = path.join(TMP, "first");
   const second = path.join(TMP, "second");
   for (const p of [first, second]) {
@@ -366,15 +347,15 @@ test("c1a4b55f: the shipper reads GITHUB_TOKEN by default, and a second board re
   }
   const a = await installRust(first, SETS);
   assert.equal(a.code, 0, `${a.out}\n${a.err}`);
-  assert.equal(shipperKey(first), "${GITHUB_TOKEN}");
+  assert.equal(credential(first), "GITHUB_TOKEN");
   assert.match(a.out, /^ {2}github +GITHUB_TOKEN +default +not set$/m);
   assert.ok(
-    a.out.includes("  - mur config set -g credentials.GITHUB_TOKEN <a token with Contents, Pull requests, Actions and Workflows read/write and Commit statuses read on example/tally (board.sh start checks each one)>   # credential github is not set"),
+    a.out.includes("  - mur config set -g credentials.GITHUB_TOKEN <a token with Contents write on the origin repository, which the board reads and pushes to the trunk with (board.sh start checks a dry-run push)>   # credential github is not set"),
     a.out,
   );
   const b = await installRust(second, SETS, ["--credential", "github=GITHUB_TOKEN_FORGE"]);
   assert.equal(b.code, 0, `${b.out}\n${b.err}`);
-  assert.equal(shipperKey(second), "${GITHUB_TOKEN_FORGE}");
+  assert.equal(credential(second), "GITHUB_TOKEN_FORGE");
   assert.match(b.out, /^ {2}github +GITHUB_TOKEN_FORGE +--credential +not set$/m);
   for (const [project, out] of [
     [first, a.out],
@@ -389,49 +370,14 @@ test("c1a4b55f: the shipper reads GITHUB_TOKEN by default, and a second board re
   }
 });
 
-test("7eeef3bb S9: signoff, release_note and allow_merge on render into board.conf and the shipper", async () => {
-  const project = path.join(TMP, "pr-checks");
+test("7eeef3bb S9: signoff on renders into board.conf", async () => {
+  const project = path.join(TMP, "signoff");
   fs.mkdirSync(project);
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
-  const r = await installRust(project, { ...SETS, signoff: "true", release_note: "true", allow_merge: "true" });
+  const r = await installRust(project, { ...SETS, signoff: "true" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  const transit = path.join(project, ".nexus", "transit");
-  const conf = execFileSync("bash", ["-c", `. "${path.join(transit, "scripts", "board.conf")}"; printf '%s|' "$RSDLC_SIGNOFF" "$RSDLC_RELEASE_NOTE" "$RSDLC_MERGE"`], {
-    encoding: "utf8",
-  });
-  assert.equal(conf, "on|on|auto|");
-  const shipper = parseYaml(fs.readFileSync(path.join(transit, "capsules", "set2-http", "shipper", "murmur.yaml"), "utf8")) as Manifest;
-  // The rescue capsule never merges (0.9.3): with allow_merge on, only `ship.sh check` merges, after CI.
-  assert.equal(shipper.artifacts.find((a) => a.name === "murmur/tool-github")!.config!.allow_merge, false);
-});
-
-test("14b746ae: merging is off by default, a recorded value is kept, and only --set changes it", async () => {
-  const project = path.join(TMP, "merge-default");
-  fs.mkdirSync(project);
-  execFileSync("git", ["init", "-q", "-b", "trunk", project]);
-  const { allow_merge: _given, ...sets } = SETS;
-  const transit = path.join(project, ".nexus", "transit");
-  const recordFile = path.join(transit, INSTALL_RECORD);
-  const merging = () => {
-    const record = JSON.parse(fs.readFileSync(recordFile, "utf8")) as { values: { allow_merge: unknown } };
-    const conf = execFileSync("bash", ["-c", `. "${path.join(transit, "scripts", "board.conf")}"; printf '%s' "$RSDLC_MERGE"`], { encoding: "utf8" });
-    const github = parseYaml(fs.readFileSync(path.join(transit, "capsules", "github", "murmur.yaml"), "utf8")) as Manifest;
-    return [record.values.allow_merge, conf, github.artifacts.find((a) => a.name === "murmur/tool-github")!.config!.allow_merge];
-  };
-  const ok = async (given: Record<string, string>): Promise<string> => {
-    const r = await installRust(project, given);
-    assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-    return r.out;
-  };
-  assert.match(await ok(sets), /^ {2}allow_merge +false +default$/m);
-  assert.deepEqual(merging(), [false, "owner", false]);
-  await ok({ ...sets, allow_merge: "true" });
-  assert.deepEqual(merging(), [true, "auto", true]);
-  // A record that holds true, as one written under the old default does: the next install keeps it.
-  assert.match(await ok(sets), /^ {2}allow_merge +true +recorded$/m);
-  assert.deepEqual(merging(), [true, "auto", true]);
-  await ok({ ...sets, allow_merge: "false" });
-  assert.deepEqual(merging(), [false, "owner", false]);
+  const conf = path.join(project, ".nexus", "transit", "scripts", "board.conf");
+  assert.equal(execFileSync("bash", ["-c", `. "${conf}"; printf '%s' "$RSDLC_SIGNOFF"`], { encoding: "utf8" }), "on");
 });
 
 test("e05f7857: no file of the package, and no file of src/transit/presetPackage/, installs a package or runs as root", () => {

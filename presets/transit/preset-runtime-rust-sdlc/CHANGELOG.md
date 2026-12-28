@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.33.0
+
+- **Ship is a merge queue and opens no pull request.** The card is merged, with `--no-ff`, onto the trunk plus the cards ahead of it, the whole test suite runs on that commit offline, and Nexus pushes the commit that passed to the trunk. A card that fails, or conflicts, goes back to Build, at most 4 times. Ship runs no model: its rescue capsule, the `shipper` manifests, the script capsule `capsules/github`, `ship.sh` and `github.sh` are gone, and the board calls no GitHub API.
+- **Ship starts with a precheck.** Guard records the commit it passed in the file `commit` of its bundle, and Verify's report gained the `Commit:` line as its first line. A card lands only when its HEAD is both.
+- **Build merges where it rebased before:** `merge_dependencies` is set, a merge in progress is resolved and committed, and Guard keeps a merge commit by merging the trunk in. `parent_reset` allows 3 resets, and each stage pushes `transit/<card id>` to origin.
+- **Two new settings:** `queue_depth` (4, 1 to 32), how many cards the queue tests at once, and `land_timeout_secs` (3600, 300 to 14400), how long one check may run.
+- **Eight settings are gone:** `github_repo`, `allow_merge`, `release_note`, `full_suite`, `ship_cpu_percent`, `ship_memory_bytes`, `ship_model` and `ship_effort`.
+- **The contract kind `ci` is gone.** The board reads no CI: a criterion that needs a program no capsule has is `host`, and Route sends a `ci` criterion back to Plan.
+- **git gets the token from `scripts/git-credential.sh`,** for origin's host only, from the environment or else mur's config file. `board.sh preflight` checks with a dry-run push, which shows write access and not branch rules.
+- **The changelog rule, and `signoff`:** signing moved to Guard. The merge commit the queue makes carries no sign-off.
+- **`requires.nexus` is `">=0.14.0"`** (was `>=0.12.0`).
+- **Upgrading:**
+  - Finish or close every open pull request of the board before you upgrade: a card on a `Ship` track has no such track any more.
+  - Take `--set github_repo`, `allow_merge`, `release_note`, `full_suite`, `ship_cpu_percent`, `ship_memory_bytes`, `ship_model` and `ship_effort` out of your scripts.
+  - The token now needs Contents write only.
+  - The trunk must accept direct pushes. A project whose trunk requires a pull request cannot use this preset.
+  - Then install nexus 0.14.0 or later, install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
+
 ## 0.32.3
 
 - **`requires.nexus` is `">=0.12.0"`** (was `>=0.11.0`). Two things came with nexus 0.12.0: a roster may hold one setting as its `model`, `effort` or `thinking`, which the model and effort settings of 0.32.2 use, and the packed summary lists the `question` of each setting. An older nexus refuses the roster, and refuses the archive as not matching its files.

@@ -13,55 +13,37 @@ if [ -f "$D/evidence/$number/contract.md" ]; then
 fi
 start="$(date +%s)"; stamp="$D/seals/observed.at"; mkdir -p "$D/seals"
 url="$(git -C "$P" remote get-url origin)" || { echo "the project has no origin" >&2; exit 1; }
-merged=""
-if [ -z "${effect_measure:-}" ] && [ -f "$stamp" ] && ! rs_origin_local "$url"; then
-  list="$(rs_pr_list closed)" || exit 1   # the reason is on stderr
-  merged="$(jq -r 'map(.merged_at | select(.)) | max // ""' <<< "$list")"
-fi
-if [ -n "$merged" ] && [ "$(date -d "$merged" +%s 2>/dev/null || echo 9999999999)" -lt "$(cat "$stamp")" ]; then
-  printf '# Observation\nCovered: an Observe that started at %s, after this card merged, passed on trunk.\n' "$(date -ud "@$(cat "$stamp")" '+%H:%M UTC')" > "$workspace/observation.md"
-  rs_note "Observe: covered by an Observation that started after this card merged."
-  cd "$workspace" && rs_deliver observation observation.md
-  exit 0
-fi
 key="observe-$(printf '%s' "$P" | sha1sum | cut -c1-8)"
 clone="${RSDLC_CACHE:-$HOME/.cache/rsdlc}/clone-$key"
+# This card is covered when the last Observe that passed ran on a trunk that holds the card's branch: the stamp holds that
+# run's start and its commit, which the kept clone still has. Any doubt, such as a branch origin does not give, runs the gate.
+at="" passed=""; [ ! -f "$stamp" ] || read -r at passed < "$stamp"
+if [ -z "${effect_measure:-}" ] && [ -n "$passed" ] && git -C "$clone" cat-file -e "$passed^{commit}" 2>/dev/null; then
+  card="$(GIT_TERMINAL_PROMPT=0 git -C "$P" ls-remote origin "refs/heads/transit/$card_id" 2>/dev/null | cut -f1)"
+  if [ -n "$card" ] && git -C "$clone" merge-base --is-ancestor "$card" "$passed" 2>/dev/null; then
+    printf '# Observation\nCovered: an Observe that started at %s, after this card merged, passed on trunk.\n' "$(date -ud "@$at" '+%H:%M UTC')" > "$workspace/observation.md"
+    rs_note "Observe: covered by an Observation that started after this card merged."
+    cd "$workspace" && rs_deliver observation observation.md
+    exit 0
+  fi
+fi
 mkdir -p "$(dirname "$clone")"
 rm -rf -- "${workspace:?}/main"
-checkout() { # checkout <work folder>   trunk as GitHub has it now, at depth 1, in a new checkout at $clone
-  local d="$1" r="refs/remotes/origin/$STACK_TRUNK" here
-  git -C "$d" init -q --bare repo || return 1
-  git -C "$d/repo" fetch -q --no-tags --depth 1 "$clone" "+HEAD:$r" 2>/dev/null ||
-    for here in "$r" "refs/heads/$STACK_TRUNK"; do git -C "$d/repo" fetch -q --no-tags --depth 1 "$P" "+$here:$r" 2>/dev/null && break; done
-  RS_GH_TIMEOUT=1500 rs_gh "$d" "$(rs_gh_calls --arg b "$STACK_TRUNK" '[{op: "fetch", repo_path: "repo", branch: $b, depth: 1}]')" >/dev/null || return 1
-  rm -rf -- "$clone"
-  git -C "$(dirname "$clone")" init -q -b "$STACK_TRUNK" "$clone" &&
-    git -C "$clone" remote add origin "$(printf '%s' "$url" | sed -E 's#(https?://)[^/@]+@#\1#')" &&
-    git -C "$clone" fetch -q --no-tags --update-shallow "$d/repo" "+$r:$r" &&
-    git -C "$clone" checkout -q -B "$STACK_TRUNK" "$r"
-}
-if rs_origin_local "$url"; then
-  rm -rf -- "$clone"
-  git clone -q --branch "$STACK_TRUNK" "$url" "$clone" || { echo "cannot clone $STACK_TRUNK of $url" >&2; exit 1; }
-else
-  rs_gh_in checkout 2>"$workspace/fetch.err" || { echo "cannot fetch $STACK_TRUNK: $(rs_why "$workspace/fetch.err")" >&2; exit 1; }
-fi
+rm -rf -- "$clone"
+git -C "$P" clone -q --single-branch --branch "$STACK_TRUNK" "$url" "$clone" 2>"$workspace/fetch.err" || { echo "cannot clone $STACK_TRUNK of origin: $(rs_why "$workspace/fetch.err")" >&2; exit 1; }
+git -C "$clone" remote set-url origin "$(printf '%s' "$url" | sed -E 's#(https?://)[^/@]+@#\1#')"   # no login stays in the kept clone
 ln -s "$clone" "$workspace/main" || exit 1
 cd "$clone" || exit 1
 RSDLC_TARGET_KEY="$key"; export RSDLC_TARGET_KEY
 stack_env
-sha="$(git rev-parse --short HEAD)"
+sha="$(git rev-parse --short HEAD)"; full="$(git rev-parse HEAD)"
 
 gate_ok=0; busy=0
-if stack_scoped; then
-  grc=0; mkdir -p .transit; : > .transit/gate.md   # the full suite runs in CI, which passed before the merge; nothing is run twice
-else
-  bash "$RS_HERE/gate.sh" host > "$workspace/gate.out" 2>&1; grc=$?
-  if [ "$grc" = 1 ] && ! grep -q '^FAIL' .transit/gate.md 2>/dev/null; then bash "$RS_HERE/gate.sh" host > "$workspace/gate.out" 2>&1; grc=$?; fi
-fi
+bash "$RS_HERE/gate.sh" host > "$workspace/gate.out" 2>&1; grc=$?
+if [ "$grc" = 1 ] && ! grep -q '^FAIL' .transit/gate.md 2>/dev/null; then bash "$RS_HERE/gate.sh" host > "$workspace/gate.out" 2>&1; grc=$?; fi
 [ "$grc" = 0 ] && gate_ok=1
 [ "$grc" = 75 ] && busy=1       # performance could not be measured on a busy host: not a failure of main
-if [ "$gate_ok" = 1 ] && [ "$RSDLC_COVERAGE" = on ] && ! stack_scoped; then
+if [ "$gate_ok" = 1 ] && [ "$RSDLC_COVERAGE" = on ]; then
   cpct="$(stack_coverage 2>"$workspace/coverage.err")"
   if [ -n "$cpct" ]; then rs_coverage_raise "$cpct"; else covwhy="$(head -n 1 "$workspace/coverage.err")"; rs_note "OBSERVE: the coverage ratchet is on and nothing was measured on trunk: ${covwhy:-no reason given}"; fi
   kpct="$(stack_coverage capsule 2>/dev/null)"; [ -n "$kpct" ] && rs_coverage_raise "$kpct" capsule
@@ -88,7 +70,7 @@ done
   echo "# Observation of $STACK_TRUNK at $sha (card $number merged)"
   echo
   echo "## Results"
-  if stack_scoped; then echo "- not run here: the full suite runs in CI, which passed before the merge (full_suite: ci)"; else echo "- host gate on a fresh clone: $([ "$gate_ok" = 1 ] && echo PASS || { [ "$busy" = 1 ] && echo "BUSY (everything passed; perf proofs could not be measured fairly on a busy host)" || echo FAIL; })"; fi
+  echo "- host gate on a fresh clone: $([ "$gate_ok" = 1 ] && echo PASS || { [ "$busy" = 1 ] && echo "BUSY (everything passed; perf proofs could not be measured fairly on a busy host)" || echo FAIL; })"
   [ -n "${cpct:-}" ] && echo "- end to end line coverage on trunk: $cpct% (the new floor)"
   [ -n "${covwhy:-}" ] && echo "- end to end line coverage on trunk: NOT MEASURED ($covwhy)"
   echo "- tests found: $proofs; contracts kept: $contracts"
@@ -112,8 +94,8 @@ for pr in "${proposals[@]}"; do
 done
 [ "${#proposals[@]}" -eq 0 ] && echo "- none" >> "$workspace/observation.md"
 cp "$workspace/observation.md" "$D/evidence/$number/observation.md"
-[ "$gate_ok" = 1 ] && echo "$start" > "$stamp"   # trunk as this run cloned it passed
+[ "$gate_ok" = 1 ] && echo "$start $full" > "$stamp"   # trunk as this run cloned it passed
 cd "$workspace" && rs_deliver observation observation.md
 [ "$gate_ok" = 1 ] || [ "$busy" = 1 ] || rs_note "OBSERVE: main at $sha fails its lasting proofs. A fix card is in Intake."
-find "${RSDLC_CACHE:-$HOME/.cache/rsdlc}" -maxdepth 1 \( -name "target-*" -o -name "mut-*" -o -name "regress-*" \) -mtime +7 -exec rm -r -- {} + 2>/dev/null
+find "${RSDLC_CACHE:-$HOME/.cache/rsdlc}" -maxdepth 1 \( -name "target-*" -o -name "mut-*" -o -name "regress-*" -o -name "vendor-land-*" \) -mtime +7 -exec rm -r -- {} + 2>/dev/null
 exit 0

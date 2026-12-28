@@ -1,5 +1,5 @@
 // What the preset-runtime-rust-sdlc changelog tests share (transitPresets.rustSdlc.changelog and .changelogRebase): a changelog, and
-// how GitHub's main and a card's clone get one. It imports nothing at run time from rustSdlcGithub.ts, whose import installs
+// how origin's main and a card's clone get one. It imports nothing at run time from rustSdlcBoard.ts, whose import installs
 // boards, so that .changelogRebase can do without them.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -8,11 +8,12 @@ import path from "node:path";
 export const LOG = "CHANGELOG.md";
 export const OLD = "# Changelog\n\n## Unreleased\n\n- Old entry.\n";
 
-/** The folders these helpers work in: a world of rustSdlcGithub.ts, or a clone of a bare repository standing in for GitHub. */
+/** The folders these helpers work in: a world of rustSdlcBoard.ts, or a clone of a bare repository of its own. */
 export interface Repos {
   dir: string;
   clone: string;
-  github: { remote: string };
+  /** The bare repository. */
+  origin: string;
 }
 
 /** git with no configuration of the user's and a fixed author. */
@@ -39,10 +40,10 @@ export function commit(cwd: string, file: string, text: string | Buffer, message
   git(cwd, ["commit", "-q", "-m", message]);
 }
 
-/** Pushes one commit that writes `files` to GitHub's main. */
+/** Pushes one commit that writes `files` to origin's main. */
 export function pushTrunk(w: Repos, files: Record<string, string | Buffer>): void {
   const other = fs.mkdtempSync(path.join(w.dir, "trunk-"));
-  git(w.dir, ["clone", "-q", `file://${w.github.remote}`, other]);
+  git(w.dir, ["clone", "-q", `file://${w.origin}`, other]);
   for (const [file, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(other, file)), { recursive: true });
     fs.writeFileSync(path.join(other, file), text);
@@ -55,9 +56,9 @@ export function pushTrunk(w: Repos, files: Record<string, string | Buffer>): voi
 
 export const inClone = (w: Repos, file = LOG): string => fs.readFileSync(path.join(w.clone, file), "utf8");
 
-/** Moves the clone onto GitHub's main before the card has touched the changelog. */
+/** Moves the clone onto origin's main before the card has touched the changelog. */
 export function startFrom(w: Repos, files: Record<string, string | Buffer>): void {
   pushTrunk(w, files);
-  git(w.clone, ["fetch", "-q", `file://${w.github.remote}`, "+main:refs/remotes/origin/main"]);
+  git(w.clone, ["fetch", "-q", `file://${w.origin}`, "+main:refs/remotes/origin/main"]);
   git(w.clone, ["rebase", "-q", "origin/main"]);
 }

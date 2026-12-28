@@ -41,14 +41,14 @@ export const MACHINE = {
   vendor_dir: path.join(HOME, "cache", "vendor"),
   verify_dir: path.join(HOME, "cache", "verify"),
 };
-export const BASE = { ...MACHINE, github_repo: "example/tally" };
+export const BASE: Readonly<Record<string, string>> = MACHINE;
 
-export const ROLES = ["builder", "planner", "reviewer", "shipper", "verifier"];
+export const ROLES = ["builder", "planner", "reviewer", "verifier"];
 // d565e242: each role folder holds its instructions.md beside the manifest and lock.
 export const setFiles = (set: string): string[] =>
   ROLES.flatMap((r) => [`capsules/${set}/${r}/instructions.md`, `capsules/${set}/${r}/murmur.lock`, `capsules/${set}/${r}/murmur.yaml`]).sort();
 export const SET1 = setFiles("set1-process");
-export const ROSTERS = ["plan", "build", "review-standard", "review-careful", "verify", "ship-rescue"];
+export const ROSTERS = ["plan", "build", "review-standard", "review-careful", "verify"];
 export const SET2 = setFiles("set2-http");
 
 export interface Call {
@@ -154,7 +154,7 @@ export function snapshot(project: string): Record<string, string> {
 
 export const parameterLine = (out: string, name: string): string | undefined => out.split("\n").find((l) => new RegExp(`^ {2}${name} +`).test(l));
 
-/** What each of the ten manifests of a board allows, `<set>/<role>` → shell.allow. */
+/** What each of the eight manifests of a board allows, `<set>/<role>` → shell.allow. */
 export function shellAllows(project: string): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const set of ["set1-process", "set2-http"]) {

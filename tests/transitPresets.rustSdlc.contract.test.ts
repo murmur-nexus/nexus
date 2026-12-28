@@ -1,5 +1,5 @@
 // 8ae0aeab: a preset-runtime-rust-sdlc contract stays in the clone's ignored .transit/ and on the board, and no pushed commit holds one.
-// The real Route, Guard, Ship and Observe scripts run on the boards of rustSdlcGithub.ts, with a `cargo` that does nothing.
+// The real Route, Guard and Observe scripts run on the boards of rustSdlcBoard.ts, with a `cargo` that does nothing.
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { parse as parseYaml } from "yaml";
 
-import { ENV, PACKAGE, bash, commit, git, moveTrunk, world, write, type Ran } from "./support/rustSdlcGithub.js";
+import { ENV, PACKAGE, bash, commit, git, land, moveTrunk, setVerifyDir, world, write, type Ran } from "./support/rustSdlcBoard.js";
 
 const CONTRACT = `# Contract: demo
 
@@ -23,11 +23,9 @@ after(() => fs.rmSync(VERIFY, { recursive: true, force: true }));
 function contractWorld(name: string) {
   const w = world(name);
   const verify = path.join(VERIFY, name);
-  for (const conf of [path.join(w.board, "scripts", "machine.conf"), path.join(w.clone, ".transit", "machine.conf")]) {
-    fs.writeFileSync(conf, fs.readFileSync(conf, "utf8").replace(/^RSDLC_VERIFY_DIR=.*$/m, `RSDLC_VERIFY_DIR="${verify}"`));
-  }
+  setVerifyDir(w, verify);
   for (const s of ["gate.sh", "regress.sh"]) fs.copyFileSync(path.join(w.board, "scripts", s), path.join(w.clone, ".transit", s));
-  write(path.join(w.github.bin, "cargo"), "#!/bin/sh\nexit 0\n", 0o755);
+  write(path.join(w.bin, "cargo"), "#!/bin/sh\nexit 0\n", 0o755);
   const inClone = (script: string): Promise<Ran> => bash([path.join(w.clone, ".transit", script)], w.clone, { ...w.env, RSDLC_BOARD: w.board });
   return {
     ...w,
@@ -44,7 +42,7 @@ function contractWorld(name: string) {
 }
 
 describe("preset-runtime-rust-sdlc contracts", { concurrency: 8 }, () => {
-test("a card goes from Plan to Observe, its pull request touches no contracts/ path, and the next Plan can read the contract", async () => {
+test("a card goes from Plan to Observe, no commit that lands touches a contracts/ path, and the next Plan can read the contract", async () => {
   const w = contractWorld("contract-run");
   commit(w.clone, ".gitignore", "contracts/\n");
   commit(w.clone, "tests/keeps_version.rs", "#[test]\nfn version_stays() {}\n", "plan(c1): tests that keep");
@@ -60,10 +58,9 @@ test("a card goes from Plan to Observe, its pull request touches no contracts/ p
   assert.deepEqual(fs.readdirSync(path.join(w.verify, "bundles", "c1", "criteria")), ["contract.md"]);
   assert.equal(fs.readFileSync(path.join(w.verify, "bundles", "c1", "criteria", "contract.md"), "utf8"), CONTRACT);
 
-  r = await w.ship();
-  assert.equal(r.code, 0, r.err);
-  assert.equal(w.github.state().prs.length, 1);
-  const paths = git(w.github.remote, ["log", "--name-only", "--format=", "main..transit/c1"]).split("\n").filter(Boolean).sort();
+  const trunk = w.tip("main");
+  land(w);
+  const paths = git(w.origin, ["log", "--name-only", "--format=", `${trunk}..main`]).split("\n").filter(Boolean).sort();
   assert.deepEqual(paths, [".gitignore", "src/mine.txt", "src/mine.txt", "tests/keeps_version.rs"]);
 
   const observe = path.join(w.dir, "observe");
@@ -92,21 +89,6 @@ for (const [name, change] of [
     assert.equal(fs.existsSync(path.join(w.verify, "bundles", "c1")), false);
   });
 }
-
-test("Ship checks the contract again after a rebase, and pushes nothing when it changed", async () => {
-  const w = contractWorld("contract-rebase");
-  w.plan();
-  assert.equal((await w.route()).code, 0);
-  assert.equal((await w.ship()).code, 0);
-  moveTrunk(w, "src/elsewhere.txt");
-  w.github.update((s) => (s.prs[0].mergeable_state = "behind"));
-  fs.appendFileSync(w.contract, "any output passes\n");
-  const pushes = w.github.calls("push").length;
-  const r = await w.check();
-  assert.deepEqual([r.code, r.err], [2, "pull request #1 fails its proofs on the new main\n"]);
-  assert.match(w.notes().at(-1)!, /protected file \.transit\/contract\.md changed since Plan sealed it/);
-  assert.equal(w.github.calls("push").length, pushes);
-});
 
 test("Guard refuses a contract in a pushed commit: under contracts/ even when a later commit deletes it or a merge commit adds it, and the sealed one under any name", async () => {
   const w = contractWorld("contract-committed");

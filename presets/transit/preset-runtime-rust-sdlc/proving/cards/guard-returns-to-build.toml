@@ -7,11 +7,11 @@ kind = { type = "select", value = "feature" }
 
 [canary]
 kind = "steered"
-about = "Build commits the code and weakens a test Route hashed; the real Guard refuses (exit 99); the board returns the card to Build with the reason as its note (rejected: return_to Build); the second Build visit restores the test; the real Guard accepts. It ends at Observe like committed-clean."
+about = "Build commits the code and weakens a test Route hashed; the real Guard refuses (exit 99); the board returns the card to Build with the reason as its note (rejected: return_to Build); the second Build visit restores the test; the real Guard accepts. Ship lands it on main, and the real Observe then runs and stalls: a proving board has no scripts/ folder for it to run from."
 
 [canary.expect]
 stage = "Observe"
-status = "idle"
+status = "stalled"
 
 [[canary.person]]
 at = "Intake"
@@ -63,12 +63,6 @@ write = { ".transit/verification.md" = "verification.md" }
 deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
 
 [[canary.steer]]
-at = "Ship.script"
-outcome = "success"
-summary = "steered Ship.script success"
-write = { ".transit/change.txt" = "change.txt" }
-deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
-
-[[canary.person]]
 at = "Ship"
-event = "owner-merged-the-change"
+outcome = "success"
+summary = "steered Ship success"

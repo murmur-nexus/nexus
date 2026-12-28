@@ -1,4 +1,4 @@
-title = "Ship rescue"
+title = "Ship rejects once: the card returns to Build and then lands"
 stage = "Intake"
 
 [fields]
@@ -7,7 +7,7 @@ kind = { type = "select", value = "feature" }
 
 [canary]
 kind = "steered"
-about = "The host route to GitHub fails; the card moves to the rescue capsule, which ships"
+about = "The landing check refuses the card once; the queue returns it to Build, which passes it on again, and the second visit lands it"
 
 [canary.expect]
 stage = "Done"
@@ -21,7 +21,7 @@ move = "Plan"
 at = "Plan"
 outcome = "success"
 summary = "steered Plan success"
-write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-ship-rescue.txt", ".transit/contract.md" = "contract.md" }
+write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-ship-rejects.txt", ".transit/contract.md" = "contract.md" }
 deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "touch-list", uri = ".transit/touch.txt" }, { kind = "contract", uri = ".transit/contract.md" } ]
 
 [[canary.steer]]
@@ -39,6 +39,8 @@ event = "contract-sealed-or-split-done"
 at = "Build"
 outcome = "success"
 summary = "steered Build success"
+commit = "feat({card_id}): demo"
+files = { "docs/{card_id}.md" = "x" }
 write = { ".transit/build.md" = "build.md", ".transit/plan.md" = "plan-standard.md", ".transit/gate.md" = "gate-pass.md" }
 deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
 
@@ -64,24 +66,44 @@ write = { ".transit/verification.md" = "verification.md" }
 deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
 
 [[canary.steer]]
-at = "Ship.script"
-outcome = "failed"
-summary = "steered Ship.script failed"
-
-[[canary.person]]
 at = "Ship"
-move = "Ship.rescue"
+outcome = "failed"
+summary = "steered Ship failed"
 
 [[canary.steer]]
-at = "Ship.rescue"
+at = "Build"
 outcome = "success"
-summary = "steered Ship.rescue success"
-write = { ".transit/change.txt" = "change.txt" }
-deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
+summary = "steered Build success again"
+commit = "fix({card_id}): demo"
+files = { "docs/{card_id}.md" = "y" }
+write = { ".transit/build.md" = "build.md", ".transit/plan.md" = "plan-standard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
 
-[[canary.person]]
+[[canary.steer]]
+at = "Review.standard"
+outcome = "success"
+summary = "steered Review.standard success"
+write = { ".transit/verdict.md" = "verdict-guard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Guard"
+outcome = "success"
+summary = "steered Guard success"
+write = { ".transit/guard.txt" = "guard.txt" }
+deliverables = [ { kind = "guard", uri = ".transit/guard.txt" } ]
+
+[[canary.steer]]
+at = "Verify"
+outcome = "success"
+summary = "steered Verify success"
+write = { ".transit/verification.md" = "verification.md" }
+deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
+
+[[canary.steer]]
 at = "Ship"
-event = "owner-merged-the-change"
+outcome = "success"
+summary = "steered Ship success"
 
 [[canary.steer]]
 at = "Observe"

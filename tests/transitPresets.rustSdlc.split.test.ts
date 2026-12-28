@@ -9,10 +9,8 @@ import { openBoard, type BoardService } from "../src/transit/board/index.js";
 import { createTickEngine, formatEntry, type TickEntry } from "../src/transit/run/index.js";
 import { fakeLauncher } from "./support/fakeLauncher.js";
 import { makeReportStore, PASSING_PREFLIGHT } from "./support/reportStore.js";
-import { git, installOnly, world, write } from "./support/rustSdlcGithub.js";
+import { world, write } from "./support/rustSdlcBoard.js";
 import { dmn, loadTestPreset } from "./support/transitRun.js";
-
-installOnly("true");
 
 const INDEX_TS = path.resolve(import.meta.dirname, "..", "src", "index.ts");
 const SAVED = { ...process.env };
@@ -40,10 +38,8 @@ async function planned(name: string, files: Record<string, string>, kinds: strin
 
 async function run(name: string, files: Record<string, string>, kinds: string[], opened: (board: BoardService) => void) {
   const w = world(name);
-  // The git-clone provider and route.sh fetch from the bare repository on this disk.
-  git(w.project, ["remote", "set-url", "origin", `file://${w.github.remote}`]);
   // route.sh adds the children with this checkout's nexus. Its notes on the card (`log add`) are not under test, and each would start another one.
-  write(path.join(w.github.bin, "nexus"), `#!/bin/sh\n[ "$2" = log ] && exit 0\nexec "${process.execPath}" --import "${import.meta.resolve("tsx")}" "${INDEX_TS}" "$@"\n`, 0o755);
+  write(path.join(w.bin, "nexus"), `#!/bin/sh\n[ "$2" = log ] && exit 0\nexec "${process.execPath}" --import "${import.meta.resolve("tsx")}" "${INDEX_TS}" "$@"\n`, 0o755);
   // The engine and its scripts read process.env; the engine sets the variables of a card itself.
   const env = { ...w.env };
   for (const key of ["workspace", "card_id", "number", "title", "commit_type", "TRANSIT_DELIVERABLES", "TRANSIT_CO_AUTHOR"]) delete env[key];

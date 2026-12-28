@@ -556,15 +556,14 @@ test("preset-runtime-rust-sdlc: every capsule address has both settings, under e
   const rustup = path.join(HOME, "rustup");
   fs.mkdirSync(path.join(rustup, "toolchains"), { recursive: true });
   const parameters = new Map(readPackage(SHIPPED).parameters.map((p) => [p.name, p]));
-  const roles: Record<string, string> = { Plan: "plan", Build: "build", "Review.standard": "review", "Review.careful": "review", Verify: "verify", "Ship.rescue": "ship" };
+  const roles: Record<string, string> = { Plan: "plan", Build: "build", "Review.standard": "review", "Review.careful": "review", Verify: "verify" };
   for (const transport of ["set1-process", "set2-http"]) {
     const project = await installed(SHIPPED, [
       `transport=${transport}`,
-      "github_repo=example/tally",
       `rustup_home=${rustup}`,
       ...["cargo_home", "vendor_dir", "verify_dir"].map((name) => `${name}=${path.join(HOME, name)}`),
       // The limits as numbers: on auto they are information only (the auto test below).
-      ...Object.entries({ plan: 200, build: 400, review: 400, ship: 100, verify: 400 }).flatMap(([r, cpu]) => [`${r}_cpu_percent=${cpu}`, `${r}_memory_bytes=2147483648`]),
+      ...Object.entries({ plan: 200, build: 400, review: 400, verify: 400 }).flatMap(([r, cpu]) => [`${r}_cpu_percent=${cpu}`, `${r}_memory_bytes=2147483648`]),
     ]);
     const preset = (await loadPreset(transit(project, "preset.yaml"))).preset;
     const found: string[] = [];
@@ -590,8 +589,8 @@ test("preset-runtime-rust-sdlc: every capsule address has both settings, under e
       for (const name of [`${role}_memory_bytes`, `${role}_cpu_percent`]) assert.equal(parameters.get(name)?.type, "integer", name);
     }
     const sets = applyArgv(lines).filter((w) => w.includes("="));
-    assert.equal(sets.length, 10, "each parameter once");
-    assert.equal(new Set(sets.map((s) => s.split("=")[0])).size, 10);
+    assert.equal(sets.length, 8, "each parameter once");
+    assert.equal(new Set(sets.map((s) => s.split("=")[0])).size, 8);
     assert.equal((await cli(applyArgv(lines).slice(2))).code, 0);
   }
 });

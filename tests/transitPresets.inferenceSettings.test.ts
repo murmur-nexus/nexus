@@ -30,7 +30,7 @@ const PRESET_FILES: readonly { file: string; dir: string }[] = [
   { file: path.join(RSDLC, "preset.yaml"), dir: RSDLC },
 ];
 const RSDLC_PRESET = path.join(RSDLC, "preset.yaml");
-const RSDLC_MODEL_ROSTERS = ["Plan", "Build", "Review.standard", "Review.careful", "Verify", "Ship.rescue"];
+const RSDLC_MODEL_ROSTERS = ["Plan", "Build", "Review.standard", "Review.careful", "Verify"];
 const TRANSPORTS = ["set1-process", "set2-http"] as const;
 
 type Doc = Record<string, unknown>;
@@ -254,10 +254,9 @@ function manifestsWithRosterValues(): Set<string> {
   return used;
 }
 
-/** preset-runtime-rust-sdlc's manifests that name a driver: all but the scripts' own capsule for GitHub calls. */
+/** preset-runtime-rust-sdlc's manifests, each of which names a driver. */
 function rsdlcModelManifests(): string[] {
-  const scripts = path.join(RSDLC, "capsules", "github", "murmur.yaml");
-  return shippedManifests().filter((m) => m.startsWith(RSDLC + path.sep) && m !== scripts);
+  return shippedManifests().filter((m) => m.startsWith(RSDLC + path.sep));
 }
 
 function rsdlcBinding(name: string): Binding {
@@ -271,7 +270,7 @@ describe("(a) a member that names a model states effort and thinking", () => {
     for (const preset of PRESET_FILES) assert.deepEqual(missingSettings(bindingsOf(preset).flatMap(rosterSettings)), [], preset.file);
   });
 
-  test("preset-runtime-rust-sdlc's six rosters each set a model on their one member; research's on none", () => {
+  test("preset-runtime-rust-sdlc's five rosters each set a model on their one member; research's on none", () => {
     for (const preset of PRESET_FILES) {
       const names = bindingsOf(preset).flatMap(rosterSettings).filter((e) => e.model !== undefined).map((e) => e.name);
       assert.deepEqual(names, preset.file === RSDLC_PRESET ? RSDLC_MODEL_ROSTERS : [], preset.file);
@@ -281,7 +280,7 @@ describe("(a) a member that names a model states effort and thinking", () => {
 
   test("each preset-runtime-rust-sdlc manifest that names a driver holds its capsule's defaults: model, effort and thinking", () => {
     const manifests = rsdlcModelManifests();
-    assert.equal(manifests.length, 10);
+    assert.equal(manifests.length, 8);
     const missing = manifests.flatMap((m) => {
       const own = manifestSettings(path.relative(RSDLC, m), readYaml(m));
       return [...(own.model === undefined ? [`${own.name}: no model`] : []), ...missingSettings([own])];
@@ -320,15 +319,12 @@ describe("(b) every value is one the driver declares for the model", () => {
 });
 
 describe("(c) driver pins", () => {
-  test("there are fourteen shipped manifests, and the ten preset-runtime-rust-sdlc ones with a model are those roster values reach", () => {
+  test("there are eleven shipped manifests, and the eight preset-runtime-rust-sdlc ones are those roster values reach", () => {
     const all = shippedManifests();
-    assert.equal(all.length, 14);
+    assert.equal(all.length, 11);
     const rsdlc = all.filter((m) => m.startsWith(RSDLC + path.sep));
-    assert.equal(rsdlc.length, 11);
-    // The eleventh is the scripts' own capsule for GitHub calls: no stage binds it, and it has no model to set.
-    const scripts = path.join(RSDLC, "capsules", "github", "murmur.yaml");
-    assert.equal(readYaml(scripts).inference, undefined);
-    assert.deepEqual([...manifestsWithRosterValues()].sort(), rsdlc.filter((m) => m !== scripts));
+    assert.equal(rsdlc.length, 8);
+    assert.deepEqual([...manifestsWithRosterValues()].sort(), rsdlc);
   });
 
   test("a manifest roster values reach, or one that sets a value itself, pins its driver at the snapshot's version", () => {
@@ -343,10 +339,10 @@ describe("(c) driver pins", () => {
       assert.deepEqual(pinProblems(text), [], m);
       checked.push(m);
     }
-    assert.equal(checked.length, 10);
+    assert.equal(checked.length, 8);
   });
 
-  test("the manifests that set inference.effort or inference.thinking themselves are exactly preset-runtime-rust-sdlc's ten", () => {
+  test("the manifests that set inference.effort or inference.thinking themselves are exactly preset-runtime-rust-sdlc's eight", () => {
     assert.deepEqual(shippedManifests().filter((m) => setsInferenceValue(readYaml(m))), rsdlcModelManifests());
   });
 });
@@ -388,10 +384,10 @@ describe("(h) the checks catch a planted defect", () => {
     assert.deepEqual(missingSettings([planted]), ["builder: no thinking"]);
   });
 
-  test("Ship.rescue with thinking disabled: undeclared on set1-process only", () => {
-    const problems = undeclaredOnSets(rsdlcBinding("Ship.rescue"), { thinking: "disabled" });
+  test("a Haiku member with thinking disabled: undeclared on set1-process only", () => {
+    const problems = undeclaredOnSets(rsdlcBinding("Verify"), { model: "claude-haiku-5-5", thinking: "disabled" });
     assert.equal(problems.length, 1, problems.join("\n"));
-    assert.match(problems[0], /^set1-process: Ship\.rescue: thinking disabled /);
+    assert.match(problems[0], /^set1-process: Verify: thinking disabled /);
   });
 
   test("Review.careful with thinking disabled: undeclared on both sets", () => {
@@ -434,7 +430,7 @@ describe("(h) the checks catch a planted defect", () => {
   });
 
   test("an effort line outside inference", () => {
-    const text = readText(path.join(RSDLC, "capsules", "set1-process", "shipper", "murmur.yaml"));
+    const text = readText(path.join(RSDLC, "capsules", "set1-process", "planner", "murmur.yaml"));
     assert.equal(removedKeyProblems(`${text}\nplanted:\n  effort: high\n`).length, 1);
     const driver = "  driver:\n    artifact: murmur/driver-claude-code\n";
     assert.ok(text.includes(driver));

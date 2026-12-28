@@ -19,8 +19,6 @@ import { installMurStub } from "./support/murStub.js";
 export const BLOCK_NEITHER = "/.nexus/transit/cards/\n/.nexus/transit-run/\n";
 /** A project whose `.gitignore` has a `.nexus/` line replaces it with these. */
 export const BLOCK_NEXUS = "/.nexus/*\n!/.nexus/transit/\n/.nexus/transit/cards/\n";
-/** A project whose `.gitignore` has a `murmur.yaml` line replaces it with these. */
-export const BLOCK_MURMUR = "/murmur.yaml\n/.nexus/transit/cards/\n/.nexus/transit-run/\n";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PAGE = path.join(ROOT, "docs", "content", "how-to", "set-up-transit-in-a-repository.md");
@@ -45,11 +43,10 @@ after(() => {
 
 const CARD = "crd_0123456789abcdef0123456789abcdef";
 // preset-runtime-rust-sdlc places both manifest sets; with the CPU and memory limits on auto, worked out on each
-// machine, every capsule manifest of each set is a machine file, the shippers' too.
+// machine, every capsule manifest of each set is a machine file.
 const MACHINE_MANIFESTS = ["set1-process", "set2-http"].flatMap((set) =>
-  ["builder", "planner", "reviewer", "shipper", "verifier"].map((c) => `.nexus/transit/capsules/${set}/${c}/murmur.yaml`),
+  ["builder", "planner", "reviewer", "verifier"].map((c) => `.nexus/transit/capsules/${set}/${c}/murmur.yaml`),
 );
-const SCRIPT_CAPSULE = ".nexus/transit/capsules/github/murmur.yaml";
 
 function git(dir: string, ...args: string[]): string {
   return execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
@@ -75,7 +72,7 @@ async function setUp(name: string, start: string, final: string): Promise<string
   stdout.on("data", (c) => (out += c));
   stderr.on("data", (c) => (out += c));
   const code = await runTransitCli(
-    ["preset", "install", PACKAGE, "--project", dir, "--yes", "--no-install", "--set", "github_repo=example/proj"],
+    ["preset", "install", PACKAGE, "--project", dir, "--yes", "--no-install"],
     { cwd: dir, stdout, stderr, interactive: false, hostName: "test-host", presetInstall: { env: {}, home: HOME } },
   );
   assert.ok(code === 0 || code === 1, `install exited ${code}\n${out}`);
@@ -94,7 +91,7 @@ function checkIgnoreSource(dir: string, rel: string): string {
 
 test("the page holds each ignore block verbatim, in a fenced block", () => {
   const page = fs.readFileSync(PAGE, "utf8");
-  for (const block of [BLOCK_NEITHER, BLOCK_NEXUS, BLOCK_MURMUR]) assert.ok(page.includes("```\n" + block + "```\n"), `page lacks:\n${block}`);
+  for (const block of [BLOCK_NEITHER, BLOCK_NEXUS]) assert.ok(page.includes("```\n" + block + "```\n"), `page lacks:\n${block}`);
   for (const anchor of ["where-the-board-runs", "what-is-committed", "ignore-lines", "provision-the-board-on-the-linux-host", "work-from-a-second-device", "what-ci-should-skip"]) {
     assert.match(page, new RegExp(`^#+ .*\\{ #${anchor} \\}$`, "m"), anchor);
   }
@@ -103,12 +100,10 @@ test("the page holds each ignore block verbatim, in a fenced block", () => {
 test("each starting point lists the same process files and no card file, board state, run data or machine file", async () => {
   const neither = await setUp("neither", "target/\n", "target/\n" + BLOCK_NEITHER);
   const nexus = await setUp("nexus", "target/\n.nexus/\n", "target/\n" + BLOCK_NEXUS);
-  const murmur = await setUp("murmur", "target/\nmurmur.yaml\n", "target/\n" + BLOCK_MURMUR);
 
   const listed = status(neither);
   assert.ok(listed.includes("M .gitignore") || listed.includes(" M .gitignore"), listed.join("\n"));
   for (const line of listed.filter((l) => !l.endsWith(" .gitignore"))) assert.match(line, /^\?\? \.nexus\/transit\//, line);
-  assert.ok(listed.includes(`?? ${SCRIPT_CAPSULE}`), "and the scripts' GitHub capsule");
   assert.ok(listed.includes("?? .nexus/transit/.preset-install.json"));
   for (const line of listed) {
     assert.doesNotMatch(line, /\/board\/|\/cards\/|transit-run|\.preset-install\.local\.json|machine\.conf|proving\//, line);
@@ -116,24 +111,20 @@ test("each starting point lists the same process files and no card file, board s
   for (const m of MACHINE_MANIFESTS) assert.ok(!listed.includes(`?? ${m}`), m);
 
   assert.deepEqual(status(nexus), listed);
-  assert.deepEqual(status(murmur), listed);
 
-  for (const dir of [neither, nexus, murmur]) {
+  for (const dir of [neither, nexus]) {
     assert.match(checkIgnoreSource(dir, MACHINE_MANIFESTS[0]), /^\.git\/info\/exclude:\d+:\/\.nexus\/transit\/capsules\/set1-process\/builder\/murmur\.yaml$/);
     assert.match(checkIgnoreSource(dir, `.nexus/transit/cards/${CARD}.toml`), /^\.gitignore:\d+:\/\.nexus\/transit\/cards\/$/);
   }
   assert.match(checkIgnoreSource(neither, ".nexus/transit-run/seals/x.manifest"), /^\.gitignore:\d+:\/\.nexus\/transit-run\/$/);
   assert.match(checkIgnoreSource(nexus, ".nexus/transit-run/seals/x.manifest"), /^\.gitignore:\d+:\/\.nexus\/\*$/);
 
-  // An unanchored murmur.yaml line, left as it was, hides the committed capsule manifests from the commit.
+  // Every capsule manifest is a machine file, so a `murmur.yaml` line, left as it was, hides nothing of the commit.
   const unanchored = await setUp("unanchored", "target/\nmurmur.yaml\n", "target/\nmurmur.yaml\n" + BLOCK_NEITHER);
-  assert.deepEqual(
-    status(unanchored),
-    listed.filter((l) => l !== `?? ${SCRIPT_CAPSULE}`),
-  );
+  assert.deepEqual(status(unanchored), listed);
 
   // The page's warning: a .gitignore negation beats .git/info/exclude and surfaces the machine files.
-  fs.appendFileSync(path.join(murmur, ".gitignore"), "!/.nexus/transit/**/murmur.yaml\n");
-  const negated = status(murmur);
+  fs.appendFileSync(path.join(unanchored, ".gitignore"), "!/.nexus/transit/**/murmur.yaml\n");
+  const negated = status(unanchored);
   for (const m of MACHINE_MANIFESTS) assert.ok(negated.includes(`?? ${m}`), `${m} untracked under the negation\n${negated.join("\n")}`);
 });

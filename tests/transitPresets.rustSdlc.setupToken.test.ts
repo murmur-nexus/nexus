@@ -42,7 +42,7 @@ process.env.RUSTUP_HOME = RUSTUP;
 process.env.HOME = path.join(TMP, "no-home");
 
 const CARGO_ROLES = ["planner", "builder", "reviewer", "verifier"];
-const ROLES = [...CARGO_ROLES, "shipper"];
+const ROLES = CARGO_ROLES;
 
 interface Machine {
   home: string;
@@ -79,7 +79,7 @@ async function nexus(m: Machine, args: string[]): Promise<{ code: number; out: s
 }
 
 function install(m: Machine, sets: Record<string, string> = {}): Promise<{ code: number; out: string; err: string }> {
-  const args = Object.entries({ github_repo: "example/tally", ...sets }).flatMap(([k, v]) => ["--set", `${k}=${v}`]);
+  const args = Object.entries(sets).flatMap(([k, v]) => ["--set", `${k}=${v}`]);
   return nexus(m, ["preset", "install", PACKAGE, "--yes", "--no-install", ...args]);
 }
 
@@ -118,7 +118,7 @@ test("S1: on an empty home the install makes ~/.cargo, and the board verifies as
   assert.deepEqual(fs.readdirSync(m.cargo), []);
 });
 
-test("S2: only the five set1-process manifests name the variable, in capabilities.env.allow alone", async () => {
+test("S2: only the four set1-process manifests name the variable, in capabilities.env.allow alone", async () => {
   const m = machine("s2");
   const r = await install(m);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
@@ -126,13 +126,12 @@ test("S2: only the five set1-process manifests name the variable, in capabilitie
   for (const role of ROLES) {
     const text = manifestText(m, `set1-process/${role}`);
     const { env, shell } = (parseYaml(text) as Manifest).capabilities;
-    const rust = role === "shipper" ? [] : ["RUSTUP_TOOLCHAIN", "RUSTUP_HOME"];
-    assert.deepEqual(env.allow, ["HOME", "PATH", TOKEN, ...rust], role);
+    assert.deepEqual(env.allow, ["HOME", "PATH", TOKEN, "RUSTUP_TOOLCHAIN", "RUSTUP_HOME"], role);
     assert.ok(text.split("\n").includes(`    allow: [${env.allow.join(", ")}]`), `${role}: the line has no comment`);
     assert.equal(text.split(TOKEN).length, 2, `${role} names the variable once`);
     assert.ok(!(shell.baseline_env ?? []).includes(TOKEN), role);
   }
-  for (const capsule of [...ROLES.map((role) => `set2-http/${role}`), "github"]) {
+  for (const capsule of ROLES.map((role) => `set2-http/${role}`)) {
     assert.ok(!manifestText(m, capsule).includes(TOKEN), capsule);
   }
   for (const role of CARGO_ROLES) {
@@ -207,14 +206,14 @@ test("Gate: nexus transit doctor finds every set1-process stage ready with the t
     stdout: JSON.stringify({ verdict: "refused", exit_code: 1, checks_passed: 1, errors: 1, warnings: 0, findings: [loggedOut] }),
   });
   assert.equal(withToken.code, 0, `${withToken.out}\n${withToken.err}`);
-  assert.match(withToken.out, /^ *6 ready, 0 refused, 0 unchecked of 6 capsule stages and tracks on test-host$/m);
+  assert.match(withToken.out, /^ *5 ready, 0 refused, 0 unchecked of 5 capsule stages and tracks on test-host$/m);
 
   const without = await nexus(m, ["doctor"]);
   assert.equal(without.code, 1, `${without.out}\n${without.err}`);
-  assert.match(without.out, /^ *0 ready, 6 refused, 0 unchecked of 6 capsule stages and tracks on test-host$/m);
+  assert.match(without.out, /^ *0 ready, 5 refused, 0 unchecked of 5 capsule stages and tracks on test-host$/m);
   assert.ok(without.out.includes("E-RUN-064"), without.out);
 
   for (const run of [r, withToken, without]) assert.ok(!(run.out + run.err).includes(FAKE_TOKEN), "the token's value is printed nowhere");
   const doctored = new Set(stub.doctorRuns().map((d) => path.relative(fs.realpathSync(m.project), d.cwd)));
-  for (const roster of ["plan", "build", "review-standard", "review-careful", "verify", "ship-rescue"]) assert.ok(doctored.has(path.join(".nexus", "transit", "rosters", roster)), roster);
+  for (const roster of ["plan", "build", "review-standard", "review-careful", "verify"]) assert.ok(doctored.has(path.join(".nexus", "transit", "rosters", roster)), roster);
 });
