@@ -1437,6 +1437,8 @@ that has one. When the rebase conflicts:
 | Runs a script, or sets `rebase_on_start` | The card stalls with the workspace as it was, and the reason names the commit and the files. Rebase it by hand and run `nexus transit retry <card>` |
 | Runs a model, without `rebase_on_start` | The run starts on the workspace as it was, with a note to merge `start_point` and resolve the named files |
 
+Before the shipping stage, a `git-clone` card on a board with [`merge_dependencies`](#building-on-an-unmerged-dependency-merge_dependencies) merges instead, as that section describes.
+
 A reset runs no `reverse` script, and takes back nothing already merged or published. A run is
 stopped by the pass that sees the move, so a script that merges can still do so before that pass.
 
@@ -1495,9 +1497,9 @@ What merges cleanly is merged first. For what is left:
 | The stage | What happens |
 |---|---|
 | Runs a model | The run starts with one merge in progress in the workspace. A note names the commit and the files, and asks the agent to edit them, `git add` them and run `git commit --no-edit` |
-| Runs a script | The card stalls with the workspace as it was, and the reason names the commit and the files. Merge it by hand and run `nexus transit retry <card>` |
+| Runs a script | The card stalls and the conflicting merge is not started; what merged cleanly before it stays. The reason names the commit and the files. Merge it by hand and run `nexus transit retry <card>` |
 
-nexus starts the merge because `git merge` does not run inside a capsule. The run's success counts
+nexus starts the merge because a capsule may not be able to run `git merge`. The run's success counts
 only when the merge is committed; otherwise the run has failed. When more than one commit conflicts,
 the stage runs once for each.
 
@@ -1521,6 +1523,33 @@ A commit stops counting when `start_point` holds its changes (a merge or a squas
 card's branch no longer holds it. So a dependency always merges first, and the code of one that was
 archived, removed from `depends_on` or rewritten does not ship with this card. To go on without that
 code, take its commits off the branch and run `nexus transit retry <card>`.
+
+After a squash merge, a later change to the same lines on `start_point` hides that the commit landed,
+and the card stalls although its dependency merged. Clear it the same way: take the dependency's
+commits off the branch, keeping the card's own, and retry.
+
+### Log lines
+
+The lines in `nexus transit logs <card>`:
+
+```text
+dependency-merged  Build · card 1 · at 0123456789ab  by dmn_…
+dependency-conflict  Build · start point · at 0123456789ab · in src/lib.rs  by dmn_…
+dependency-released  landed · commit 0123456789ab  by dmn_…
+dependency-rebuild  Merge → Build · without 0123456789ab · rebuild 1 of 3  by dmn_…
+dependency-rebuilt  Build · was 0123456789ab · now ba9876543210  by dmn_…
+```
+
+`dependency-released` ends in `landed` when `start_point` has the commit's changes, or `gone` when the
+card's branch no longer holds them.
+
+### When the preset is refused
+
+- No later stage sets `deps_must_reach_terminal`, or a merging stage comes after it.
+- The merging stages do not share one `git-clone` with `push: stage`, without `fetch: every_run`.
+- The shipping stage runs nothing, has `skip_if`, or it or a later stage uses another `git-clone`.
+- A merging stage is `fan_out` or runs nothing.
+- `on_dropped_dependency: rebuild` is set and no stage sets `merge_dependencies`.
 
 ### When a dependency's commits can no longer land: `on_dropped_dependency`
 
@@ -1552,13 +1581,6 @@ rebuilt, and stalls at the shipping stage.
 
 The check follows git history. Code copied out of a commit by hand, or squashed into the card's own
 commits, is not seen.
-
-The preset is refused when:
-
-- no later stage sets `deps_must_reach_terminal`, or a merging stage comes after it;
-- the merging stages do not share one `git-clone` with `push: stage`, without `fetch: every_run`;
-- the shipping stage runs nothing, has `skip_if`, or it or a later stage uses another `git-clone`;
-- a merging stage is `fan_out` or runs nothing.
 
 ## Holding back cards that change the same files
 
