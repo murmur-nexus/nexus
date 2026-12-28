@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { BoardEvent, BoardService, Card, Transition } from "../board/index.js";
+import { stacksDependencies } from "../dependencyMerge.js";
 import { identityEnv, type ResolvedCommitIdentity } from "../commitIdentity.js";
 import type { MergeQueueExecutor, Preset, Stage } from "../preset/index.js";
 import { WorkspaceError, type WorkspaceHandle, type WorkspaceProvider } from "../workspace/index.js";
@@ -144,6 +145,11 @@ export async function prepareCandidate(input: {
   return { ...made, kind: "ready", candidate, runDir };
 }
 
+/** The commit a card queued behind this one is merged onto. */
+export function builtOnto(prepared: Prepared): string {
+  return prepared.kind === "ready" ? prepared.candidate : prepared.base;
+}
+
 export type Landing =
   | { kind: "landed" }
   /** The target is no longer the commit the candidate was built on: nothing was pushed. */
@@ -262,9 +268,10 @@ export async function readMergeQueue(board: BoardService, preset: Preset): Promi
         state = event?.state === "tested" && event.fence === lease.fence ? "tested" : "testing";
         why = state === "testing" ? `its check is running${behind === "" ? "" : `, ${behind}`}` : `tested; lands or leaves once the cards ahead have, ${behind}`;
       } else {
+        const stacked = stacksDependencies(stage) ? ordered.slice(0, i) : [];
         const unmet = card.dependsOn
           .map((id) => byId.get(id))
-          .filter((d) => d !== undefined && d.archivedAt === null && !isPast(preset, stage, d));
+          .filter((d) => d !== undefined && d.archivedAt === null && !isPast(preset, stage, d) && !stacked.includes(d));
         if (unmet.length > 0) why = `depends on card ${unmet.map((d) => d!.number).join(", ")}, which has not landed`;
         else if (stage.concurrency !== null && running.length >= stage.concurrency) why = `the queue is full (depth ${stage.concurrency})`;
         else if (event?.state === "waiting" && typeof event.reason === "string") why = event.reason;

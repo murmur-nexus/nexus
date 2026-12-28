@@ -220,6 +220,11 @@ export interface MergeQueueExecutor {
   /** A shell line run in the card's own workspace first; non-zero sends the card back. */
   precheck: string | null;
   timeoutSecs: number | null;
+  /**
+   * `stack_dependencies`: a card may join the queue behind a card it depends on that is still in
+   * it. It is tested on that card's candidate and lands after it.
+   */
+  stackDependencies?: boolean;
 }
 
 export type Executor = RosterExecutor | ScriptExecutor | MergeQueueExecutor;
@@ -467,6 +472,11 @@ export interface TouchLockConfig {
   until: string | null;
   /** `pass_dependencies`: a card is not held back by paths its own direct dependency holds. */
   passDependencies?: boolean;
+  /**
+   * `stack`: a card that starts while an overlapping card is in the merge queue at `until` is made
+   * to depend on it, so it builds on that card's commits and queues behind it.
+   */
+  stack?: boolean;
 }
 
 /** `parent_reset.max_resets` when absent. */

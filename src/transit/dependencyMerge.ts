@@ -12,6 +12,9 @@ export const DEPENDENCY_MERGED_EVENT = "dependency-merged";
 /** A recorded commit no longer holds the card back: it is in start_point (`landed`) or left the branch (`gone`). */
 export const DEPENDENCY_RELEASED_EVENT = "dependency-released";
 
+/** `touch_lock.stack` added a dependency: the card builds on an overlapping card that was in the merge queue. */
+export const TOUCH_STACKED_EVENT = "touch-stacked";
+
 /** Under `on_dropped_dependency: rebuild`, the card was sent back to be built again without these commits. */
 export const DEPENDENCY_REBUILD_EVENT = "dependency-rebuild";
 
@@ -32,15 +35,21 @@ export interface HeldCommit {
   branch: string;
 }
 
+/** Whether `stage` is a merge queue that takes a card in behind a dependency still queued there. */
+export function stacksDependencies(stage: Stage): boolean {
+  const work = stage.work;
+  return work.kind === "single" && work.executor.type === "merge_queue" && work.executor.stackDependencies === true;
+}
+
 /**
  * The first stage that may ship a card: the first `deps_must_reach_terminal`
- * stage after a `merge_dependencies` stage. Null when no stage merges
+ * stage, or `stack_dependencies` merge queue, after a `merge_dependencies` stage. Null when no stage merges
  * dependencies, and then nothing below applies.
  */
 export function shippingGate(preset: Preset): Stage | null {
   const first = preset.stages.findIndex((s) => s.mergeDependencies);
   if (first < 0) return null;
-  return preset.stages.slice(first + 1).find((s) => s.depsMustReachTerminal) ?? null;
+  return preset.stages.slice(first + 1).find((s) => s.depsMustReachTerminal || stacksDependencies(s)) ?? null;
 }
 
 /** The recorded commits not released since, oldest first. */

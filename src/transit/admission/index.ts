@@ -19,6 +19,7 @@ export {
   admit,
   checkRule,
   dependentsOf,
+  queuedOverlaps,
   isTerminalStage,
   isFinished,
   providerKey,
