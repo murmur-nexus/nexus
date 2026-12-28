@@ -3,7 +3,8 @@
 // murmur.lock, relative to the folder holding roster.yaml). Exactly one member is
 // `entry: true`: the lead, which takes the card's work folder and conversation, and whose
 // report decides the run. A member may set `model`, `effort`, `thinking` and `reads_lead`;
-// a key written with no value is absent. Every other module reads a roster through here.
+// a key written with no value is absent. In a package, a value may be one `{{ param.<name> }}`, filled at install and
+// judged then. Every other module reads a roster through here.
 
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -52,6 +53,9 @@ export class RosterReadError extends Error {
 
 const CHANNELS = ["latest", "stable", "edge"];
 const MEMBER_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+
+/** A whole value that is one `{{ param.<name> }}`: a package's roster before install fills it. */
+const isPlaceholder = (v: unknown): boolean => typeof v === "string" && /^\{\{\s*param\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}$/.test(v.trim());
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const show = (v: unknown): string => (v === undefined ? "nothing" : typeof v === "string" ? JSON.stringify(v) : v === null ? "null" : Array.isArray(v) ? "a list" : typeof v === "object" ? "a mapping" : String(v));
@@ -119,15 +123,15 @@ export function readRosterText(text: string, rosterFile: string): RosterRead {
     const readsLead = value("reads_lead");
     if (readsLead !== undefined && typeof readsLead !== "boolean") fail(`reads_lead must be true or false; got ${show(readsLead)}`, who);
     const model = value("model");
-    if (model !== undefined && (typeof model !== "string" || !isModelId(model.trim()))) {
+    if (model !== undefined && !isPlaceholder(model) && (typeof model !== "string" || !isModelId(model.trim()))) {
       fail(`model ${show(model)} is not a model id: use letters, digits and . _ - : / @ + [ ], start with a letter or digit, and keep it to 200 characters`, who);
     }
     const effort = value("effort");
-    if (effort !== undefined && (typeof effort !== "string" || !isEffortWord(effort.trim()))) {
+    if (effort !== undefined && !isPlaceholder(effort) && (typeof effort !== "string" || !isEffortWord(effort.trim()))) {
       fail(`effort ${show(effort)} is not one word: use letters, digits, - and _, start with a letter or digit, and keep it to 64 characters`, who);
     }
     const thinking = value("thinking");
-    if (thinking !== undefined && (typeof thinking !== "string" || !(THINKING_SETTINGS as readonly string[]).includes(thinking.trim()))) {
+    if (thinking !== undefined && !isPlaceholder(thinking) && (typeof thinking !== "string" || !(THINKING_SETTINGS as readonly string[]).includes(thinking.trim()))) {
       fail(`thinking must be enabled or disabled; got ${show(thinking)}`, who);
     }
     members.push({
