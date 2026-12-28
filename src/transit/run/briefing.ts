@@ -28,6 +28,8 @@ export interface BriefingInput {
   stageIntent: string | null;
   /** The workspace path, or null for a stage that runs without one. */
   workspace: string | null;
+  /** Follows the workspace path: the unmerged work the card builds on. */
+  baseText?: string;
   /** The preset's declared deliverable kinds. When given, `{{deliverables.<kind>}}` must name one. */
   deliverableKinds?: readonly string[];
   /** The card's log notes (`log-entry` events), oldest first; absent means none. */
@@ -146,7 +148,8 @@ export function composeBriefing(input: BriefingInput): string {
       case "notes":
         return renderNotes(input.stage, input.notes, input.logNotes ?? [], input.card.number);
       case "workspace":
-        return input.workspace ?? "none: this stage runs without a workspace";
+        if (input.workspace === null) return "none: this stage runs without a workspace";
+        return input.baseText ? `${input.workspace}\n${input.baseText}` : input.workspace;
       case "commit_identity":
         return input.commitIdentityText ?? NO_COMMIT_IDENTITY_TEXT;
     }

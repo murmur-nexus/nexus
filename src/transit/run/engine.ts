@@ -5,6 +5,8 @@ import path from "node:path";
 
 import { MurCapabilityError } from "murmur-sdk-ts";
 
+import { providerKey } from "../preset/index.js";
+import { DEFAULT_MAX_RESETS } from "../preset/types.js";
 import {
   admit,
   checkRule,
@@ -84,6 +86,7 @@ import {
   type WorkspaceHandle,
   type WorkspaceProvider,
   type WorkspacePushResult,
+  GitCloneProvider,
   type WorkspaceRebaseResult,
   type BoardFilesResult,
 } from "../workspace/index.js";
@@ -123,6 +126,26 @@ import {
   staleness,
   type Judged,
 } from "./parentPins.js";
+import {
+  baseText,
+  DEPENDENCY_MERGED_EVENT,
+  DEPENDENCY_NOTE,
+  DEPENDENCY_REBUILD_EVENT,
+  DEPENDENCY_REBUILT_EVENT,
+  DEPENDENCY_RELEASED_EVENT,
+  dependencyNames,
+  owesDiscard,
+  rebuiltCommits,
+  heldCommits,
+  lastPush,
+  leftMergeText,
+  scriptMergeReason,
+  type LeftMerge,
+  DEPENDENCY_CONFLICT_EVENT,
+  shippingGate,
+  unshippableReason,
+  type HeldCommit,
+} from "../dependencyMerge.js";
 import { currentTrack } from "./addressing.js";
 import {
   enteredAt,
@@ -229,6 +252,7 @@ import {
 import { BOARD_FILES_EVENT, BOARD_FILES_LIMIT, boardFilesStallReason } from "./boardFiles.js";
 import {
   guardVerdict,
+  guardLeftMerge,
   guardTouchesFrom,
   judgeRun,
   judgeScript,
@@ -409,6 +433,8 @@ interface Flight {
   mode: RunMode;
   launched: LaunchedRun;
   briefingFile: string | null;
+  /** The conflicted merge left in the clone for this run, or null: its success counts only once that merge is committed. */
+  leftMerge: (LeftMerge & { provider: GitCloneProvider; handle: WorkspaceHandle }) | null;
   contextId: string | null;
   deadlineSecs: number;
   /** Where the run's task report is, as located at dispatch; null for a script. */
@@ -787,6 +813,8 @@ type ResultFacts = AdmissionFacts & { gonePath: ReturnType<typeof goneRequiredPa
 
 class Engine implements TickEngine {
   readonly daemonId: string;
+  /** Per card id, the dependency state `rebuildDropped` last found nothing dropped in. */
+  private readonly judgedDropped = new Map<string, string>();
   private readonly board: BoardService;
   private preset: Preset;
   private readonly projectDir: string;
@@ -982,6 +1010,7 @@ class Engine implements TickEngine {
     entries.push(...(await this.reap()));
     entries.push(...(await this.expire()));
     entries.push(...(await this.resetStale()));
+    entries.push(...(await this.rebuildDropped()));
     if (this.dispatching) entries.push(...(await this.check()));
     entries.push(...(await this.settle()));
     entries.push(...(await this.retryPushes()));
@@ -1580,6 +1609,7 @@ class Engine implements TickEngine {
       verdict = { ...verdict, summary: `${flight.sizeStop}. ${verdict.summary}` };
     }
     const attachments = read.state === "concluded" && read.report.state === "concluded" ? reportAttachments(flight.preset, read.report) : NO_ATTACHMENTS;
+    if (verdict.outcome === "success") verdict = guardLeftMerge(verdict, await this.leftMergeProblem(flight));
     if (verdict.outcome === "success" && stage.postConditions.length > 0) {
       const failures = await checkPostConditions({ conditions: stage.postConditions, deliverables: attachments.deliverables, workspace: flight.workspace });
       verdict = guardVerdict(verdict, failures);
@@ -1883,6 +1913,7 @@ class Engine implements TickEngine {
         if (outcome === "success") tx.clearStageNotes(flight.cardId, { originStage: run.track });
         // Kept until a run succeeds, so a retry is told to merge too.
         if (outcome === "success" && this.preset.parentReset !== null) tx.clearStageNotes(flight.cardId, { stage: stage.name, originStage: PARENT_RESET_NOTE });
+        if (outcome === "success" && stage.index < (shippingGate(this.preset)?.index ?? 0)) tx.clearStageNotes(flight.cardId, { stage: stage.name, originStage: DEPENDENCY_NOTE });
         for (const note of attachments.notes) {
           tx.putStageNote({ cardId: flight.cardId, stage: note.stage, originStage: run.track, body: note.body });
         }
@@ -1928,6 +1959,11 @@ class Engine implements TickEngine {
         }
         // Run again at the raised limit: the card stays idle at its stage and visit, as a retry leaves it.
         if (plan?.rerun === true) return { entries: [...measured, ...raised()] };
+        // More to merge: the card stays idle at its stage and visit, and its next run takes the next commit.
+        if (outcome === "success" && (flight.leftMerge?.pending.length ?? 0) > 0) {
+          const next = `card ${flight.number}: the merge of ${flight.leftMerge!.commit.slice(0, 12)} is finished; ${stage.name} runs again to merge ${flight.leftMerge!.pending.map((c) => c.slice(0, 12)).join(", ")}`;
+          return { entries: [...measured, ...raised(), { kind: "warning", stage: stage.name, message: next }] };
+        }
         let decision = decided!;
         const notes: TickEntry[] = [];
         if (plan?.text != null) {
@@ -3125,6 +3161,344 @@ class Engine implements TickEngine {
     return { kind: "fetch-waiting", ...card, address, reason };
   }
 
+  // ── Dependency merge ────────────────────────────────────────────────────
+
+  /**
+   * `merge_dependencies`: merges each unmerged dependency's last pushed commit
+   * (`takeDeps`) and then the start point into the clone, recording each
+   * dependency commit before it is merged. To go on: `took` when the clone holds
+   * them all, or the conflicted merge that `leaveMerge` leaves for a model run;
+   * a script stalls on one.
+   */
+  private async mergeOnStart(
+    run: RunToken,
+    ref: { cardId: string; number: number; stage: string },
+    stallTrack: string | null,
+    candidate: Candidate,
+    provider: GitCloneProvider,
+    handle: WorkspaceHandle,
+    onConflict: "stall" | "note",
+    takeDeps: boolean,
+  ): Promise<TickEntry | "took" | LeftMerge> {
+    const address = candidate.address;
+    try {
+      const tip = await provider.startPointTip(handle);
+      const deps: HeldCommit[] = [];
+      for (const depId of takeDeps ? candidate.card.dependsOn : []) {
+        const dep = await this.board.findCard({ cardId: depId });
+        // An archived dependency is cancelled or merged; either way nothing more of it is taken.
+        if (dep === null || dep.archivedAt !== null) continue;
+        const pushed = lastPush(await this.board.listEvents({ cardId: depId }));
+        if (pushed === null) continue;
+        try {
+          if ((await provider.fetchDependency(handle, { ...pushed, startTip: tip.commit })) === "contained") continue;
+        } catch (err) {
+          // A finished dependency's branch may be deleted after its merge; taking nothing is always safe.
+          if (err instanceof WorkspaceError && err.reason === "fetch-failed" && isFinished(this.preset, dep)) continue;
+          throw err;
+        }
+        deps.push({ cardId: depId, number: dep.number, ...pushed });
+      }
+      const held = new Map(heldCommits(await this.board.listEvents({ cardId: ref.cardId })).map((h) => [h.commit, h]));
+      await this.board.writeFenced(run, (tx) => {
+        for (const d of deps) {
+          if (held.has(d.commit)) continue;
+          tx.appendEvent({
+            cardId: ref.cardId,
+            kind: DEPENDENCY_MERGED_EVENT,
+            payload: { ...d, stage: candidate.stage.name, actor: this.daemonId },
+            needsHuman: false,
+          });
+        }
+      });
+      const result = await provider.mergeCommits(handle, { deps: deps.map((d) => d.commit), startTip: tip.commit, known: [...held.keys()] });
+      if (result.outcome === "merged") {
+        // A note from an earlier conflict names commits that no longer need merging.
+        await this.board.writeFenced(run, (tx) => {
+          tx.clearStageNotes(ref.cardId, { stage: candidate.stage.name, originStage: DEPENDENCY_NOTE });
+        });
+        return "took";
+      }
+      if (result.outcome === "refused") return this.stallClaimed(run, ref, stallTrack, `the card's dependencies could not be merged: ${result.message}`);
+      const { begun, commit, paths, pending } = result;
+      const number = deps.find((d) => d.commit === commit)?.number ?? held.get(commit)?.number ?? null;
+      const left: LeftMerge = { commit, number, paths, pending, begun };
+      if (onConflict === "stall") return this.stallClaimed(run, ref, stallTrack, scriptMergeReason(ref, left, handle.path));
+      return left;
+    } catch (err) {
+      if (err instanceof BoardStaleFenceError) return { kind: "fenced-out", ...ref, address, runId: null, reason: err.reason };
+      if (err instanceof WorkspaceError && err.reason === "fetch-failed") return this.fetchWait(run, ref, address, stallTrack, err.message);
+      return this.stallClaimed(run, ref, stallTrack, `the card's dependencies could not be merged: ${message(err)}`);
+    }
+  }
+
+  /**
+   * Leaves the merge of `left` in the clone and the note that tells the run to
+   * finish it. Called after the stage entry is recorded, so a rerun resets to
+   * the branch before the merge and never puts files with conflict markers
+   * back. Null to go on; else the entry to return, launching nothing.
+   */
+  private async leaveMerge(
+    run: RunToken,
+    ref: { cardId: string; number: number; stage: string },
+    stallTrack: string | null,
+    candidate: Candidate,
+    provider: GitCloneProvider,
+    handle: WorkspaceHandle,
+    notes: TickEntry[],
+    left: LeftMerge,
+  ): Promise<TickEntry | null> {
+    try {
+      const refused = left.begun ? null : await provider.beginMerge(handle, left.commit);
+      if (refused !== null) return this.stallClaimed(run, ref, stallTrack, refused);
+      const { commit, number, paths, pending } = left;
+      await this.board.writeFenced(run, (tx) => {
+        tx.putStageNote({ cardId: ref.cardId, stage: candidate.stage.name, originStage: DEPENDENCY_NOTE, body: leftMergeText(left) });
+        tx.appendEvent({
+          cardId: ref.cardId,
+          kind: DEPENDENCY_CONFLICT_EVENT,
+          payload: { commit, number, paths, pending, stage: candidate.stage.name, track: candidate.address, visit: candidate.visit, workspace: handle.path, actor: this.daemonId },
+          needsHuman: false,
+        });
+      });
+      notes.push({ kind: "warning", stage: ref.stage, message: `card ${ref.number}: commit ${commit.slice(0, 12)} does not merge cleanly; its run finishes the merge` });
+      return null;
+    } catch (err) {
+      if (err instanceof BoardStaleFenceError) return { kind: "fenced-out", ...ref, address: candidate.address, runId: null, reason: err.reason };
+      return this.stallClaimed(run, ref, stallTrack, `the card's dependencies could not be merged: ${message(err)}`);
+    }
+  }
+
+  /** Why the merge left for this run is not finished, or null. */
+  private async leftMergeProblem(flight: Flight): Promise<string | null> {
+    const left = flight.leftMerge;
+    if (left === null) return null;
+    let why: string | null;
+    try {
+      why = await left.provider.unfinishedMerge(left.handle, left.commit);
+    } catch (err) {
+      why = `it could not be checked: ${message(err)}`;
+    }
+    return why === null ? null : `the merge of commit ${left.commit} left in the workspace is not finished: ${why}`;
+  }
+
+  /**
+   * At the shipping gate or later: releases the held commits that landed or
+   * left the branch, and stalls the card while any is left. Null to go on.
+   */
+  private async shipCheck(
+    run: RunToken,
+    ref: { cardId: string; number: number; stage: string },
+    stallTrack: string | null,
+    candidate: Candidate,
+    provider: GitCloneProvider,
+    handle: WorkspaceHandle,
+  ): Promise<TickEntry | null> {
+    const held = heldCommits(await this.board.listEvents({ cardId: ref.cardId }));
+    if (held.length === 0) return null;
+    try {
+      const tip = await provider.startPointTip(handle);
+      const state = await provider.dependencyState(handle, { commits: held.map((h) => h.commit), startTip: tip.commit });
+      await this.board.writeFenced(run, (tx) => {
+        for (const [commit, how] of state) {
+          if (how === "held") continue;
+          tx.appendEvent({ cardId: ref.cardId, kind: DEPENDENCY_RELEASED_EVENT, payload: { commit, how, actor: this.daemonId }, needsHuman: false });
+        }
+      });
+      const left = held.filter((h) => state.get(h.commit) === "held");
+      if (left.length === 0) return null;
+      if (this.preset.onDroppedDependency === "rebuild") {
+        const dropped = await this.droppedCommits(candidate.card, left, provider, handle);
+        if (dropped.length > 0) {
+          const entry = await this.board.writeFenced(run, (tx) => this.rebuildCard(tx, ref.cardId, dropped));
+          if (entry !== null) {
+            await this.board.release(run);
+            return entry;
+          }
+        }
+      }
+      return this.stallClaimed(run, ref, stallTrack, unshippableReason(ref, left, tip.startPoint, handle.path));
+    } catch (err) {
+      if (err instanceof BoardStaleFenceError) return { kind: "fenced-out", ...ref, address: candidate.address, runId: null, reason: err.reason };
+      if (err instanceof WorkspaceError && err.reason === "fetch-failed") return this.fetchWait(run, ref, candidate.address, stallTrack, err.message);
+      return this.stallClaimed(run, ref, stallTrack, `what the card holds of its dependencies could not be checked: ${message(err)}`);
+    }
+  }
+
+  // ── Rebuild without a dropped dependency ──────────────────────────────
+
+  /**
+   * The `held` commits (each still on the card's branch and not in the start
+   * point) that can no longer land: their card left `depends_on` or is gone, or
+   * its pushed branch no longer has them. None at all when a dependency still
+   * named is archived: a cancelled one leaves the card to stall, not to be
+   * rebuilt and shipped without it.
+   */
+  private async droppedCommits(card: Card, held: readonly HeldCommit[], provider: GitCloneProvider, handle: WorkspaceHandle): Promise<HeldCommit[]> {
+    const dropped: HeldCommit[] = [];
+    for (const h of held) {
+      if (!card.dependsOn.includes(h.cardId)) {
+        dropped.push(h);
+        continue;
+      }
+      const dep = await this.board.findCard({ cardId: h.cardId });
+      if (dep === null) dropped.push(h);
+      else if (dep.archivedAt !== null) return [];
+      else {
+        const pushed = lastPush(await this.board.listEvents({ cardId: h.cardId }));
+        if (pushed === null || pushed.commit === h.commit) continue;
+        if (!(await provider.builtOn(handle, { branch: pushed.branch, latest: pushed.commit, commit: h.commit }))) dropped.push(h);
+      }
+    }
+    return dropped;
+  }
+
+  /**
+   * Under `on_dropped_dependency: rebuild`, sends back each card that holds a
+   * dropped commit. Git is read only when the board shows a reason to, once per
+   * state of the card and its dependencies. A card that waits for a person is
+   * left alone, and one whose clone is not here is judged at the shipping stage.
+   */
+  private async rebuildDropped(): Promise<TickEntry[]> {
+    const merging = this.preset.stages.find((s) => s.mergeDependencies);
+    if (this.preset.onDroppedDependency !== "rebuild" || merging === undefined) return [];
+    const flying = [...this.flights.values()];
+    const elsewhere = new Set(
+      (await this.board.liveLeases())
+        .filter((l) => !flying.some((f) => f.cardId === l.cardId && f.run.fence === l.fence && f.run.track === l.track))
+        .map((l) => l.cardId),
+    );
+    const entries: TickEntry[] = [];
+    for (const card of await this.board.listCards()) {
+      if (card.archivedAt !== null || elsewhere.has(card.cardId) || isFinished(this.preset, card)) continue;
+      if (card.status === "stalled" || card.status === "parked" || card.status === "blocked") continue;
+      const events = await this.board.listEvents({ cardId: card.cardId });
+      const done = rebuiltCommits(events);
+      const held = heldCommits(events).filter((h) => !done.has(h.commit));
+      if (held.length === 0) continue;
+      const state: string[] = [];
+      let suspect = false;
+      for (const h of held) {
+        const dep = await this.board.findCard({ cardId: h.cardId });
+        const pushed = dep === null ? null : lastPush(await this.board.listEvents({ cardId: h.cardId }));
+        const named = card.dependsOn.includes(h.cardId);
+        suspect ||= !named || dep === null || (pushed !== null && pushed.commit !== h.commit);
+        state.push(`${h.commit} ${named} ${dep?.archivedAt ?? ""} ${pushed?.commit ?? ""}`);
+      }
+      const key = state.join("\n");
+      if (!suspect || this.judgedDropped.get(card.cardId) === key) continue;
+      try {
+        const provider = await this.providerFor(merging.effectiveWorkspaceProvider);
+        if (!(provider instanceof GitCloneProvider)) continue;
+        const handle = provider.locate({ cardId: card.cardId, stage: merging.name });
+        if ((await provider.describe(handle)).state !== "present") continue;
+        const tip = await provider.startPointTip(handle);
+        const now = await provider.dependencyState(handle, { commits: held.map((h) => h.commit), startTip: tip.commit });
+        const dropped = await this.droppedCommits(card, held.filter((h) => now.get(h.commit) === "held"), provider, handle);
+        if (dropped.length === 0) {
+          this.judgedDropped.set(card.cardId, key);
+          continue;
+        }
+        const entry = await this.board.write((tx) => this.rebuildCard(tx, card.cardId, dropped));
+        if (entry === null) continue;
+        entries.push(entry);
+        // The card has a new visit, so whatever a stopped run still reports is fenced out when it is reaped.
+        await Promise.all(flying.filter((f) => f.cardId === card.cardId && f.end === null).map((f) => f.launched.stop()));
+      } catch (err) {
+        entries.push({ kind: "warning", stage: card.stage, message: `what card ${card.number} holds of its dependencies was not checked: ${message(err)}` });
+      }
+    }
+    return entries;
+  }
+
+  /**
+   * Sends the card back to the first merging stage, or leaves it in an earlier
+   * one, for a new visit whose clone starts from the start point. Past
+   * `max_resets` rebuilds it stalls where it is instead.
+   */
+  private rebuildCard(tx: ContentTx, cardId: string, dropped: readonly HeldCommit[]): TickEntry | null {
+    const card = tx.getCard(cardId);
+    if (card === null || card.archivedAt !== null) return null;
+    const from = this.preset.stages.find((s) => s.name === card.stage);
+    const merging = this.preset.stages.find((s) => s.mergeDependencies);
+    if (from === undefined || merging === undefined) return null;
+    const ref = { cardId, number: card.number, stage: card.stage };
+    const rebuilds = tx.listEvents({ cardId, kinds: [DEPENDENCY_REBUILD_EVENT] }).length + 1;
+    const maxRebuilds = this.preset.parentReset?.maxResets ?? DEFAULT_MAX_RESETS;
+    const fromTrack = countVisits(card, tx.listTransitions(cardId)).current.track;
+    const why = `card ${card.number} holds commits of ${dependencyNames(dropped)} that can no longer land`;
+    if (rebuilds > maxRebuilds) {
+      const reason = `${why}; this is rebuild ${rebuilds} and max_resets is ${maxRebuilds}`;
+      tx.setCardStatus(cardId, "stalled");
+      tx.recordTransition({ cardId, fromStage: from.name, fromTrack, toStage: from.name, toTrack: fromTrack, outcome: "stalled", resultSummary: truncate(reason), actor: this.daemonId });
+      tx.appendEvent({ cardId, kind: "card-stalled", payload: { reason }, needsHuman: true, reason });
+      return { kind: "stalled", ...ref, reason };
+    }
+    const to = from.index > merging.index ? merging : from;
+    const kept = this.keptTrack(tx, cardId, to.name);
+    const toTrack = kept.kind === "track" ? kept.track : null;
+    tx.moveCard(cardId, { stage: to.name, position: to.name === card.stage ? card.position : positionFor(tx, to.name, to.newCardPosition) });
+    if (card.status !== "idle") tx.setCardStatus(cardId, "idle");
+    const transition = tx.recordTransition({
+      cardId,
+      fromStage: from.name,
+      fromTrack,
+      toStage: to.name,
+      toTrack,
+      outcome: "routed",
+      resultSummary: truncate(why),
+      actor: this.daemonId,
+    });
+    const producers = supersededProducers(this.preset.stages, from.index, to.index, tx.listDeliverables(cardId));
+    const superseded = tx.supersedeDeliverables(cardId, producers, transition.transitionId);
+    tx.clearStageNotes(cardId, { originStage: PARENT_RESET_NOTE });
+    tx.clearStageNotes(cardId, { originStage: DEPENDENCY_NOTE });
+    tx.appendEvent({
+      cardId,
+      kind: DEPENDENCY_REBUILD_EVENT,
+      payload: {
+        from: from.name,
+        to: to.name,
+        commits: dropped.map((h) => h.commit),
+        dependencies: dropped.map((h) => h.number),
+        rebuilds,
+        maxRebuilds,
+        superseded,
+        actor: this.daemonId,
+      },
+      needsHuman: false,
+    });
+    return { kind: "warning", stage: from.name, message: `${why}; its work is discarded and it is built again from "${to.name}"` };
+  }
+
+  /** Resets the clone for a pending rebuild. Null to go on; else the entry to return. */
+  private async discardForRebuild(
+    run: RunToken,
+    ref: { cardId: string; number: number; stage: string },
+    stallTrack: string | null,
+    candidate: Candidate,
+    provider: GitCloneProvider,
+    handle: WorkspaceHandle,
+  ): Promise<TickEntry | null> {
+    try {
+      const tip = await provider.startPointTip(handle);
+      const previous = await provider.discardWork(handle, tip.commit);
+      await this.board.writeFenced(run, (tx) => {
+        tx.appendEvent({
+          cardId: ref.cardId,
+          kind: DEPENDENCY_REBUILT_EVENT,
+          payload: { stage: candidate.stage.name, workspace: handle.path, previous, base: tip.commit, actor: this.daemonId },
+          needsHuman: false,
+        });
+      });
+      return null;
+    } catch (err) {
+      if (err instanceof BoardStaleFenceError) return { kind: "fenced-out", ...ref, address: candidate.address, runId: null, reason: err.reason };
+      if (err instanceof WorkspaceError && err.reason === "fetch-failed") return this.fetchWait(run, ref, candidate.address, stallTrack, err.message);
+      return this.stallClaimed(run, ref, stallTrack, `the card's clone could not be reset for a rebuild: ${message(err)}`);
+    }
+  }
+
   // ── Parent reset ────────────────────────────────────────────────────────
 
   /** Under `parent_reset`, whether a parent's move made the card's work stale. */
@@ -4035,14 +4409,45 @@ class Engine implements TickEngine {
     // After a parent reset, the first run in each of the card's clones takes the updated start point, on any stage.
     const owes = preset.parentReset !== null && handle !== null && owesStartPoint(await this.board.listEvents({ cardId: card.cardId }), handle.path);
     let tookStartPoint = freshFromStartPoint;
+    // Set when this run has a conflicted merge to finish: the start point then stays due until a run finds it taken.
+    let leftMerge: Flight["leftMerge"] = null;
+    const gate = shippingGate(preset);
+    const clone = gate !== null && workspaceProvider instanceof GitCloneProvider ? workspaceProvider : null;
+    const events = clone === null ? [] : await this.board.listEvents({ cardId: card.cardId });
     // A queue merges the card's branch as it is, and a run sent back to resolve a conflict with its target merges that itself.
     const resolving = owes || stage.rebaseOnStart ? lastQueueEvent(await this.board.listEvents({ cardId: card.cardId }))?.conflict === true : false;
-    if (handle !== null && workspaceProvider !== null && (stage.rebaseOnStart || owes) && !freshFromStartPoint && executor.type !== "merge_queue" && !resolving) {
+    // From the gate on no more dependency work is taken in.
+    const takeDeps = clone !== null && stage.index < gate!.index && card.dependsOn.length > 0 && (stage.mergeDependencies === true || owes);
+    // A rebase would replay a dependency's commits as the card's own, so a card that ever took some merges instead.
+    const mergeStart = (stage.rebaseOnStart || owes) && events.some((e) => e.kind === DEPENDENCY_MERGED_EVENT);
+    // A rebuild resets the clone here, under the claim, before anything is merged or run in it.
+    if (
+      handle !== null &&
+      clone !== null &&
+      owesDiscard(events, handle.path) &&
+      providerKey(candidate.provider) === providerKey(preset.stages.find((s) => s.mergeDependencies)!.effectiveWorkspaceProvider)
+    ) {
+      const failed = await this.discardForRebuild(run, ref, stallTrack, candidate, clone, handle);
+      if (failed !== null) return failed;
+    }
+
+    if (handle !== null && clone !== null && executor.type !== "merge_queue" && (takeDeps || mergeStart)) {
+      const onConflict = executor.type === "script" ? "stall" : "note";
+      const merged = await this.mergeOnStart(run, ref, stallTrack, candidate, clone, handle, onConflict, takeDeps);
+      if (typeof merged !== "string" && "kind" in merged) return merged;
+      tookStartPoint = merged === "took";
+      if (merged !== "took") leftMerge = { ...merged, provider: clone, handle };
+    } else if (handle !== null && workspaceProvider !== null && (stage.rebaseOnStart || owes) && !freshFromStartPoint && executor.type !== "merge_queue" && !resolving) {
       // A script reads no note, so it stalls as `rebase_on_start` does.
       const onConflict = stage.rebaseOnStart || executor.type === "script" ? "stall" : "note";
       const rebased = await this.rebaseOnStart(run, ref, stallTrack, candidate, workspaceProvider, handle, notes, onConflict);
       if (typeof rebased !== "string") return rebased;
       tookStartPoint = rebased === "took";
+    }
+
+    if (handle !== null && clone !== null && stage.index >= gate!.index) {
+      const refused = await this.shipCheck(run, ref, stallTrack, candidate, clone, handle);
+      if (refused !== null) return refused;
     }
 
     if (handle !== null && workspaceProvider !== null && preset.boardFiles.length > 0) {
@@ -4068,6 +4473,11 @@ class Engine implements TickEngine {
         return this.stallClaimed(run, ref, stallTrack, "a merge_queue stage needs a git-clone workspace");
       }
       return this.launchQueued({ candidate, preset, run, executor, provider: workspaceProvider, handle, deadlineSecs, ttlMs });
+    }
+
+    if (leftMerge !== null) {
+      const failed = await this.leaveMerge(run, ref, stallTrack, candidate, leftMerge.provider, leftMerge.handle, notes, leftMerge);
+      if (failed !== null) return failed;
     }
 
     let briefing: string;
@@ -4164,6 +4574,7 @@ class Engine implements TickEngine {
       mode: candidate.mode,
       launched,
       briefingFile,
+      leftMerge,
       contextId,
       deadlineSecs,
       location,
@@ -4332,6 +4743,7 @@ class Engine implements TickEngine {
       mode: candidate.mode,
       launched,
       briefingFile: null,
+      leftMerge: null,
       contextId: null,
       deadlineSecs,
       location: null,
@@ -4413,6 +4825,12 @@ class Engine implements TickEngine {
     return provider;
   }
 
+  private async builtOnCommits(cardId: string): Promise<HeldCommit[]> {
+    const events = await this.board.listEvents({ cardId });
+    const dropped = rebuiltCommits(events);
+    return heldCommits(events).filter((h) => !dropped.has(h.commit));
+  }
+
   private async briefingInput(candidate: Candidate, executor: RosterExecutor, handle: WorkspaceHandle | null) {
     const { card, stage } = candidate;
     const dependencies: BriefingDependency[] = [];
@@ -4431,6 +4849,7 @@ class Engine implements TickEngine {
       logNotes: briefingLogNotes(await this.board.listEvents({ cardId: card.cardId, kinds: ["log-entry"] })),
       stageIntent: executor.stageIntent,
       workspace: handle?.path ?? null,
+      baseText: baseText(await this.builtOnCommits(card.cardId)),
       deliverableKinds: this.preset.deliverableKinds.map((k) => k.name),
       commitIdentityText: renderCommitIdentity(this.commitIdentity, candidate.provider.type === "git-clone" && this.commitIdentity !== null),
     };

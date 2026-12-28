@@ -1,3 +1,4 @@
+import type { HeldCommit } from "../dependencyMerge.js";
 import type { Card, Lease } from "../board/index.js";
 import type { Preset, Stage, WorkspaceProvider } from "../preset/index.js";
 import type { HostLimits, RunningDemand } from "../resources/fit.js";
@@ -93,6 +94,8 @@ export interface AdmissionFacts {
    * (machine-wide when the machine file is open), and the engine's now.
    */
   host: { facts: HostFacts; limits: HostLimits; running: readonly RunningDemand[]; now: number } | null;
+  /** By card id, what each card's branch holds of its dependencies' unmerged work (dependencyMerge.ts). */
+  held?: ReadonlyMap<string, readonly HeldCommit[]>;
 }
 
 /** A card in the way, as a wait names it. */

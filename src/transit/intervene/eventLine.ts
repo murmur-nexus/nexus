@@ -678,6 +678,32 @@ export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> =
       fields: fields(str(p.track), label("visit", num(p.visit)), parents.length > 0 && (parents.length === 1 ? "1 parent" : `${parents.length} parents`), commits.length > 0 && `at ${commits.join(", ")}`),
     };
   },
+  "dependency-merged": (p) => ({
+    fields: fields(str(p.stage), `card ${num(p.number) ?? "?"}`, label("at", str(p.commit)?.slice(0, 12) ?? null)),
+    actor: actorOf(p),
+  }),
+  "dependency-conflict": (p) => ({
+    fields: fields(
+      str(p.stage),
+      num(p.number) === null ? "start point" : `card ${num(p.number)}`,
+      label("at", str(p.commit)?.slice(0, 12) ?? null),
+      label("in", Array.isArray(p.paths) ? p.paths.map(String).join(", ") : null),
+    ),
+    actor: actorOf(p),
+  }),
+  "dependency-released": (p) => ({ fields: fields(str(p.how), label("commit", str(p.commit)?.slice(0, 12) ?? null)), actor: actorOf(p) }),
+  "dependency-rebuild": (p) => ({
+    fields: fields(
+      arrow(p.from, p.to, "none"),
+      label("without", Array.isArray(p.commits) ? p.commits.map((c) => String(c).slice(0, 12)).join(", ") : null),
+      num(p.rebuilds) !== null && `rebuild ${num(p.rebuilds)} of ${num(p.maxRebuilds) ?? "?"}`,
+    ),
+    actor: actorOf(p),
+  }),
+  "dependency-rebuilt": (p) => ({
+    fields: fields(str(p.stage), label("was", str(p.previous)?.slice(0, 12) ?? null), label("now", str(p.base)?.slice(0, 12) ?? null)),
+    actor: actorOf(p),
+  }),
   "card-parent-reset": (p) => {
     const parents = Array.isArray(p.parents) ? p.parents.filter(isRecord) : [];
     return {

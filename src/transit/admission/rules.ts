@@ -1,3 +1,4 @@
+import { dependencyNames, shippingGate } from "../dependencyMerge.js";
 import type { Card, CardField, Deliverable, Lease } from "../board/index.js";
 import { providerKey, type Preset, type SkipRule, type Stage } from "../preset/index.js";
 import {
@@ -253,6 +254,19 @@ function requiresFields(req: AdmissionRequest, facts: AdmissionFacts): Admission
  */
 function dependencies(req: AdmissionRequest, facts: AdmissionFacts): AdmissionWait | null {
   const { card, destination } = req;
+  // Past the shipping gate, only a run of the gate can show a held commit has landed.
+  const held_ = req.point === "enter" ? facts.held?.get(card.cardId) : undefined;
+  if (held_ !== undefined && held_.length > 0) {
+    const gate = shippingGate(facts.preset);
+    if (gate !== null && (destination.index > gate.index || isTerminalStage(facts.preset, destination.name))) {
+      return {
+        rule: "dependencies",
+        summary: `the card's branch holds unmerged commits of ${dependencyNames(held_)}`,
+        heldBy: byNumber(facts.cards.filter((c) => held_.some((h) => h.cardId === c.cardId))),
+        release: `when "${gate.name}" runs and finds them in the start point, or off the branch`,
+      };
+    }
+  }
   if (card.dependsOn.length === 0) return null;
   if (destination.depsMustReachTerminal && req.point === "enter") return null;
   const { preset } = facts;
@@ -402,6 +416,7 @@ export function touchLockHolders(
   const dependents = dependentsOf(facts.cards, card.cardId);
   const holders: Card[] = [];
   for (const other of facts.cards) {
+    if (preset.touchLock.passDependencies && card.dependsOn.includes(other.cardId)) continue;
     if (other.cardId === card.cardId || dependents.has(other.cardId) || !holdsTouchLock(preset, other, facts.holdings?.get(other.cardId))) continue;
     const index = indexOf(preset, other.stage);
     if (index === undefined || index < stageIndex) continue;
