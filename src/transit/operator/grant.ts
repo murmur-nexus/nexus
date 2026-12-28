@@ -26,6 +26,8 @@ export interface OperatorGrant {
   protect: readonly string[];
   /** The grant's board as written; null for the reference grant and the preset's. */
   board: string | null;
+  /** The preset's own rules for its operator, from `operator.guidance`; null elsewhere. */
+  guidance: string | null;
 }
 
 /** The grant as `.operator-init.json` records it, to report what changed on the next init. */
@@ -84,6 +86,7 @@ export function operatorGrantOf(preset: Preset): OperatorGrant | null {
     verbs: expand(written),
     protect: preset.stages.map((s) => s.name).filter((name) => guarded.has(name)),
     board: null,
+    guidance: block.guidance,
   };
 }
 
@@ -112,6 +115,7 @@ export function referenceGrant(protect: readonly string[]): OperatorGrant {
     verbs: expand(OPERATOR_VERBS),
     protect: [...protect],
     board: null,
+    guidance: null,
   };
 }
 
@@ -160,6 +164,7 @@ export function grantFromManifest(text: string): ManifestGrant {
       verbs: TABLE_ORDER.filter((v) => parsed.grant.verbs.has(v)),
       protect: [...parsed.grant.protect],
       board: parsed.grant.board,
+      guidance: null,
     },
   };
 }
