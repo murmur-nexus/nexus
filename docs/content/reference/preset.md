@@ -1546,9 +1546,12 @@ card's branch no longer holds them.
 
 ### When the preset is refused
 
-- No later stage sets `deps_must_reach_terminal`, or a merging stage comes after it.
+- No later stage sets `deps_must_reach_terminal` or is a `merge_queue` with
+  [`stack_dependencies`](#stacking), or a merging stage comes after the shipping stage.
 - The merging stages do not share one `git-clone` with `push: stage`, without `fetch: every_run`.
-- The shipping stage runs nothing, has `skip_if`, or it or a later stage uses another `git-clone`.
+- The shipping stage runs nothing, or it or a later stage uses another `git-clone`.
+- The shipping stage has `skip_if`, unless it is a `merge_queue` with
+  [`stack_dependencies`](#stacking).
 - A merging stage is `fan_out` or runs nothing.
 - `on_dropped_dependency: rebuild` is set and no stage sets `merge_dependencies`.
 
@@ -1563,7 +1566,8 @@ with no person. A commit the card holds, and `start_point` does not have, is dro
 
 - its card was removed from `depends_on` or deleted;
 - the branch that card last pushed no longer has it, as after it was sent back far enough to start
-  again from `start_point`.
+  again from `start_point`;
+- [`touch_lock.stack`](#stacking) added that card to `depends_on`, and it was archived.
 
 The pass that sees this:
 
@@ -1577,7 +1581,7 @@ The pass that sees this:
 A card is rebuilt at most `parent_reset.max_resets` times (3 without `parent_reset`), then stalls.
 Stalled, parked and blocked cards are left as they are until retried.
 
-A dependency that is archived and still in `depends_on` is cancelled, not dropped: the card is not
+Any other dependency that is archived and still in `depends_on` is cancelled, not dropped: the card is not
 rebuilt, and stalls at the shipping stage.
 
 The check follows git history. Code copied out of a commit by hand, or squashed into the card's own
@@ -2176,7 +2180,9 @@ Moving a card back later does not take its commit off the target.
 A card sent back with a conflict is not rebased by any stage's
 [`rebase_on_start`](#starting-each-clone-from-origin) until it is in the queue again: the run it
 returns to merges the target itself. On a stage with `merge_dependencies` that runs a model, nexus
-starts that merge for it. To stop a card going round for ever, set `max_rounds` on the
+merges `start_point` into the card's clone before the run, and a conflicting merge is left for the
+run to finish. The conflict is there when `start_point` has what `target` has: set
+[`fetch: true`](#starting-each-clone-from-origin) and make `start_point` name the `target` branch. To stop a card going round for ever, set `max_rounds` on the
 `rejected` exit.
 
 **A driver that stops** waits for the checks in flight and lands what passes. One that is killed
@@ -2239,6 +2245,8 @@ Before you turn it on:
 - One rejected card uses a reset of every card stacked on it. Keep `max_resets` at or above the
   `max_rounds` of the queue's `rejected` exit, or a stacked card stalls while the card ahead of it
   still has rounds left.
+- A card that has taken a dependency's commits, and that the queue's `skip_if` skips, cannot move
+  past the queue while that dependency has not landed.
 - A card is planned before the code it builds on exists. Tell the planning stage that this is
   expected, and tell the planning, building and reviewing stages that the card's own request decides
   the names of commands, their arguments and their output. Otherwise a plan makes up a substitute for
