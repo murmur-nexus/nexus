@@ -2530,12 +2530,12 @@ executable once installed.
 
 ```yaml
 name: preset-runtime-rust-sdlc
-version: 0.32.2
+version: 0.32.3
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
 runtime: preset
 requires:
   mur: 0.18.0
-  nexus: 0.11.0
+  nexus: 0.12.0
 ```
 
 The same package always gives the same bytes: the entries are sorted by name and dated 1980-01-01,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.3
+
+- **`requires.nexus` is `">=0.12.0"`** (was `>=0.11.0`). Two things came with nexus 0.12.0: a roster may hold one setting as its `model`, `effort` or `thinking`, which the model and effort settings of 0.32.2 use, and the packed summary lists the `question` of each setting. An older nexus refuses the roster, and refuses the archive as not matching its files.
+- **Upgrading:** install nexus 0.12.0 or later, install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files. No script, setting or roster changed.
+
 ## 0.32.2
 
 - **The package carries less than it runs.** `DESIGN.md` is no longer in the package: it moved to the maintainers' folder in the Nexus repository (`docs/design/`), so it is not installed on a board. The scripts lost 147 comment lines that only explained why a line is there; each script keeps its header and a one line description above each function. No script, manifest or roster changed in behavior.

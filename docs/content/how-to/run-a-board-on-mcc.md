@@ -165,7 +165,7 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       preset-runtime-rust-sdlc@0.32.2, 6 capsules
+  Preset       preset-runtime-rust-sdlc@0.32.3, 6 capsules
   Needs        mur >=0.18.0 and nexus >=0.11.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.
