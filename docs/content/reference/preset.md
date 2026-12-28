@@ -1931,8 +1931,9 @@ restart; got "merge"`.
 | `script` | `apply` and `reverse`: shell scripts run on the host in the card's workspace. `timeout_secs`. `purpose`: [what the script does](#what-a-script-is-for), in one line. `apply` exiting 0 is a success; exiting 99 sends the card back on a stage that [routes its refusal](#sending-a-card-back-from-a-script-stage); any other end stalls the card |
 | `merge_queue` | `target`, `check`, `precheck`, `timeout_secs`: see [Landing through a merge queue](#merge-queue) |
 
-A script runs outside any capsule, with your environment and credentials, so a preset is trusted
-like any code in the repository.
+A script, and a merge queue's `precheck` and `check`, run outside any capsule with your environment
+and credentials, so a preset is trusted like any code in the repository. A merge queue's `check`
+also runs the card's own code.
 
 ### What a script is for: `purpose` { #what-a-script-is-for }
 
@@ -1987,7 +1988,7 @@ The stage's [`concurrency`](#stage-keys) is the queue's depth, the number of car
 `2` when unset. The stage needs a `git-clone` [workspace](#workspace-providers) without
 `fetch: every_run`, and takes none of `rebase_on_start`, `commit_deliverables`, `produces`,
 `post_conditions`, `touches_from`, `release_workspace`, `remove_build_output`, `measure_effect` or
-`require_report`. A track cannot be a merge queue. git 2.38 or later is required.
+`require_report`, and no `to_chosen` exit. A track cannot be a merge queue. git 2.38 or later is required.
 With git 2.41 or later a merge follows the `.gitattributes` of the commit it merges onto, such as
 `merge=union`. A custom merge driver must be defined in your own or the system's git config.
 
@@ -2008,8 +2009,9 @@ joins only once that one has landed. Admission rules such as `touch_lock`, `requ
 only: a card that has passed, or failed, waits until every card ahead has landed or left.
 
 **Landing** pushes the tested commit to `target`, only if `target` is still the commit it was built
-on. When someone else has moved `target`, the queue is built and tested again. A push that origin
-refuses for any other reason stalls the card.
+on. When someone else has moved `target`, the queue is built and tested again. A push that fails
+for any other reason, such as a branch protection rule or an origin that cannot be reached, takes
+`on_outcome.failed`, else stalls the card.
 
 **Leaving the queue.** Every card behind one that leaves is tested again without it.
 
@@ -2027,9 +2029,10 @@ Moving a card back later does not take its commit off the target.
 `preset pack` refuses a preset with a `merge_queue` stage. A preset that uses the stage needs nexus
 0.13.0 or later: an older nexus refuses the executor type.
 
-A card sent back with a conflict is not rebased by the returning stage's
-[`rebase_on_start`](#starting-each-clone-from-origin): its run merges the target itself. Give a stage
-that cards return to a `max_rounds` on the exit if a card must not go round for ever.
+A card sent back with a conflict is not rebased by any stage's
+[`rebase_on_start`](#starting-each-clone-from-origin) until it is in the queue again: the run it
+returns to merges the target itself. To stop a card going round for ever, set `max_rounds` on the
+`rejected` exit.
 
 **A driver that stops** waits for the checks in flight and lands what passes. One that is killed
 leaves the target as it was; the next driver ends the old checks, and the cards are tested again.

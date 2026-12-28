@@ -43,7 +43,7 @@ show in [`nexus transit status`](../reference/cli.md#looking-at-cards) and
 
 | Limit | Set by | The card waits while |
 |---|---|---|
-| Stage | [`concurrency`](../reference/preset.md#stage-keys); 2 on a script stage that sets none | that many cards already run in the stage. A capsule or team stage that sets none has no stage limit; `concurrency: unlimited` turns it off on any stage |
+| Stage | [`concurrency`](../reference/preset.md#stage-keys); 2 on a script stage or a [merge queue](../reference/preset.md#merge-queue) that sets none | that many cards already run in the stage. A capsule or team stage that sets none has no stage limit; `concurrency: unlimited` turns it off on any stage |
 | Board | [`max_concurrent_capsules`](../reference/preset.md#top-level-keys) | the board's running capsules would pass it |
 | Machine count | [`--max-capsules <n>`](../reference/cli.md#running-the-board) | the capsules running on this machine, on every board, would pass it |
 | Memory | [`capacity.memory_reserve`](../reference/preset.md#capacity), default 1 GiB | the host's available memory, less the reserve and what running capsules may still grow to, is less than the run's expected peak. A run whose expected peak is not measured yet always starts when no capsule runs on the machine and memory is above the reserve |
@@ -52,8 +52,9 @@ show in [`nexus transit status`](../reference/cli.md#looking-at-cards) and
 
 The board and machine counts are off unless set, and so is the stage count on a capsule or team
 stage. Memory, CPU and spacing always apply to a
-capsule or team run. A script stage holds no capsule, so only `concurrency` holds it: 2 cards at
-once when the stage sets none, and the wait says `(concurrency, the default for a script stage)`.
+capsule or team run. A script stage or a merge queue holds no capsule, so only `concurrency` holds
+it: 2 cards at once when the stage sets none, and the wait says
+`(concurrency, the default for a script stage)`.
 
 Memory and CPU are counted across every Transit driver on this machine, on any board. A driver
 checks them again at the moment it claims the card, so two drivers cannot both take the last room.
