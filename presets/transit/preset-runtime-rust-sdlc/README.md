@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.32.2
+# preset-runtime-rust-sdlc 0.32.3
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -125,7 +125,7 @@ with tabs between the fields:
 
 ## What you need
 
-- `mur` from murmur v0.18.0 or later, and nexus 0.11.0 or later
+- `mur` from murmur v0.18.0 or later, and nexus 0.12.0 or later
 - rustup with `rustfmt` and `clippy`, `git`, `jq` and a C compiler
 - The system libraries the project links, such as `libseccomp-dev`. Name them in `apt_packages`
   ("System packages")
