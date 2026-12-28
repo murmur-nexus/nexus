@@ -1204,21 +1204,34 @@ class Validator {
   }
 
   /**
-   * `operator:` { verbs?, protect? }: the grant `operator init`
+   * `operator:` { verbs?, protect?, guidance? }: the grant `operator init`
    * writes, checked by the board tool's own grant rules (parseGrantRules), so a block
    * that loads is a grant the board tool accepts. One issue at most, at `operator.<key>`.
    */
   private operator(top: Scope, value: unknown): OperatorConfig | null {
     if (value === undefined || value === null) return null;
     if (!isObj(value)) {
-      this.add(top, ["operator"], `must be a mapping { verbs?, protect? }; got ${describe(value)}`);
+      this.add(top, ["operator"], `must be a mapping { verbs?, protect?, guidance? }; got ${describe(value)}`);
       return null;
     }
-    const keys = ["verbs", "protect"];
+    const keys = ["verbs", "protect", "guidance"];
     const before = this.sink.issues.length;
     this.checkKeys(top, ["operator"], value, keys);
     if (this.sink.issues.length > before) return null;
-    const rules = parseGrantRules(has(value, "verbs") ? value : { ...value, verbs: [...OPERATOR_VERBS] });
+    let guidance: string | null = null;
+    if (has(value, "guidance") && value.guidance !== null) {
+      if (typeof value.guidance !== "string" || value.guidance.trim() === "") {
+        this.add(top, ["operator", "guidance"], `guidance must be a non-blank string; got ${describe(value.guidance)}`);
+        return null;
+      }
+      if (value.guidance.length > 8000) {
+        this.add(top, ["operator", "guidance"], `guidance is ${value.guidance.length} characters; keep it to 8000`);
+        return null;
+      }
+      guidance = value.guidance.trim();
+    }
+    const { guidance: _guidance, ...grantKeys } = value;
+    const rules = parseGrantRules(has(grantKeys, "verbs") ? grantKeys : { ...grantKeys, verbs: [...OPERATOR_VERBS] });
     if (!rules.ok) {
       this.add(top, ["operator", rules.key], rules.message);
       return null;
@@ -1228,6 +1241,7 @@ class Validator {
     return {
       verbs: has(value, "verbs") ? list("verbs") : null,
       protect: list("protect"),
+      guidance,
     };
   }
 

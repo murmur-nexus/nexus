@@ -503,6 +503,8 @@ export interface OperatorConfig {
   verbs: string[] | null;
   /** `protect:` as written: stages added to the ones a person gates. */
   protect: string[];
+  /** `guidance:` as written: the board's own rules for its operator, which init writes into instructions.md; null when absent. */
+  guidance: string | null;
 }
 
 export interface Preset {

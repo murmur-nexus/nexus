@@ -290,7 +290,7 @@ write without one is refused.
 ## Protected stages
 
 ${protectSection}
-
+${v.grant.guidance === null ? "" : `\n## Rules for this board\n\nThe preset states these rules for you. They come before your own judgment.\n\n${v.grant.guidance}\n`}
 ## Your shell
 
 Your shell runs these programs, inside your work folder:
@@ -350,9 +350,9 @@ though it is protected; moving it forward out of ${code(first)} stays with a per
 }
 
 /** Step 5's sentence for a grant that holds `restart`, wrapped as the step's other lines. */
-const RESTART_STEP = ` When a card's pull request no longer rebases on the current main,
-   ${code("restart")} it at the stage that must redo the work; Nexus does not close
-   the pull request.`;
+const RESTART_STEP = ` When a card's work no longer fits the current main, or you changed its code,
+   ${code("restart")} it at the stage that must redo the work: ${code("retry")} runs the same stage again on
+   the old work.`;
 
 /** The verbs the escalation procedure names; a grant lacking any of them gets the caveat. */
 const ESCALATION_VERBS: readonly string[] = ["show", "logs", "log", "log add", "retry", "rerun"];

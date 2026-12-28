@@ -61,9 +61,9 @@ a card's workspace path. Your shell can write only inside your work folder.
 4. Record every repair you made outside a board command with `log add`,
    naming the card and what you did, before you retry.
 5. `retry` the card, or `rerun` it when the stage's work must start
-   over. When a card's pull request no longer rebases on the current main,
-   `restart` it at the stage that must redo the work; Nexus does not close
-   the pull request. Do this at most once per escalation item.
+   over. When a card's work no longer fits the current main, or you changed its code,
+   `restart` it at the stage that must redo the work: `retry` runs the same stage again on
+   the old work. Do this at most once per escalation item.
 6. When you cannot fix the item: `log add` your finding and the one question
    a person must answer, retry nothing further, and put that single question
    last, just before what needs the person. The item is already in the person's

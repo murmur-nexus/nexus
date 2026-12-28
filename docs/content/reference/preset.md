@@ -101,18 +101,22 @@ key is optional.
 operator:
   verbs: [read, retry, rerun, park, resolve, restart, add, dep, log add]
   protect: [Review]
+  guidance: |
+    Every card lands. Never skip a check or weaken a test.
+    After you change code, restart the card at Build.
 ```
 
 | Key | What it sets | Default |
 |---|---|---|
 | `verbs` | The [board tool verbs](cli.md#the-board-tool) the operator holds: verb names, or the groups `read`, `act` and `author`. A non-empty list | `read, retry, rerun, park, resolve, log add` |
 | `protect` | Stages of this preset added to the protected ones. The operator never moves a card into, forward out of or past a protected stage | none |
+| `guidance` | The board's own rules for its operator, as plain text of at most 8000 characters. Init writes it into the operator's `instructions.md` under "Rules for this board", before the operator's shell section | none |
 
 Every stage a person gates (`advance_on: manual` or `external_confirmation`, except the last
 stage) is always protected; `protect` can only add to them.
 
 A value the board tool would refuse, a key not listed, or a `protect` entry that is not a stage of
-this preset fails the preset, so `doctor`, `tick` and the other commands report it.
+this preset fails the preset, so `doctor`, `tick` and the other commands report it. A preset that sets `guidance` needs nexus 0.14.0 or later: an older nexus refuses the key.
 
 An edited block takes effect when you run `nexus transit operator init` again and restart the
 capsule. With the block, init refuses a `murmur.yaml` you edited to hold a different grant; see

@@ -484,9 +484,9 @@ test("49abd454: the bullets match the board tool's help both ways, and no text n
 test("314c17a9: a grant holding restart gets its row, step 5's sentence and a place among the move verbs; one without it renders as before", () => {
   const STEP =
     "5. `retry` the card, or `rerun` it when the stage's work must start\n" +
-    "   over. When a card's pull request no longer rebases on the current main,\n" +
-    "   `restart` it at the stage that must redo the work; Nexus does not close\n" +
-    "   the pull request. Do this at most once per escalation item.\n";
+    "   over. When a card's work no longer fits the current main, or you changed its code,\n" +
+    "   `restart` it at the stage that must redo the work: `retry` runs the same stage again on\n" +
+    "   the old work. Do this at most once per escalation item.\n";
   const PLAIN_STEP = "5. `retry` the card, or `rerun` it when the stage's work must start\n   over. Do this at most once per escalation item.\n";
   const ROW = BOARD_TOOL_WRITE_LINES.restart;
   assert.ok(ROW.includes("Nexus does not close the card's pull request"));
@@ -511,4 +511,11 @@ test("314c17a9: a grant holding restart gets its row, step 5's sentence and a pl
     assert.ok(!without.includes("`restart`"), without);
     assert.ok(!buildOperatorReadme(values("anthropic", { grant })).includes("`restart`"));
   }
+});
+
+test("a grant with guidance writes it as the board's rules before the shell section, and one without writes none", () => {
+  const plain = values("anthropic");
+  const withRules = buildOperatorInstructions({ ...plain, grant: { ...plain.grant, guidance: "Every card lands.\nNever skip a check." } });
+  assert.match(withRules, /## Protected stages\n[^]*\n## Rules for this board\n\nThe preset states these rules for you\. They come before your own judgment\.\n\nEvery card lands\.\nNever skip a check\.\n\n## Your shell/);
+  assert.doesNotMatch(buildOperatorInstructions(plain), /Rules for this board/);
 });

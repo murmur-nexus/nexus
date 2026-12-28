@@ -67,7 +67,7 @@ test("no block loads as operator: null; {} as nothing written", async () => {
   withOperator(p, null);
   assert.equal((await loadPreset(p.presetFile)).preset.operator, null);
   withOperator(p, {});
-  assert.deepEqual((await loadPreset(p.presetFile)).preset.operator, { verbs: null, protect: [] });
+  assert.deepEqual((await loadPreset(p.presetFile)).preset.operator, { verbs: null, protect: [], guidance: null });
 });
 
 test("valid blocks keep their values as written", async () => {
@@ -76,20 +76,21 @@ test("valid blocks keep their values as written", async () => {
   assert.deepEqual((await loadPreset(p.presetFile)).preset.operator, {
     verbs: ["read", "act", "dep", "add", "log add"],
     protect: [],
+    guidance: null,
   });
   withOperator(p, { protect: ["Review"] });
-  assert.deepEqual((await loadPreset(p.presetFile)).preset.operator, { verbs: null, protect: ["Review"] });
+  assert.deepEqual((await loadPreset(p.presetFile)).preset.operator, { verbs: null, protect: ["Review"], guidance: null });
 });
 
 test("each bad value is exactly one issue, its message parseGrant's for the same value", async () => {
   const p = project();
   const reference = [...OPERATOR_VERBS];
   const cases: { block: unknown; field: string; message: string }[] = [
-    { block: 3, field: "operator", message: "must be a mapping { verbs?, protect? }; got 3" },
+    { block: 3, field: "operator", message: "must be a mapping { verbs?, protect?, guidance? }; got 3" },
     {
       block: { verbs: ["read"], grant: ["all"] },
       field: "operator.grant",
-      message: 'unknown key "grant" (allowed: verbs, protect)',
+      message: 'unknown key "grant" (allowed: verbs, protect, guidance)',
     },
     { block: { verbs: [] }, field: "operator.verbs", message: grantMessage({ verbs: [] }) },
     { block: { verbs: ["merge"] }, field: "operator.verbs", message: grantMessage({ verbs: ["merge"] }) },

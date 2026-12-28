@@ -191,6 +191,20 @@ test("S4: protect: [] still writes every stage a person gates; no verbs means th
   assert.ok(lines.includes("protected stages: Intake, Review, Ship"));
 });
 
+test("the preset's guidance is written into the instructions as the board's rules; a blank one fails the preset", async () => {
+  const p = await project({ verbs: WIDE, guidance: "Every card lands.\nAfter you change code, restart the card at Build." });
+  await initOk(p);
+  const instructions = fs.readFileSync(path.join(p.ops, "instructions.md"), "utf8");
+  assert.match(instructions, /## Rules for this board\n\nThe preset states these rules for you\. They come before your own judgment\.\n\nEvery card lands\.\nAfter you change code, restart the card at Build\.\n\n## Your shell/);
+
+  const none = await project({ verbs: WIDE });
+  await initOk(none);
+  assert.doesNotMatch(fs.readFileSync(path.join(none.ops, "instructions.md"), "utf8"), /Rules for this board/);
+
+  const blank = await project({ verbs: WIDE, guidance: "   " });
+  await assert.rejects(loadPreset(blank.presetFile), /operator\.guidance|guidance must be a non-blank string/);
+});
+
 function readmeSection(readme: string, heading: string): string {
   const start = readme.indexOf(`## ${heading}\n`);
   assert.ok(start >= 0, `no ${heading} section`);
