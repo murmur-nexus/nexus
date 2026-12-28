@@ -85,7 +85,8 @@ export const TRANSIT_USAGE = `
              then the cards waiting on dependencies, on locks (the preset's touch_lock; complete cards
              waiting to enter a stage too) and on capacity, each with its wait; then the cards sent
              back by a script (a script stage that exits 99 with on_outcome.rejected.return_to), each
-             with the stage that refused it and its note; then each running
+             with the stage that refused it and its note; then the cards in each merge queue, each
+             with its position and what it waits for; then each running
              card, how long it has run, and the last progress its capsule reported. A driver's
              --max-capsules number is its own and is not visible here.
     needs    Everything that waits on a person, oldest first, each with a kind (stalled,
@@ -123,7 +124,8 @@ export const TRANSIT_USAGE = `
              summary) and recent events. --at <commit> shows the card as that commit held it, read only:
              running, workspace and admission are not kept in history. A resolved card that is still
              stalled gets a line naming the commands that move it on.
-    why      The one reason that holds the card: finished or archived, needs a person, running, a capsule
+    why      The one reason that holds the card: finished or archived, needs a person, in a merge queue
+             (its position and what it waits for), running, a capsule
              mur doctor does not call ready on a host (its address, capsule, host, first error and Fix:,
              from what the board recorded), waiting on a person, an admission wait; else that nothing
              does. Runs no mur and writes nothing. --json prints { card, reason }.

@@ -130,6 +130,11 @@ export type TickEntry =
        */
       verdict: { outcome: ReportOutcome; source: VerdictSource; guarded: boolean; deliverablesRefused?: boolean };
     })
+  /** A card at a merge_queue stage is not tested yet. */
+  | (CardRef & { kind: "queued"; address: string; reason: string })
+  /** A card's run at a merge_queue stage was stopped and its result dropped; it is tested again if it is still there. */
+  | (CardRef & { kind: "requeued"; address: string; reason: string })
+  | (CardRef & { kind: "landed"; address: string; target: string; commit: string })
   /** `to` is the address entered: a branch stage's default track included. */
   | (CardRef & { kind: "advanced"; to: string })
   /**
@@ -280,6 +285,8 @@ export const ACTIVE_KINDS: ReadonlySet<TickEntryKind> = new Set<TickEntryKind>([
   "confirmed",
   "timed-out",
   "dispatched",
+  "requeued",
+  "landed",
   "ended",
   "advanced",
   "bypassed",
@@ -405,6 +412,10 @@ function detail(entry: TickEntry): string {
             : "";
       return `${entry.branch} at ${entry.commit.slice(0, 12)} to ${entry.url}${how}`;
     }
+    case "landed":
+      return `${entry.commit.slice(0, 12)} is now ${entry.target}`;
+    case "queued":
+    case "requeued":
     case "parent-reset":
     case "waiting":
     case "skipped":

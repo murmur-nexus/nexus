@@ -2271,7 +2271,7 @@ no error line`, or `it did not start: <reason>`.
 
 | Command | What it does |
 |---|---|
-| `status [--json]` | [What needs you](#what-needs-you), as `needs` prints it; the idle cards whose dependencies hold them, under `waiting on dependencies`, each as `#<n> "<title>" (<stage>): dependencies: …` ([Waiting for dependencies](preset.md#waiting-for-dependencies)); the cards the [touch lock](preset.md#holding-back-cards-that-change-the-same-files) holds, under `waiting on locks`, each as `#<n> "<title>" (<stage>): touch-lock: …`, or `#<n> "<title>" (<stage>, to enter <next stage>): touch-lock: …` for a finished card waiting to move on; the cards waiting on capacity, under `waiting on capacity`, each as `#<n> "<title>" (<stage>): capacity: …`; the cards a script stage sent back, under [`sent back by a script`](#cards-sent-back-by-a-script); the cards running |
+| `status [--json]` | [What needs you](#what-needs-you), as `needs` prints it; the idle cards whose dependencies hold them, under `waiting on dependencies`, each as `#<n> "<title>" (<stage>): dependencies: …` ([Waiting for dependencies](preset.md#waiting-for-dependencies)); the cards the [touch lock](preset.md#holding-back-cards-that-change-the-same-files) holds, under `waiting on locks`, each as `#<n> "<title>" (<stage>): touch-lock: …`, or `#<n> "<title>" (<stage>, to enter <next stage>): touch-lock: …` for a finished card waiting to move on; the cards waiting on capacity, under `waiting on capacity`, each as `#<n> "<title>" (<stage>): capacity: …`; the cards a script stage sent back, under [`sent back by a script`](#cards-sent-back-by-a-script); the cards in each [merge queue](preset.md#merge-queue), under `merge queue`, each as `<stage>  <position>  card <n>  <state>: <why>`; the cards running |
 | `needs [--json]` | Everything that waits on a person, each with the commands that move it on. Writes nothing. See [below](#what-needs-you) |
 | `capacity [--json]` | What the host can carry, what Transit holds of it, and what each stage's runs reached of their limits. Reads only. See [below](#what-capacity-prints) |
 | `ls [--stage <name>] [--all] [--json]` | One line per card: number, stage, status, title |
@@ -2431,6 +2431,7 @@ names this card and carries no flag but `--yes` (and `--from-main` on `retry` an
 |---|---|
 | Archived, or at a finished stage | `archived <time>; nothing runs it`, or `finished at <stage>; nothing runs it` |
 | It needs a person | `needs a person since <time>:`, then each line of the reason |
+| It is in a [merge queue](preset.md#merge-queue) | `number <position> in the merge queue at <stage> (to <target>), <state>: <why>` |
 | It is running | `running at <stage or track> since <time>`, one line per run |
 | Its next stage or track runs a capsule that is not [ready](#which-capsules-can-start-on-this-host) | `held at <address>: <capsule> is refused on <host> (checked <time>)`, then mur doctor's first error, its `Fix:` line, and how many more errors there are |
 | It waits on a person, such as an `awaiting` or gated card | `waiting on a person: <what for>` |
@@ -2467,6 +2468,8 @@ card 1  Build  from Verify  2026-12-08 19:43 UTC  Change a test
 |---|---|
 | First line | The card's number, the stage it was sent back to, the script stage that refused it, when, and the title |
 | Indented lines | The note the refusal left, one line each, or `no note: it was cleared` once it is gone |
+
+A card that a [merge queue](preset.md#merge-queue) rejected is listed here too.
 
 The section is left out when no card is listed. A capsule's `return_to` is not listed here.
 
@@ -3588,6 +3591,7 @@ A key that ends in `_bytes` is in bytes, one that ends in `_percent` in percent 
 | `waitingOnLocks` | `{computed: true, cards: [...]}`, or `{computed: false, why}`. Each card: `card`, `track`, `point` (`dispatch` for an idle card waiting to start in its stage, `enter` for a finished card waiting to move on), `to` (the stage it waits for), `reason` (the wait as the text prints it), `rule` (`touch-lock`), `summary`, `release`, `paths` (its paths that overlap), `heldBy`: `[{cardId, number, title, stage, archived}]`, the cards holding the lock. `{computed: true, cards: []}` when the preset has no `touch_lock` |
 | `waitingOnCapacity` | `{computed: true, cards: [...]}`, or `{computed: false, why}`. Each card: `card`, `track`, `reason` (the wait as the text prints it), `rule`, `summary`, `release`, `ceiling` (`stage`, `project`, `machine`, `memory`, `cpu`, `spacing` or `null`), `heldBy`: `[{cardId, number, title, stage, archived}]` |
 | `running` | `[{card, address, since, ageMs, runId: RunIdJson \| null, output, progress}]`, by card number then address. `output` is a script's output file; `progress` is the text's progress words |
+| `mergeQueue` | `[{card, stage, target, position, state, why}]`, head first; `state` is `testing`, `tested` or `waiting`. Absent when no card is in a merge queue |
 | `sentBack` | `[{card, stage, from, at, scriptId, note}]`, by card number: the [cards a script sent back](#cards-sent-back-by-a-script). `stage` is where it was sent, `from` the script stage, `scriptId` the refusing run's id, `note` the note or `null` once it is gone. The last key |
 
 `waitingOnDependencies`, `waitingOnLocks` and `waitingOnCapacity` are `{computed: false}` when the text prints `not computed`, and also when idle
@@ -3696,6 +3700,7 @@ keys of `reason` depend on it:
 | `archived` | `at` |
 | `finished` | `stage` |
 | `needs-person` | `since`, `reason` (every line) |
+| `merge-queue` | `stage`, `target`, `position`, `state`, `why` |
 | `running` | `runs`: `{address, since}` per run |
 | `unready` | `holds`: one per held stage or track, `{address, capsule, host, verdict, checkedAt, errors, reason}`. `verdict` is `refused` or `unchecked`; `errors` are mur doctor's, each `{code, block, subject, message, fix}`; `reason` says why an `unchecked` capsule was not checked, else `null` |
 | `waiting-on-person` | `detail` |

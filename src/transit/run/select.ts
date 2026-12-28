@@ -2,6 +2,7 @@ import { countVisits, type Card, type Lease, type Report, type VisitCounts } fro
 import {
   addressOf,
   type Executor,
+  type MergeQueueExecutor,
   type Preset,
   type RosterExecutor,
   type ScriptExecutor,
@@ -29,7 +30,7 @@ export interface Candidate {
   address: string;
   mode: RunMode;
   /** A mur roster, or a script on a stage or a track. */
-  executor: (RosterExecutor & { roster: RunnableRoster }) | ScriptExecutor;
+  executor: (RosterExecutor & { roster: RunnableRoster }) | ScriptExecutor | MergeQueueExecutor;
   /** The track's effective workspace provider, or the stage's. */
   provider: WorkspaceProvider;
   /** The card's visit to `stage` this run belongs to. */

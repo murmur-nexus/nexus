@@ -93,7 +93,7 @@ interface AddressProfiles {
 async function addressProfiles(board: BoardService, preset: Preset): Promise<AddressProfiles[]> {
   const out: AddressProfiles[] = [];
   for (const { stage, address, executor } of addresses(preset)) {
-    if (executor.type === "script") {
+    if (executor.type !== "roster") {
       out.push({ stage, address, capsule: null });
       continue;
     }

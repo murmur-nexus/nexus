@@ -211,6 +211,8 @@ test("Transit's own kinds are exactly these, the intervention kinds included (fc
       "memory-raised",
       // 4d43ab84: what a session reached of its limits could not be read from its trace.
       "limits-not-read",
+      // What a merge_queue stage did with a card.
+      "merge-queue",
     ],
   );
   assert.ok((EXECUTION_EVENT_KINDS as readonly string[]).includes("card-reversed"));

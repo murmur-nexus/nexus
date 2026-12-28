@@ -69,8 +69,8 @@ function workOf(preset: Preset | null, stageName: string): string {
 type RunKind = "script" | "team" | "mixed";
 
 function executorKind(e: Executor): Exclude<RunKind, "mixed"> {
-  if (e.type === "script") return "script";
-  return "team";
+  if (e.type === "roster") return "team";
+  return "script";
 }
 
 /** What runs at the stage: one kind when every executor there is of it, else `mixed` (also with no preset or an unknown stage). */

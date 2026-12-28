@@ -435,6 +435,11 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
       earlierScripts.push({ ...earlier, templated: templatedOf(earlier).templated });
       continue;
     }
+    if (executor.type === "merge_queue") {
+      // The summary has no place for its commands, and one that left them out would not say what runs on the host.
+      problems.add(`${pkg.preset}: ${field}: a preset with a merge_queue stage cannot be packaged`);
+      continue;
+    }
     if (executor.type !== "roster") continue;
     const roster = isMapping(executor.roster) ? executor.roster.path : executor.roster;
     if (typeof roster !== "string") continue;

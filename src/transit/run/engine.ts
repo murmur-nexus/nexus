@@ -56,6 +56,7 @@ import {
   skipRulePayload,
   renderUnblockCommand,
   type ConfirmCheck,
+  type MergeQueueExecutor,
   type Preset,
   type RosterExecutor,
   type ScriptExecutor,
@@ -123,6 +124,21 @@ import {
   type Judged,
 } from "./parentPins.js";
 import { currentTrack } from "./addressing.js";
+import {
+  enteredAt,
+  inQueueOrder,
+  isPast,
+  landCandidate,
+  landedBefore,
+  lastQueueEvent,
+  MERGE_QUEUE_EVENT,
+  mergeQueueOf,
+  prepareCandidate,
+  QUEUE_CHECK_SCRIPT,
+  QUEUE_TARGET_REF,
+  removeRunDir,
+  type Prepared,
+} from "./mergeQueue.js";
 import { cardWorkspacePaths, goneRequiredPath, requiredKinds } from "./deliverableFiles.js";
 import { chainBelow } from "./queueOrder.js";
 import { demandFor, gatherAdmissionFacts, promotionOf, reservationFor, WorkspaceHolders, type ChosenBy, type Promotion } from "./admit.js";
@@ -254,6 +270,9 @@ export const RECONCILE_TTL_MS = 60_000;
 export const SWEEP_LEASE_MS = 30 * 60_000;
 
 const RESULT_SUMMARY_MAX = 2000;
+
+/** How often `drain` looks at a merge queue while its checks run. */
+const QUEUE_POLL_MS = 1000;
 /** The origin of the stage note a parent reset leaves. */
 const PARENT_RESET_NOTE = "parent-reset";
 const BRIEFING_DIR = "nexus-transit-briefings";
@@ -437,6 +456,19 @@ interface Flight {
    * the removal, and a write that is retried does not remove again.
    */
   sweeping?: PendingSweep;
+  /** A merge_queue run's place in its queue; null for every other run. */
+  queue: QueueSlot | null;
+}
+
+/** What a merge_queue run was built from, and how far its result has got. */
+interface QueueSlot {
+  prepared: Prepared;
+  /** The run has ended behind another card, and its `tested` event is written. */
+  held: boolean;
+  /** Set once the run is at the head of its queue and its result is decided: whether the target now holds its work. */
+  landed: boolean | null;
+  /** Why the target refused the push; the run is then a failure. */
+  refused: string | null;
 }
 
 /** A run the kernel killed a process of at its memory limit, and which signal saw it. */
@@ -811,6 +843,8 @@ class Engine implements TickEngine {
   private readonly presetLibrary: string | null;
   /** The cap gate of the dispatch pass in progress; null outside one, and without a cap. */
   private capGate: CapGate | null = null;
+  /** Per merge_queue stage, the card this dispatch pass left waiting at the queue's tail: nothing passes it. */
+  private readonly queueDeferred = new Map<string, number>();
 
   constructor(opts: TickEngineOptions, boardId: string, daemonId: string) {
     this.board = opts.board;
@@ -881,12 +915,13 @@ class Engine implements TickEngine {
       contextId: f.contextId,
       deadlineSecs: f.deadlineSecs,
       ended: f.launched.ended,
-      done: f.end !== null,
+      done: f.end !== null && f.queue?.held !== true,
     }));
   }
 
   whenAnyRunEnds(): Promise<void> {
-    const flights = [...this.flights.values()];
+    // A run held behind another in its merge queue has ended and waits; only the others can change anything.
+    const flights = [...this.flights.values()].filter((f) => f.queue?.held !== true);
     if (flights.length === 0) return new Promise<void>(() => undefined);
     // An ended run whose effect is being measured, or whose build output is being removed, is ready again once that settles.
     return Promise.race(flights.map((f) => pendingWork(f) ?? f.launched.ended.then(() => undefined)));
@@ -907,9 +942,18 @@ class Engine implements TickEngine {
   }
 
   async drain(): Promise<TickReport> {
+    const entries: TickEntry[] = [];
+    // A merge queue's leases are renewed, and its cards watched, while its runs go on.
+    while ([...this.flights.values()].some((f) => f.queue !== null)) {
+      let waited: NodeJS.Timeout | undefined;
+      await Promise.race([this.whenAnyRunEnds(), new Promise<void>((resolve) => (waited = setTimeout(resolve, QUEUE_POLL_MS)))]);
+      clearTimeout(waited);
+      await this.resolveIdentity();
+      entries.push(...(await this.reap()));
+    }
     await Promise.all([...this.flights.values()].map((f) => f.launched.ended));
     await this.resolveIdentity();
-    const entries = await this.reap();
+    entries.push(...(await this.reap()));
     // A run whose effect that reap began measuring, or whose build output it began removing, writes its result
     // once that settles (it may have already). One run can have both, one after the other.
     for (;;) {
@@ -1019,6 +1063,25 @@ class Engine implements TickEngine {
       const runId = runIdText(lease);
       const stopped = stops[i]!;
       const stop: ReconcileStop = stopped === null ? "no-run-id" : stopped.state;
+      // A queue run changes nothing until it lands, and a landing is found again: the card stays in its queue.
+      const queued = this.preset.stages.find((s) => s.name === lease.track);
+      if (queued !== undefined && mergeQueueOf(queued) !== null && stop !== "not-stopped") {
+        const card = await this.board.findCard({ cardId: lease.cardId });
+        if (card !== null && leaseLeftCardRunning(card, lease)) {
+          const reason = "the transit driver restarted while its merge queue run was in flight; it is tested again";
+          await this.board.write((tx) =>
+            tx.appendEvent({
+              cardId: lease.cardId,
+              kind: MERGE_QUEUE_EVENT,
+              payload: { state: "requeued", stage: queued.name, reason, actor: this.daemonId },
+              needsHuman: false,
+            }),
+          );
+          await this.board.release(run);
+          entries.push({ kind: "requeued", cardId: card.cardId, number: card.number, stage: card.stage, address: lease.track, reason });
+          continue;
+        }
+      }
       const reason =
         lease.scriptId !== null
           ? `the transit driver restarted while script ${lease.scriptId} was in flight (fence ${lease.fence}); it was not resumed: ${stopped.lines[0]}`
@@ -1096,12 +1159,374 @@ class Engine implements TickEngine {
   private async reap(): Promise<TickEntry[]> {
     const entries: TickEntry[] = [];
     for (const flight of [...this.flights.values()]) {
+      if (flight.queue !== null) continue;
       const end = flight.end ?? (await settledEnd(flight.launched.ended));
       if (end === NOT_YET) continue;
       flight.end = end;
       entries.push(...(await this.reapOne(flight, end)));
     }
+    entries.push(...(await this.reapQueues()));
     return entries;
+  }
+
+  // ── Merge queue ─────────────────────────────────────────────────────────
+
+  /** The runs of the merge_queue stage `stage`, in queue order: the order they were launched in, head first. */
+  private queueAt(stage: string): Flight[] {
+    return [...this.flights.values()].filter((f) => f.queue !== null && f.stage.name === stage);
+  }
+
+  /**
+   * For each queue: drops the first run whose card no longer stands where it was,
+   * and every run behind it; then applies results from the head, one at a time,
+   * landing each that passed. A card that does not land takes the runs behind it
+   * with it, since their candidates hold its work.
+   */
+  private async reapQueues(): Promise<TickEntry[]> {
+    const entries: TickEntry[] = [];
+    const stages = new Set([...this.flights.values()].filter((f) => f.queue !== null).map((f) => f.stage.name));
+    for (const stage of stages) {
+      let chain = this.queueAt(stage);
+      for (const [i, flight] of chain.entries()) {
+        const gone = await this.leftQueue(flight);
+        if (gone === null) continue;
+        entries.push(...(await this.requeue([flight], gone, "left")));
+        entries.push(...(await this.requeue(chain.slice(i + 1), `card ${flight.number} ahead of it left the queue`)));
+        chain = chain.slice(0, i);
+        break;
+      }
+      for (const flight of chain) {
+        const end = flight.end ?? (await settledEnd(flight.launched.ended));
+        if (end !== NOT_YET) flight.end = end;
+      }
+      while (chain.length > 0) {
+        const head = chain[0];
+        const slot = head.queue!;
+        if (head.end === null) break;
+        if (slot.landed === null) {
+          const passed = head.end.exitCode === 0 && head.end.stoppedByTransit === null;
+          slot.landed = false;
+          if (passed && slot.prepared.kind === "ready") {
+            // The pushes of the cards ahead took time: a person may have moved this one meanwhile.
+            const gone = await this.leftQueue(head);
+            if (gone !== null) {
+              slot.landed = null;
+              entries.push(...(await this.requeue([head], gone, "left")));
+              entries.push(...(await this.requeue(chain.slice(1), `card ${head.number} ahead of it left the queue`)));
+              chain = [];
+              break;
+            }
+            const landing = await landCandidate(slot.prepared);
+            if (landing.kind === "moved") {
+              slot.landed = null;
+              entries.push(...(await this.requeue(chain, `${slot.prepared.target} moved while the card was tested`)));
+              chain = [];
+              break;
+            }
+            if (landing.kind === "refused") slot.refused = landing.reason;
+            else slot.landed = true;
+          } else if (passed && slot.prepared.kind === "contained") {
+            slot.landed = await this.containedByQueue(head.cardId, slot.prepared);
+          }
+        }
+        entries.push(...(await this.reapOne(head, head.end)));
+        if (this.flights.has(head.key)) break;
+        chain = chain.slice(1);
+        removeRunDir(slot.prepared.runDir);
+        if (!slot.landed) {
+          const conflict = slot.prepared.kind === "conflict";
+          await this.board.write((tx) =>
+            tx.appendEvent({
+              cardId: head.cardId,
+              kind: MERGE_QUEUE_EVENT,
+              payload: { state: "left", stage, target: slot.prepared.target, reason: "it did not land", ...(conflict ? { conflict } : {}), actor: this.daemonId },
+              needsHuman: false,
+            }),
+          );
+          entries.push(...(await this.requeue(chain, `card ${head.number} ahead of it left the queue`)));
+          chain = [];
+          break;
+        }
+        const commit = slot.prepared.kind === "ready" ? slot.prepared.candidate : slot.prepared.tip;
+        await this.board.write((tx) =>
+          tx.appendEvent({
+            cardId: head.cardId,
+            kind: MERGE_QUEUE_EVENT,
+            payload: { state: "landed", stage, target: slot.prepared.target, commit, actor: this.daemonId },
+            needsHuman: false,
+          }),
+        );
+        entries.push({ kind: "landed", cardId: head.cardId, number: head.number, stage, address: head.run.track, target: slot.prepared.target, commit });
+      }
+      for (const [i, flight] of chain.entries()) {
+        const slot = flight.queue!;
+        if (flight.end === null || slot.held || i === 0) continue;
+        slot.held = true;
+        await this.board.write((tx) =>
+          tx.appendEvent({
+            cardId: flight.cardId,
+            kind: MERGE_QUEUE_EVENT,
+            payload: { state: "tested", stage, target: slot.prepared.target, fence: flight.run.fence, ahead: chain[i - 1].number, actor: this.daemonId },
+            needsHuman: false,
+          }),
+        );
+      }
+    }
+    return entries;
+  }
+
+  /**
+   * Why `flight` no longer stands in its queue, or null while it does; renews its
+   * lease. A card a person moved, stopped or parked, one whose lease is gone, and
+   * one given a dependency that has not landed has left. (Admission keeps a card
+   * out of a stage's runs until its dependencies are past the stage.)
+   */
+  private async leftQueue(flight: Flight): Promise<string | null> {
+    const held = await this.board.heartbeat(flight.run, flight.deadlineSecs * 1000 + this.leaseGraceMs);
+    if (!held.held) return "its run lost its lease";
+    const stands = await this.board.write((tx) => {
+      const now = tx.getCard(flight.cardId);
+      if (now === null || now.archivedAt !== null || now.status !== "idle" || now.stage !== flight.stage.name) return false;
+      return countVisits(now, tx.listTransitions(flight.cardId)).current.visit === flight.visit && !this.staleWork(tx, now);
+    });
+    if (!stands) return "it is no longer where its run found it";
+    for (const id of await this.board.listDependencies(flight.cardId)) {
+      const dep = await this.board.findCard({ cardId: id });
+      if (dep !== null && dep.archivedAt === null && !isPast(this.preset, flight.stage, dep)) {
+        return `it depends on card ${dep.number}, which has not landed`;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Whether the target holds the card's work because this queue put it there: a
+   * candidate built for the card is in the target (a push whose result was never
+   * written). A branch that simply holds nothing new has not landed anything.
+   */
+  private async containedByQueue(cardId: string, prepared: Prepared): Promise<boolean> {
+    for (const event of await this.board.listEvents({ cardId, kinds: [MERGE_QUEUE_EVENT] })) {
+      const { candidate } = event.payload as { candidate?: unknown };
+      if (typeof candidate === "string" && (await landedBefore(prepared.repo, candidate, prepared.tip))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Ends each run, drops its result and releases its lease. The card is left as
+   * it is: still in the queue's stage it is tested again.
+   */
+  private async requeue(flights: readonly Flight[], reason: string, state: "requeued" | "left" = "requeued"): Promise<TickEntry[]> {
+    const entries: TickEntry[] = [];
+    for (const flight of flights) {
+      await flight.launched.stop();
+      const end = await flight.launched.ended;
+      const slot = flight.queue!;
+      removeRunDir(slot.prepared.runDir);
+      await this.board.write((tx) => {
+        if (tx.getCard(flight.cardId) === null) return;
+        tx.appendEvent({
+          cardId: flight.cardId,
+          kind: "script-done",
+          payload: {
+            track: flight.run.track,
+            fence: flight.run.fence,
+            ...runColumns(flight.launched.runId),
+            exitCode: end.exitCode,
+            signal: end.signal,
+            stoppedByTransit: end.stoppedByTransit,
+            endedAt: end.endedAt,
+          },
+        });
+        tx.appendEvent({
+          cardId: flight.cardId,
+          kind: MERGE_QUEUE_EVENT,
+          payload: { state, stage: flight.stage.name, target: slot.prepared.target, reason, actor: this.daemonId },
+          needsHuman: false,
+        });
+      });
+      this.forget(flight);
+      await this.board.release(flight.run);
+      entries.push({ kind: "requeued", cardId: flight.cardId, number: flight.number, stage: flight.stage.name, address: flight.run.track, reason });
+    }
+    return entries;
+  }
+
+  /** A card at a queue's stage that is not tested yet: the entry, and an event when the reason is new. */
+  private async queued(ref: CardRef, address: string, target: string, reason: string): Promise<TickEntry> {
+    const last = lastQueueEvent(await this.board.listEvents({ cardId: ref.cardId, kinds: [MERGE_QUEUE_EVENT] }));
+    if (last?.state !== "waiting" || last.reason !== reason) {
+      await this.board.write((tx) =>
+        tx.appendEvent({
+          cardId: ref.cardId,
+          kind: MERGE_QUEUE_EVENT,
+          payload: { state: "waiting", stage: ref.stage, target, reason, actor: this.daemonId },
+          needsHuman: false,
+        }),
+      );
+    }
+    return { kind: "queued", ...ref, address, reason };
+  }
+
+  /** Why a card may not join its queue now, or null. */
+  private async queueHold(candidate: Candidate, live: readonly Lease[]): Promise<string | null> {
+    const { stage } = candidate;
+    const chain = this.queueAt(stage.name);
+    const behind = this.queueDeferred.get(stage.name);
+    if (behind !== undefined) return `waits behind card ${behind}, which is tested once the cards ahead of it have landed`;
+    // A run that has already failed leaves the queue, so anything built behind it now would be thrown away.
+    const failed = chain.find((f) => f.queue!.prepared.kind === "conflict" || (f.end !== null && (f.end.exitCode !== 0 || f.end.stoppedByTransit !== null)));
+    if (failed !== undefined) return `waits for card ${failed.number}, which did not pass, to leave the queue`;
+    if (live.some((l) => l.track === stage.name && !chain.some((f) => f.cardId === l.cardId))) {
+      return "waits for a run this driver did not launch to end";
+    }
+    return null;
+  }
+
+  /** `candidates` with each merge_queue stage's cards in the order they join it. */
+  private async queueOrdered(candidates: readonly Candidate[]): Promise<Candidate[]> {
+    const out = [...candidates];
+    for (const stage of this.preset.stages) {
+      if (mergeQueueOf(stage) === null) continue;
+      const places = out.flatMap((c, i) => (c.stage.name === stage.name ? [i] : []));
+      if (places.length < 2) continue;
+      const entered = new Map<string, number>();
+      for (const i of places) entered.set(out[i].card.cardId, enteredAt(out[i].card, await this.board.listTransitions(out[i].card.cardId)));
+      const ordered = inQueueOrder(places.map((i) => out[i]), (c) => c.card, entered);
+      for (const [n, i] of places.entries()) out[i] = ordered[n];
+    }
+    return out;
+  }
+
+  /**
+   * Builds the card's candidate behind the queue and starts its check, from a
+   * claimed and provisioned key. A card that conflicts with the target is run as
+   * a failure at once; one that conflicts only with cards ahead of it waits.
+   */
+  private async launchQueued(input: {
+    candidate: Candidate;
+    preset: Preset;
+    run: RunToken;
+    executor: MergeQueueExecutor;
+    provider: WorkspaceProvider;
+    handle: WorkspaceHandle;
+    deadlineSecs: number;
+    ttlMs: number;
+  }): Promise<TickEntry> {
+    const { candidate, run, executor, provider, handle } = input;
+    const { card, stage, address } = candidate;
+    const ref = { cardId: card.cardId, number: card.number, stage: stage.name };
+    const ahead = this.queueAt(stage.name).at(-1);
+    let prepared: Prepared;
+    try {
+      const built = ahead?.queue!.prepared;
+      prepared = await prepareCandidate({
+        provider,
+        handle,
+        target: executor.target,
+        card,
+        ahead: built === undefined ? null : built.kind === "ready" ? built.candidate : built.base,
+        fence: run.fence,
+        identity: this.commitIdentity,
+      });
+      if (prepared.kind === "conflict" && ahead === undefined) {
+        await provider.importRef!(handle, prepared.repo, `refs/nexus-transit/target/${card.cardId}`, QUEUE_TARGET_REF);
+      }
+    } catch (err) {
+      if (err instanceof WorkspaceError && err.reason === "fetch-failed") return this.fetchWait(run, ref, address, null, err.message);
+      return this.stallClaimed(run, ref, null, `the merge candidate could not be built: ${message(err)}`);
+    }
+    if (prepared.kind === "conflict" && ahead !== undefined) {
+      await this.board.release(run);
+      this.queueDeferred.set(stage.name, card.number);
+      return this.queued(ref, address, executor.target, `conflicts with the cards ahead of it in ${prepared.paths.join(", ")}; it is tried again once they have landed`);
+    }
+
+    const script =
+      prepared.kind === "ready" ? QUEUE_CHECK_SCRIPT : prepared.kind === "conflict" ? 'printf "%s\\n" "$TRANSIT_CONFLICT" >&2; exit 1' : "exit 0";
+    const env: NodeJS.ProcessEnv = {
+      TRANSIT_CHECK: executor.check,
+      TRANSIT_PRECHECK: executor.precheck ?? "",
+      TRANSIT_CANDIDATE_DIR: prepared.runDir ?? "",
+      TRANSIT_CANDIDATE: prepared.kind === "ready" ? prepared.candidate : "",
+      TRANSIT_BASE_COMMIT: prepared.base,
+      TRANSIT_TARGET_COMMIT: prepared.tip,
+      TRANSIT_CONFLICT:
+        prepared.kind === "conflict"
+          ? `the card does not merge into ${executor.target} at ${prepared.tip}: conflicts in ${prepared.paths.join(", ")}. ` +
+            `That commit is in the card's clone as ${QUEUE_TARGET_REF}: merge it (git merge ${QUEUE_TARGET_REF}), resolve and commit.`
+          : "",
+    };
+    const entry = await this.launchScript({
+      candidate,
+      preset: input.preset,
+      run,
+      executor: { type: "script", apply: script, reverse: "", timeoutSecs: executor.timeoutSecs },
+      handle,
+      deadlineSecs: input.deadlineSecs,
+      ttlMs: input.ttlMs,
+      env,
+      queue: { prepared, held: false, landed: null, refused: null },
+    });
+    if (entry.kind !== "dispatched") {
+      removeRunDir(prepared.runDir);
+      return entry;
+    }
+    await this.board.write((tx) =>
+      tx.appendEvent({
+        cardId: card.cardId,
+        kind: MERGE_QUEUE_EVENT,
+        payload: {
+          state: "entered",
+          stage: stage.name,
+          target: executor.target,
+          fence: run.fence,
+          base: prepared.base,
+          head: prepared.head,
+          ...(prepared.kind === "ready" ? { candidate: prepared.candidate } : {}),
+          ...(prepared.kind === "conflict" ? { conflict: true } : {}),
+          ...(ahead === undefined ? {} : { ahead: ahead.number }),
+          actor: this.daemonId,
+        },
+        needsHuman: false,
+      }),
+    );
+    return entry;
+  }
+
+  /** The verdict of a queue run, from how its check ended and what the target then took. */
+  private async judgeQueued(flight: Flight, id: string, end: RunEnd): Promise<RunJudgement> {
+    const slot = flight.queue!;
+    const { stage } = flight;
+    const judged = judgeScript({ scriptId: id, stage: stage.name, end, deadlineSecs: flight.deadlineSecs, outputFile: flight.scriptOutput! });
+    const { target } = slot.prepared;
+    const where = `its output is in ${flight.scriptOutput}`;
+    let outcome: ReportOutcome;
+    let summary: string;
+    if (slot.landed === true) {
+      outcome = "success";
+      summary = `passed the merge queue and is in ${target}; ${where}`;
+    } else if (slot.refused !== null) {
+      outcome = "failed";
+      summary = `passed its check, but ${target} refused the push: ${slot.refused}`;
+    } else if (end.stoppedByTransit !== null) {
+      outcome = "failed";
+      summary = judged.summary;
+    } else if (end.exitCode === 0) {
+      outcome = "failed";
+      summary = `the card's branch holds nothing that is not already in ${target}, so there is nothing to land; was the work committed?`;
+    } else {
+      outcome = "rejected";
+      const conflict = slot.prepared.kind === "conflict";
+      summary = `${conflict ? "conflicts with" : "did not pass the merge queue for"} ${target}${end.firstError === null ? "" : `: ${end.firstError}`}; ${where}`;
+    }
+    const verdict: RunVerdict = { outcome, source: "script", summary, reported: null, postConditions: null };
+    const back = exitFor({ stage, track: null }, outcome);
+    const notes =
+      outcome === "success" || back?.kind !== "route"
+        ? []
+        : [{ stage: back.to.stage, body: `${summary}\n${await readRefusalNote(flight.scriptOutput!, stage.name)}` }];
+    return { read: null, verdict, attachments: { deliverables: [], notes, dropped: [] }, scriptDeliverables: null, touches: null };
   }
 
   /**
@@ -1113,6 +1538,7 @@ class Engine implements TickEngine {
    */
   private async judge(flight: Flight, id: string, end: RunEnd): Promise<RunJudgement> {
     const { stage } = flight;
+    if (flight.queue !== null) return this.judgeQueued(flight, id, end);
     if (flight.scriptOutput !== null) {
       // A script stage (not a script track) whose rejected exit routes takes its refusal exit as that outcome.
       const back = flight.track === null ? exitFor({ stage, track: null }, "rejected") : undefined;
@@ -1843,7 +2269,8 @@ class Engine implements TickEngine {
    * or failure is an entry, never a throw, and never changes the verdict.
    */
   private async publish(flight: Flight, end: RunEnd, attachments: ReportAttachments): Promise<TickEntry[]> {
-    if (end.stoppedByTransit === "stop") return [];
+    // A queue run leaves the card's branch as it was tested.
+    if (end.stoppedByTransit === "stop" || flight.queue !== null) return [];
     const address = flight.run.track;
     const stageName = flight.stage.name;
     let provider: WorkspaceProvider | null;
@@ -3222,7 +3649,10 @@ class Engine implements TickEngine {
   private async dispatch(entries: TickEntry[]): Promise<void> {
     const input = await readSelectInput(this.board, this.preset);
     const { live, reports } = input;
-    const { candidates, skipped } = selectCandidates(input);
+    const selected = selectCandidates(input);
+    const { skipped } = selected;
+    const candidates = await this.queueOrdered(selected.candidates);
+    this.queueDeferred.clear();
     for (const s of skipped) entries.push({ kind: "skipped", cardId: s.card.cardId, number: s.card.number, stage: s.stage, reason: s.reason });
     // The board's cap, read once per pass; no cap.json, no gate.
     this.capGate = null;
@@ -3261,6 +3691,14 @@ class Engine implements TickEngine {
         const hold = this.readiness.holdFor(candidate.address);
         if (hold !== null) {
           entries.push({ kind: "unready", ...ref, address: candidate.address, capsule: hold.capsule, verdict: hold.verdict, host: hold.host, reason: hold.reason });
+          continue;
+        }
+      }
+      const queue = executor.type === "merge_queue" ? executor : null;
+      if (queue !== null) {
+        const hold = await this.queueHold(candidate, live);
+        if (hold !== null) {
+          entries.push(await this.queued(ref, candidate.address, queue.target, hold));
           continue;
         }
       }
@@ -3510,7 +3948,7 @@ class Engine implements TickEngine {
     if (capsuleProblem !== null) return this.stallClaimed(run, ref, stallTrack, capsuleProblem);
 
     if (stage.preflight.length > 0) {
-      const roster = executor.type === "script" ? null : executor.roster;
+      const roster = executor.type === "roster" ? executor.roster : null;
       const checked = await runPreflight({ probes: stage.preflight, roster, probe: this.preflight, sleep: this.sleep, cache: probed });
       if (!checked.ok) return this.stallClaimed(run, ref, stallTrack, preflightStallReason(checked));
       if (checked.unchecked.length > 0 && !this.preflightWarned.has(stage.name)) {
@@ -3597,7 +4035,9 @@ class Engine implements TickEngine {
     // After a parent reset, the first run in each of the card's clones takes the updated start point, on any stage.
     const owes = preset.parentReset !== null && handle !== null && owesStartPoint(await this.board.listEvents({ cardId: card.cardId }), handle.path);
     let tookStartPoint = freshFromStartPoint;
-    if (handle !== null && workspaceProvider !== null && (stage.rebaseOnStart || owes) && !freshFromStartPoint) {
+    // A queue merges the card's branch as it is, and a run sent back to resolve a conflict with its target merges that itself.
+    const resolving = owes || stage.rebaseOnStart ? lastQueueEvent(await this.board.listEvents({ cardId: card.cardId }))?.conflict === true : false;
+    if (handle !== null && workspaceProvider !== null && (stage.rebaseOnStart || owes) && !freshFromStartPoint && executor.type !== "merge_queue" && !resolving) {
       // A script reads no note, so it stalls as `rebase_on_start` does.
       const onConflict = stage.rebaseOnStart || executor.type === "script" ? "stall" : "note";
       const rebased = await this.rebaseOnStart(run, ref, stallTrack, candidate, workspaceProvider, handle, notes, onConflict);
@@ -3622,6 +4062,12 @@ class Engine implements TickEngine {
 
     if (executor.type === "script") {
       return this.launchScript({ candidate, preset, run, executor, handle, deadlineSecs, ttlMs });
+    }
+    if (executor.type === "merge_queue") {
+      if (handle === null || workspaceProvider === null) {
+        return this.stallClaimed(run, ref, stallTrack, "a merge_queue stage needs a git-clone workspace");
+      }
+      return this.launchQueued({ candidate, preset, run, executor, provider: workspaceProvider, handle, deadlineSecs, ttlMs });
     }
 
     let briefing: string;
@@ -3731,6 +4177,7 @@ class Engine implements TickEngine {
       startedAt: this.clock(),
       profiled: false,
       published: null,
+      queue: null,
     };
     this.keep(flight);
     // Measured from the runtime's own process tree; mur reports no cgroup path.
@@ -3835,6 +4282,9 @@ class Engine implements TickEngine {
     handle: WorkspaceHandle | null;
     deadlineSecs: number;
     ttlMs: number;
+    /** Variables a merge queue's run is given on top of a script's. */
+    env?: NodeJS.ProcessEnv;
+    queue?: QueueSlot;
   }): Promise<TickEntry> {
     const { candidate, preset, run, executor, handle, deadlineSecs, ttlMs } = input;
     const { card, stage, address } = candidate;
@@ -3856,7 +4306,7 @@ class Engine implements TickEngine {
         candidate.track?.name ?? null,
         this.commitIdentity,
       );
-      launched = await this.scripts.launch({ script: executor.apply, cwd, env, deadlineSecs, outputFile: output });
+      launched = await this.scripts.launch({ script: executor.apply, cwd, env: { ...env, ...input.env }, deadlineSecs, outputFile: output });
     } catch (err) {
       const stallTrack = candidate.mode === "branch" ? candidate.track!.name : null;
       return this.stallClaimed(run, ref, stallTrack, `the apply script did not start: ${message(err)}`);
@@ -3895,6 +4345,7 @@ class Engine implements TickEngine {
       startedAt: this.clock(),
       profiled: false,
       published: null,
+      queue: input.queue ?? null,
     };
     this.keep(flight);
 

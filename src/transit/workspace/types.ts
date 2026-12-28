@@ -537,6 +537,10 @@ export interface WorkspaceProvider {
    * provider has no shelf. A failure throws and keeps the shelf.
    */
   unshelve(handle: WorkspaceHandle): Promise<WorkspaceShelf | null>;
+  /** For a merge queue; only the `git-clone` provider has these three. */
+  queueRemote?(): Promise<{ dir: string; fetchUrl: string; pushUrl: string }>;
+  exportBranch?(handle: WorkspaceHandle, repo: string, ref: string): Promise<string>;
+  importRef?(handle: WorkspaceHandle, repo: string, from: string, to: string): Promise<void>;
 }
 
 /** A preset's `workspace_provider` (`{ type, budget?, config? }`); `budget` is not read here. */

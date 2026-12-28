@@ -35,7 +35,7 @@ export async function retryContinuity(
   const stage = preset.stages.find((s) => s.name === card.stage);
   if (stage === undefined) return { kind: "gone", why: `stage "${card.stage}" is not in the preset ${preset.file}` };
   const executors = addressedExecutors(stage, counts);
-  if (executors.some((e) => e.executor.type === "script")) {
+  if (executors.some((e) => e.executor.type !== "roster")) {
     return { kind: "gone", why: `"${stage.name}" runs a script, which keeps no session` };
   }
   const sessions: { address: string; executor: Executor; sessionId: string; ranUnder: string | null }[] = [];

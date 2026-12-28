@@ -112,7 +112,7 @@ export function runnableAddresses(preset: Preset): { stage: Stage; track: Track 
   const out: { stage: Stage; track: Track | null; address: string; script: boolean }[] = [];
   for (const stage of preset.stages) {
     const { work } = stage;
-    if (work.kind === "single") out.push({ stage, track: null, address: stage.name, script: work.executor.type === "script" });
+    if (work.kind === "single") out.push({ stage, track: null, address: stage.name, script: work.executor.type !== "roster" });
     else if (work.kind === "tracks") {
       for (const track of work.tracks) out.push({ stage, track, address: track.address, script: track.executor.type === "script" });
     }

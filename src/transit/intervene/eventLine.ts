@@ -509,6 +509,17 @@ export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> =
     ),
   }),
   "script-done": runEnded,
+  "merge-queue": (p) => ({
+    fields: fields(
+      str(p.stage),
+      str(p.state),
+      label("target", str(p.target)),
+      label("candidate", str(p.candidate) === null ? null : short(p.candidate)),
+      label("commit", str(p.commit) === null ? null : short(p.commit)),
+      label("ahead", num(p.ahead)),
+      str(p.reason),
+    ),
+  }),
   error: (p) => {
     if (str(p.confirmedBy) !== null || isRecord(p.check)) {
       const check = isRecord(p.check) ? p.check : {};
