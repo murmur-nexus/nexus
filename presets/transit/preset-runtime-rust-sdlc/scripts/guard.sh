@@ -1,6 +1,7 @@
 #!/bin/bash
 # Guard: the hashed files are unchanged and no passing test now fails (else exit 99, back to Build).
-# Then builds the only things Verify gets: trunk and result sources without git, their programs and the contract.
+# Then builds the only things Verify gets: trunk and result sources without git, their programs, the contract and the
+# file `commit`, the full sha it checked, which Verify's report names and Ship's precheck compares.
 cd "${workspace:?}" || exit 1
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -15,7 +16,15 @@ broke() { rs_note "Guard could not finish: $(printf '%s' "$*" | tr '\n' ' ' | cu
 reviewed="$(git rev-parse HEAD)"   # before any rebase: the commit Review read and a person ran at Host
 rs_fetch_trunk 2>.transit/fetch.err || broke "cannot fetch $STACK_TRUNK: $(rs_why .transit/fetch.err)"
 if [ -n "$(git rev-list HEAD..origin/$STACK_TRUNK 2>/dev/null | head -n 1)" ]; then
-  if ! rs_rebase; then
+  if [ -n "$(git rev-list --merges "origin/$STACK_TRUNK..HEAD" 2>/dev/null | head -n 1)" ]; then
+    # A merge Build resolved: a rebase would drop it, so the trunk is merged in.
+    if ! git merge -q --no-edit "origin/$STACK_TRUNK" >.transit/merge.err 2>&1; then
+      conflicted="$(git diff --name-only --diff-filter=U | tr '\n' ' ' | sed 's/ $//')"
+      git merge --abort >/dev/null 2>&1
+      [ -n "$conflicted" ] || broke "cannot merge $STACK_TRUNK into the branch: $(rs_why .transit/merge.err)"
+      fail "merge conflict with $STACK_TRUNK, which moved under this card, in: $conflicted. Run git merge origin/$STACK_TRUNK, edit those files so both changes are kept, git add them, git commit --no-edit and run the gate."
+    fi
+  elif ! rs_rebase; then
     conflicted="$(rs_rebase_keep_markers)" || broke "the branch does not rebase onto $STACK_TRUNK and Build cannot resolve it: $conflicted. Re-plan it on the new trunk: nexus transit restart $number Plan"
     rs_changelog_keep
     fail "merge conflict with $STACK_TRUNK, which moved under this card, in: $conflicted. The branch is now on the new $STACK_TRUNK with the conflict markers committed. Edit those files so both changes are kept, remove every marker, run the gate and commit."
@@ -24,6 +33,7 @@ fi
 [ -z "$(git status --porcelain)" ] || fail "uncommitted files in the clone: the change is not what was reviewed. Commit or remove them."
 marked="$(rs_conflict_markers)"
 [ -z "$marked" ] || fail "conflict markers are still in: $marked"
+rs_sign_branch || broke "could not sign the branch's commits"
 
 seal="$(rs_verify_seal "$D/seals/$card_id.manifest")" || fail "$seal"
 held="$(rs_committed_contracts)"
@@ -71,24 +81,9 @@ cp "$RS_CONTRACT" "$bundle/criteria/contract.md" || broke "could not copy the co
 cp "$RS_HERE/variations.sh" "$bundle/variations.sh" || broke "could not copy variations.sh for Verify"
 printf '%s\n' "$regress" | grep -E '^variation | \(under ' > "$D/evidence/$number/variations.log" || true
 host="$(rs_host_record "$reviewed" "$bundle")"; [ -z "$host" ] || rs_note "Guard: $host"
+guarded="$(git rev-parse HEAD)" && printf '%s\n' "$guarded" > "$bundle/commit" || broke "could not record the commit in $bundle"
 
-{
-  echo "## Tests"; echo
-  echo "Added $(rs_new_tests | grep -c .), removed $(rs_removed_test_count). $(stack_where_suite_runs)"
-  rs_new_tests | while read -r f fn; do printf '%s\n' "- $f::$fn"; done
-  echo
-  changed="$(rs_changed_unit_tests)"
-  changed_files="$(git diff -U0 "origin/$STACK_TRUNK" -- ':(glob)**/tests/**' ':(glob)tests/**' 2>/dev/null | awk '/^--- a\//{f=substr($2,3); next} /^@@/{split($2,a,","); o=substr(a[1],2)+0; next} /^---/{next} /^-/{ if ($0 !~ /^-[ \t]*$/) print f ":" o ": " substr($0,2); o++ }')"
-  if [ -n "$changed$changed_files" ]; then
-    echo "## Existing tests changed"; echo
-    echo "These lines of tests that trunk already holds were changed or removed (the old line, as on trunk). Check that no assertion was weakened."; echo
-    echo '```'; printf '%s\n%s\n' "$changed" "$changed_files" | grep . | head -n 60; echo '```'; echo
-  fi
-  if grep -q '^## Findings' .transit/verdict.md 2>/dev/null; then awk '/^## Findings/{p=1} p' .transit/verdict.md | grep -v '^Track:'; fi
-  rs_release_note_block
-  printf '\n---\n`transit/%s`\n' "$card_id"
-} > .transit/pr-body.md
 cp .transit/*.md "$D/evidence/$number/" 2>/dev/null || true
-rs_deliver guard "guarded:$(git rev-parse HEAD)"
+rs_deliver guard "guarded:$guarded"
 rs_note "Guarded $(git rev-parse --short HEAD): the sealed files are intact, nothing that passes on $STACK_TRUNK fails, and Verify has its folder."
 exit 0

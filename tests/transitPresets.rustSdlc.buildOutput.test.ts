@@ -10,7 +10,7 @@ import { createTickEngine, formatEntry, type TickEntry } from "../src/transit/ru
 import { fakeLauncher } from "./support/fakeLauncher.js";
 import { cli, produce } from "./support/intervene.js";
 import { makeReportStore, PASSING_PREFLIGHT, type ReportFileFields } from "./support/reportStore.js";
-import { boards, git, ORIGIN, TMP, write } from "./support/rustSdlcGithub.js";
+import { git, INSTALLED, TMP, write } from "./support/rustSdlcBoard.js";
 import { dmn, loadTestPreset, seedCards } from "./support/transitRun.js";
 
 function walk(dir: string): string[] {
@@ -24,8 +24,8 @@ const PASSED: ReportFileFields = { outcome: "success", summary: "C1 holds.", del
 /** A copy of the installed board with one card at Verify, driven by an engine whose sessions have real records folders. */
 async function atVerify(name: string) {
   const dir = path.join(TMP, name);
-  fs.cpSync(boards.true, dir, { recursive: true });
-  git(dir, ["remote", "add", "origin", ORIGIN]);
+  fs.cpSync(INSTALLED, dir, { recursive: true });
+  git(dir, ["remote", "add", "origin", "https://example.invalid/tally.git"]);
   const board = await openBoard({ projectDir: dir });
   const preset = await loadTestPreset(path.join(dir, ".nexus", "transit", "preset.yaml"));
   const [{ cardId }] = await seedCards(board, [{ title: "Add --demo", stage: "Verify" }]);

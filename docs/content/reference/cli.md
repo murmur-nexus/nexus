@@ -583,7 +583,7 @@ picks up any edit to it. The package format is in
 | `--no-install` | Skips the artifacts. Run `mur install` in each capsule folder later |
 
 ```bash
-nexus transit preset install <presets>/preset-runtime-rust-sdlc --set allow_merge=true
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --set queue_depth=2
 nexus transit preset install ./my-preset --project ~/src/app --yes
 ```
 
@@ -623,7 +623,7 @@ that cannot be written safely into a script or text file prints one line per pro
 
 ```text
 nexus transit preset install: parameter rustup_home: "/opt/rust" from --set does not contain toolchains (/opt/rust)
-nexus transit preset install: parameter github_repo: has no value and no default; give it with --set github_repo=<value>
+nexus transit preset install: parameter board_name: has no value and no default; give it with --set board_name=<value>
 nexus transit preset install: parameter cpu_percent: "900" from --set is above the largest value 800
 nothing was written
 ```
@@ -695,18 +695,18 @@ recorded.
 #### What it prints
 
 ```text
-nexus transit preset install: preset-runtime-rust-sdlc 0.32.3 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.33.0 into /home/u/src/tally/.nexus/transit (first install)
 parameters
+  queue_depth   4                default
   rustup_home   /home/u/.rustup  default · this machine
-  github_repo   example/tally    from origin
-  allow_merge   false            default
+  trunk         main             from origin HEAD
 credentials
   github  GITHUB_TOKEN  default  not set
 files
   wrote     preset.yaml
   wrote     scripts/machine.conf
   kept      scripts/board.conf (changed since the last install); the fresh copy is scripts/board.conf.new — compare with diff
-  not placed proving/ (158 files): placed only when proving is true
+  not placed proving/ (153 files): placed only when proving is true
 git
   excluded  /.nexus/transit/.preset-install.local.json
   excluded  /.nexus/transit/scripts/machine.conf
@@ -717,7 +717,7 @@ artifacts
 readiness
   <the doctor report>
 left to do
-  - mur config set -g credentials.GITHUB_TOKEN <a token with Contents, Pull requests, Actions and Workflows read/write and Commit statuses read on example/tally (board.sh start checks each one)>   # credential github is not set
+  - mur config set -g credentials.GITHUB_TOKEN <a token with Contents write on the origin repository, which the board reads and pushes to the trunk with (board.sh start checks a dry-run push)>   # credential github is not set
 ```
 
 | Under | Lines |
@@ -918,7 +918,7 @@ archive is checked whole, and refused when any check fails:
 5. a store reference names the package and version the archive holds.
 
 ```text
-nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.32.3.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.33.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
 nothing was written
 ```
 
@@ -1105,15 +1105,14 @@ parameter on [`auto`](preset.md#sizing-a-limit-from-the-host-auto) takes its `de
 nexus transit preset needs <presets>/preset-runtime-rust-sdlc --set transport=set1-process --json
 ```
 
-The document is one line. It is wrapped here. Four of the six capsules, five of the six rosters, 56 of
-the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
+The document is one line. It is wrapped here. Three of the four capsules, four of the five rosters and 56
+of the builder's 59 programs are left out:
 
 ```json
 {"schema":4,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.32.3"},
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.33.0"},
  "capsules":[
-  {"manifest":"capsules/set1-process/shipper/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}},
-  {"manifest":"capsules/github/murmur.yaml","installed":null,"driver":null}],
+  {"manifest":"capsules/set1-process/planner/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}}],
  "reach":{
   "rosters":[
    {"path":"rosters/build",
@@ -1123,21 +1122,16 @@ the builder's 59 programs and 38 of the github capsule's 40 hosts are left out:
       "network":["api.anthropic.com"],
       "programs":["bash","sh","{{ '{{ param.extra_programs }}' }}"],
       "templated":[{"value":"{{ '{{ param.extra_programs }}' }}","settings":["extra_programs"],"filled":[]}]}]}],
-  "scriptCapsules":[
-   {"manifest":"capsules/github/murmur.yaml",
-    "network":["https://productionresultssa0.blob.core.windows.net","https://productionresultssa39.blob.core.windows.net"],
-    "programs":[],
-    "templated":[]}]},
+  "scriptCapsules":[]},
  "credentials":[
-  {"name":"GITHUB_TOKEN","declaredAs":["github"],"manifests":["capsules/set1-process/shipper/murmur.yaml","capsules/github/murmur.yaml"]}],
+  {"name":"GITHUB_TOKEN","declaredAs":["github"],"manifests":[]}],
  "harnessLogins":[
   {"driver":"murmur/driver-claude-code","harness":"claude-code","tokenVariable":"CLAUDE_CODE_OAUTH_TOKEN","tokenNotAllowedIn":[]}],
  "systemPackages":[],
- "requires":{"mur":">=0.18.0","nexus":">=0.11.0"},
+ "requires":{"mur":">=0.18.0","nexus":">=0.14.0"},
  "unresolved":[],
  "firstInstall":[
-  {"parameter":"rustup_home","reason":"it must be a folder that exists and holds toolchains/; the default is $RUSTUP_HOME, else ~/.rustup; give another with --set rustup_home=<path>"},
-  {"parameter":"github_repo","reason":"it has no default: an install takes it from the project's github.com origin, so it fails outside a clone; give it with --set github_repo=<value>"}]}
+  {"parameter":"rustup_home","reason":"it must be a folder that exists and holds toolchains/; the default is $RUSTUP_HOME, else ~/.rustup; give another with --set rustup_home=<path>"}]}
 ```
 
 | Key | Value |
@@ -1260,7 +1254,7 @@ where the install would find its value.
 | List | A parameter is in it when | For `preset-runtime-rust-sdlc` |
 |---|---|---|
 | `unresolved` | It has no value here, and part of this document depends on it | `[]` |
-| `firstInstall` | An install may not find a right value for it, whether or not this document depends on it | `rustup_home`, `github_repo` |
+| `firstInstall` | An install may not find a right value for it, whether or not this document depends on it | `rustup_home` |
 
 ##### What the capsules may reach
 
@@ -1374,14 +1368,14 @@ stores the archive as it is and reads only its root `murmur.yaml`; nexus reads t
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
-mur install -g dist/preset-runtime-rust-sdlc-0.32.3.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.32.3 --project ~/src/app
+mur install -g dist/preset-runtime-rust-sdlc-0.33.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.33.0 --project ~/src/app
 ```
 
 ```text
-packed preset-runtime-rust-sdlc 0.32.3
-  /home/u/dist/preset-runtime-rust-sdlc-0.32.3.mur.zip
-  sha256:59e6e88c5078ac805ff5a7a0fe88cf8152c1a0535aba253b153af4dd527bd898  225 files
+packed preset-runtime-rust-sdlc 0.33.0
+  /home/u/dist/preset-runtime-rust-sdlc-0.33.0.mur.zip
+  sha256:404dc6bae3aa305cdd413401fc982b723c5e4ebb499c7d9b7696a1baa67e410c  210 files
 ```
 
 What the archive holds is in [Packed presets](preset.md#packed-presets). Its
@@ -1470,7 +1464,7 @@ read. Every problem is refused together, before anything is created, one line pe
 nexus transit prove: parameter board_name: has no value and no default; give it with --set board_name=<value>
 nexus transit prove: parameter board_name: "Bad!" from --set does not match the pattern ^[a-z-]+$
 nexus transit prove: parameter nope: the package declares no parameter nope; it declares board_name
-nexus transit prove: parameter allow_merge: "maybe" from --set is not true or false
+nexus transit prove: parameter signoff: "maybe" from --set is not true or false
 ```
 
 When the filled-in preset does not load, its problems name the package's own preset file, and the

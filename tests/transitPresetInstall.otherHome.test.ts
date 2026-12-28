@@ -244,7 +244,7 @@ test("acceptance 1 and 2 with the shipped preset-runtime-rust-sdlc package", asy
   const H2 = makeHome(root, "H2");
   const project = path.join(root, "tally");
   fs.mkdirSync(project);
-  const first = await install(RUST_PACKAGE, project, H1, sets({ github_repo: "example/tally" }));
+  const first = await install(RUST_PACKAGE, project, H1, sets({ trunk: "trunk" }));
   assert.equal(first.code, 0, `${first.out}\n${first.err}`);
   assert.equal(record(project).home, H1);
   const before = snapshot(project);
@@ -273,7 +273,7 @@ test("acceptance 1 and 2 with the shipped preset-runtime-rust-sdlc package", asy
   const rec = record(project);
   assert.equal(rec.home, H2);
   for (const name of ["rustup_home", "cargo_home", "vendor_dir", "verify_dir"]) assert.ok(String(rec.values[name]).startsWith(`${H2}/`), `${name}: ${rec.values[name]}`);
-  assert.equal(rec.values.github_repo, "example/tally", "a recorded value that is not a path is kept");
+  assert.equal(rec.values.trunk, "trunk", "a recorded value that is not a path is kept");
 });
 
 test("acceptance 3: a first install makes the create: true folders and records its home; the same home makes a cleared cache again", async () => {

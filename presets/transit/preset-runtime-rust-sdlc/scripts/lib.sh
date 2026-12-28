@@ -6,9 +6,6 @@ RS_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$RS_HERE/stack.sh"
 # shellcheck source=board.conf
 if [ -f "$RS_HERE/board.conf" ]; then . "$RS_HERE/board.conf" || return 1; fi
-# shellcheck source=github.sh
-. "$RS_HERE/github.sh"
-RSDLC_MERGE="${RSDLC_MERGE:-owner}"
 RSDLC_COVERAGE="${RSDLC_COVERAGE:-off}"
 [ -z "${RSDLC_TRUNK:-}" ] && [ -n "${RSDLC_TRUNK_BRANCH:-}" ] && STACK_TRUNK="$RSDLC_TRUNK_BRANCH"
 
@@ -66,49 +63,41 @@ rs_no_signing
 # The card in a commit subject: the last 8 characters of its ID. The first ones are a timestamp, which cards share.
 rs_card_ref() { printf '%s' "${card_id:?}" | tail -c 8; }
 
-# Takes `#12` apart in <file>. GitHub links it to issue 12, and `fixes #12` in a merged commit closes that issue.
-rs_unlink_numbers() { # rs_unlink_numbers <file>
-  sed -i -E 's/^([[:space:]]*)#([0-9])/\1\2/; s/([^[:alnum:]&])#([0-9])/\1# \2/g' "$1"
-}
-
-# Before a push: signs the branch's new commits off for their author (RSDLC_SIGNOFF=on), then makes them again when one
-rs_sign_branch() {
-  local base c
+# Makes the branch's commits the trunk lacks again, unsigned (the board cannot answer a passphrase prompt) and, with
+# RSDLC_SIGNOFF=on, signed off for their own author. Trees, authors, dates and messages stay, so the working tree does not
+# change; a commit that needs none of this and whose parents stay keeps its ID.
+rs_sign_branch() (
   base="$(git merge-base HEAD "origin/$STACK_TRUNK" 2>/dev/null)" || return 0
-  if [ "${RSDLC_SIGNOFF:-off}" = on ]; then
-    git rebase -q --exec 'by="Signed-off-by: $(git log -1 --format="%an <%ae>")"; git log -1 --format=%B | grep -qxF "$by" || git commit -q --amend --no-edit --trailer "$by"' "$base" \
-      || { git rebase --abort 2>/dev/null; return 1; }
-  fi
-  for c in $(git rev-list "$base..HEAD"); do
-    git cat-file commit "$c" | sed '/^$/q' | grep -q '^gpgsig' || continue
-    git rebase -q --force-rebase "$base" || { git rebase --abort 2>/dev/null; return 1; }
-    return 0
+  old="$(git rev-parse HEAD)" || return 1
+  commits="$(git rev-list --reverse --topo-order "$base..$old")" || return 1
+  msg="$(mktemp)" || return 1; trap 'rm -f -- "$msg"' EXIT
+  declare -A made=()
+  for c in $commits; do
+    raw="$(git cat-file commit "$c")" || return 1
+    head="$(sed '/^$/q' <<< "$raw")"
+    git cat-file commit "$c" | sed '1,/^$/d' > "$msg" || return 1
+    change=0; parents=()
+    for p in $(sed -n 's/^parent //p' <<< "$head"); do
+      [ -z "${made[$p]:-}" ] || change=1
+      parents+=(-p "${made[$p]:-$p}")
+    done
+    ! grep -q '^gpgsig' <<< "$head" || change=1
+    mapfile -t who < <(git show -s --encoding=none --date=raw --format='%an%n%ae%n%ad%n%cn%n%ce%n%cd' "$c")
+    [ "${#who[@]}" = 6 ] || return 1
+    by="Signed-off-by: ${who[0]} <${who[1]}>"
+    if [ "${RSDLC_SIGNOFF:-off}" = on ] && ! grep -qxF -- "$by" "$msg"; then
+      git interpret-trailers --in-place --no-divider --trailer "$by" "$msg" || return 1
+      change=1
+    fi
+    [ "$change" = 1 ] || continue
+    encoding="$(sed -n 's/^encoding //p' <<< "$head")"
+    made[$c]="$(GIT_AUTHOR_NAME="${who[0]}" GIT_AUTHOR_EMAIL="${who[1]}" GIT_AUTHOR_DATE="@${who[2]}" \
+      GIT_COMMITTER_NAME="${who[3]}" GIT_COMMITTER_EMAIL="${who[4]}" GIT_COMMITTER_DATE="@${who[5]}" \
+      git -c "i18n.commitEncoding=${encoding:-utf-8}" commit-tree "$(sed -n 's/^tree //p' <<< "$head")" "${parents[@]}" -F "$msg")" || return 1
   done
-}
-
-# A bare repository in a work folder, holding this clone's HEAD and trunk. The capsule moves commits through it, so it never
-rs_gh_repo() { # rs_gh_repo <work folder>
-  local r="refs/remotes/origin/$STACK_TRUNK" refs=("+HEAD:refs/heads/card")
-  ! git rev-parse -q --verify "$r^{commit}" >/dev/null 2>&1 || refs+=("+$r:$r")
-  git -C "$1" init -q --bare repo && git -C "$1/repo" fetch -q --no-tags --update-shallow "$PWD" "${refs[@]}"
-}
-
-# Pushes HEAD to the card's branch, only while the branch holds the commit read just before.
-rs_push_branch() {
-  rs_sign_branch || { echo "could not sign off the branch's commits" >&2; return 1; }
-  rs_pr_forget
-  rs_gh_in rs_push_head
-}
-rs_push_head() { # rs_push_head <work folder>
-  local b="transit/${card_id:?}" head out cur
-  head="$(git rev-parse HEAD)" || return 1
-  out="$(rs_gh "$1" "$(rs_gh_calls --arg h "$(rs_gh_owner):$b" --arg b "$b" '[{op: "pr_list", head: $h, state: "open"}, {op: "branch_view", branch: $b}]')")" || return 1
-  cur="$(rs_gh_data "$out" 1 | jq -r '.head_sha // ""')"
-  [ "$cur" != "$head" ] || return 0
-  rs_gh_repo "$1" || return 1
-  rs_gh "$1" "$(rs_gh_calls --arg s "$head" --arg b "$b" --arg cur "${cur:-0000000000000000000000000000000000000000}" \
-    '[{op: "push", repo_path: "repo", head_sha: $s, remote_branch: $b, force: true, expected_remote_sha: $cur}]')" >/dev/null
-}
+  new="${made[$old]:-$old}"
+  [ "$new" = "$old" ] || git update-ref -m "board: sign the branch's commits" HEAD "$new" "$old"
+)
 
 # The reason in a file of error output: its first refusal, else its last line.
 rs_why() {
@@ -128,7 +117,7 @@ rs_host_record() {
   fi
 }
 
-# True when origin is a repository on this machine: plain git reads it, and GitHub has nothing of it.
+# True when origin is a repository on this machine.
 rs_origin_local() { # rs_origin_local [url]
   local u="${1:-$(git remote get-url origin 2>/dev/null)}"
   case "$u" in file://*) return 0 ;; esac
@@ -138,14 +127,18 @@ rs_origin_local() { # rs_origin_local [url]
 # Fetches the trunk and moves origin/<trunk>, also in a single-branch clone. Returns 1 with the reason on stderr.
 rs_fetch_trunk() {
   local spec="+refs/heads/$STACK_TRUNK:refs/remotes/origin/$STACK_TRUNK"
-  if rs_origin_local; then git fetch -q origin "$spec" || return 1
-  else rs_gh_in rs_fetch_ref "refs/remotes/origin/$STACK_TRUNK" --arg b "$STACK_TRUNK" '[{op: "fetch", repo_path: "repo", branch: $b}]' || return 1; fi
+  git fetch -q origin "$spec" || return 1
   git config --get-all remote.origin.fetch 2>/dev/null | grep -qxF "$spec" || git config --add remote.origin.fetch "$spec"
 }
-rs_fetch_ref() { # rs_fetch_ref <work folder> <ref the call writes> [jq options] '<fetch call>'   brings that ref into the clone
-  rs_gh_repo "$1" || return 1
-  rs_gh "$1" "$(rs_gh_calls "${@:3}")" >/dev/null || return 1
-  git fetch -q --no-tags --update-shallow "$1/repo" "+$2:$2"
+
+# For a script that runs the project's tests: of the GIT_CONFIG_* variables only commit.gpgsign=false stays, so git has no
+# login of the board's, and the variable that holds the token is unset.
+rs_drop_git_login() {
+  local n="${GIT_CONFIG_COUNT:-0}" i
+  for ((i = 0; i < n; i++)); do unset "GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i"; done
+  unset GIT_CONFIG_PARAMETERS
+  export GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false GIT_CONFIG_COUNT=1
+  [ -z "${RSDLC_GITHUB_CREDENTIAL:-}" ] || unset "$RSDLC_GITHUB_CREDENTIAL"
 }
 
 # The changelog files (RSDLC_CHANGELOG_FILES) are left out of the touch lock, so two cards can add to one at once. A name
@@ -315,374 +308,6 @@ rs_outside_plan_protected() {
   return 0
 }
 
-# True when trunk changed a file this branch also changes.
-rs_trunk_overlap() {
-  local base mine theirs
-  base="$(git merge-base HEAD "origin/$STACK_TRUNK")" || return 0
-  mine="$(git diff --name-only "$base" HEAD | sort)"; theirs="$(git diff --name-only "$base" "origin/$STACK_TRUNK" | sort)"
-  [ -n "$(comm -12 <(printf '%s\n' "$mine") <(printf '%s\n' "$theirs"))" ]
-}
-
-RS_PR_VIEW="" RS_CI=""
-rs_pr_forget() { RS_PR_VIEW="" RS_CI=""; }
-rs_pr_load() { # rs_pr_load <pr>   reads the pull request from GitHub into RS_PR_VIEW
-  local out
-  rs_pr_forget
-  out="$(rs_gh_ask --argjson n "$1" '[{op: "pr_view", number: $n}]')" || return 1
-  RS_PR_VIEW="$(rs_gh_data "$out" 0)"
-}
-rs_pr_need() { # rs_pr_need <pr>   loads it unless RS_PR_VIEW holds it
-  [ -n "$RS_PR_VIEW" ] && [ "$(rs_pr_get .number)" = "$1" ] || rs_pr_load "$1"
-}
-rs_pr_get() { jq -r "$1" <<< "$RS_PR_VIEW"; }   # rs_pr_get <jq expression>
-
-# This card's pull requests into the trunk, newest first: a JSON array.
-rs_pr_list() { # rs_pr_list <open|closed|all>
-  local out
-  out="$(rs_gh_ask --arg h "$(rs_gh_owner):transit/${card_id:?}" --arg s "$1" '[{op: "pr_list", head: $h, state: $s}]')" || return 1
-  rs_gh_data "$out" 0 | rs_pr_mine
-}
-rs_pr_mine() { jq -c --arg b "transit/${card_id:?}" --arg t "$STACK_TRUNK" '[.prs[] | select(.head_ref == $b and .base_ref == $t)] | sort_by(-.number)'; }
-
-# Exit 0 when GitHub reports pull request <pr> behind its base, 1 when it does not, 2 when it cannot be read. GitHub reports
-rs_pr_behind() {
-  rs_pr_need "$1" || return 2
-  [ "$(rs_pr_get .mergeable_state)" = behind ]
-}
-
-# Exit 0 when a trunk move must be rebased under pull request <pr>: trunk changed a file this branch changes,
-rs_rebase_wanted() { rs_trunk_overlap || rs_pr_behind "$1"; }
-
-# The `release-note` block of a pull request body, when RSDLC_RELEASE_NOTE=on: the title for feat and fix, else NONE.
-rs_release_note_block() {
-  local note
-  [ "${RSDLC_RELEASE_NOTE:-off}" = on ] || return 0
-  case "${commit_type:-chore}" in feat|fix) note="$title" ;; *) note=NONE ;; esac
-  printf '\n```release-note\n%s\n```\n' "$note"
-}
-
-# The merged pull request that holds this clone's work, as "<number> <url>". Exit 1: none; 2: a call failed, reason on stderr.
-rs_merged_pr() { # rs_merged_pr [list]   the list rs_pr_list printed, when the caller has it
-  local list="${1:-}" n url oid
-  [ -n "$list" ] || list="$(rs_pr_list closed)" || return 2
-  while read -r n url oid; do
-    [ -n "$oid" ] || continue
-    if git reflog show --format=%H HEAD 2>/dev/null | grep -qx "$oid"; then echo "$n $url"; return 0; fi
-    git cat-file -e "$oid^{commit}" 2>/dev/null || rs_gh_in rs_fetch_ref "refs/remotes/origin/pull/$n/head" --argjson n "$n" '[{op: "fetch", repo_path: "repo", number: $n}]' || return 2
-    if git merge-base --is-ancestor HEAD "$oid" 2>/dev/null; then echo "$n $url"; return 0; fi
-  done <<< "$(jq -r '.[] | select(.merged) | "\(.number) \(.url) \(.head_sha)"' <<< "$list")"
-  return 1
-}
-
-rs_checks_pending() { [ "$(rs_ci_state "$1")" = pending ]; }
-
-RS_CI_VERDICT='if length == 0 then "none"
-  elif any(.[]; . == "PENDING" or . == "EXPECTED") then "pending"
-  elif all(.[]; . == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL") then "success"
-  else "failure" end'
-# CI state of a pull request: success, failure, pending, none, or unknown with the reason on stderr.
-rs_ci_state() { rs_ci_load "$1"; printf '%s\n' "${RS_CI:-unknown}"; }
-# Sets RS_CI to that state; returns 1 and leaves it empty when it cannot be told. A fine-grained token is always refused the
-rs_ci_load() {
-  local sha out lost runs='{"runs":[]}'
-  rs_pr_need "$1" || return 1
-  [ -z "$RS_CI" ] || return 0
-  sha="$(git rev-parse HEAD)"
-  [ "$(rs_pr_get .head_sha)" = "$sha" ] || { RS_CI=pending; return 0; }   # GitHub has not seen the push yet
-  lost="$(rs_pr_get '[.missing[]? | select(.field == "checks" and ((.needs == "Checks: read" and .error_kind == "upstream_forbidden") | not))][0] // empty
-    | "pr_view: \(.message) (\(.error_kind), needs \(.needs))"')" || return 1
-  [ -z "$lost" ] || { printf '%s\n' "$lost" >&2; return 1; }
-  if jq -e '((.checks // []) | length) == 0 or any(.missing[]?; .field == "checks") or ([.checks[] | select(.kind == "check_run")] | length) >= 30' <<< "$RS_PR_VIEW" >/dev/null; then
-    out="$(rs_gh_ask --arg s "$sha" '[{op: "run_list", head_sha: $s}]')" || return 1
-    runs="$(rs_gh_data "$out" 0)"
-    jq -e '(.runs | length) >= (.total_count // 0)' <<< "$runs" >/dev/null ||
-      { echo "run_list: GitHub has $(jq .total_count <<< "$runs") workflow runs for commit $sha and gives only $(jq '.runs | length' <<< "$runs")" >&2; return 1; }
-  fi
-  RS_CI="$(printf '%s\n%s\n' "$RS_PR_VIEW" "$runs" | jq -rs '[(.[0].checks // [])[], .[1].runs[]]
-    | map(if .status != "completed" then "PENDING" else (.conclusion // "none" | ascii_upcase) end) | '"$RS_CI_VERDICT")"
-  [ -n "$RS_CI" ]
-}
-
-rs_job_log() { # rs_job_log <job id>   the log's last 5000 lines without colour codes; on failure the reason on stderr
-  local out
-  out="$(rs_gh_ask --argjson j "$1" '[{op: "job_log", job_id: $j, tail_lines: 5000}]')" || return 1
-  rs_gh_data "$out" 0 | jq -r .log | sed "s/$(printf '\033')\[[0-9;?]*[A-Za-z]//g"
-}
-# Whether the log on stdin lost its start: the GitHub tool gives the end of a long one, after a line that says so.
-rs_log_cut() { local first; IFS= read -r first; case "$first" in "[tool-github: "*" lines cut"*) ;; *) return 1 ;; esac; }
-RS_CI_JOB_FAILED='select(.conclusion == "failure" or .conclusion == "timed_out")'
-# The failed jobs' logs. One that cannot be read is a line starting NO LOG with the reason. With a folder it also keeps each
-rs_ci_log() { rs_gh_in rs_ci_log_in "$@"; }   # rs_ci_log <run id> [<folder>]
-rs_ci_log_in() {
-  local j raw out keep="${3:-}"
-  out="$(rs_gh "$1" "$(rs_gh_calls --argjson r "$2" '[{op: "run_jobs", run_id: $r}]')" 2>"$1/why")" || { echo "NO LOG of run $2: $(cat "$1/why")"; return 0; }
-  out="$(rs_gh_data "$out" 0)"
-  if [ -n "$keep" ]; then
-    jq -r --arg r "$2" ".jobs[] | $RS_CI_JOB_FAILED"' | "\(.id)\t\($r)\t\(.name)"' <<< "$out" >> "$keep/jobs"
-    jq -e '(.jobs | length) >= (.total_count // 0)' <<< "$out" >/dev/null || : > "$keep/partial"
-  fi
-  for j in $(jq -r ".jobs[] | $RS_CI_JOB_FAILED | .id" <<< "$out"); do
-    echo "== job $j"
-    raw="$(rs_job_log "$j" 2>"$1/why")" || { echo "NO LOG of job $j: $(cat "$1/why")"; continue; }
-    [ -z "$keep" ] || printf '%s\n' "$raw" > "$keep/$j.log"
-    printf '%s\n' "$raw" | grep -E -A6 "$STACK_CI_CODE_FAILURE" | head -n 120 | cut -c1-300
-    echo "-- end of the job's log:"; printf '%s\n' "$raw" | tail -n 40 | cut -c1-300
-  done
-}
-# The ids of the failed runs in run_list's answer on stdin, in its order.
-rs_ci_failed_runs() { jq -r '.runs[] | select(.conclusion | IN("failure", "timed_out", "cancelled", "startup_failure")) | .id'; }
-
-# What a failed CI means for the card. A failure the change can have caused goes back to Build, at most three times. One it
-rs_ci_failed() { # rs_ci_failed <pr>
-  local sha out
-  sha="$(git rev-parse HEAD)"
-  [ "$(cat "$D/seals/$card_id.ci.sent" 2>/dev/null)" != "$sha" ] || return 1
-  out="$(rs_gh_ask --arg s "$sha" '[{op: "run_list", head_sha: $s}]')" || return 3
-  rs_gh_in rs_ci_failed_in "$1" "$sha" "$(rs_gh_data "$out" 0)"
-}
-rs_ci_failed_in() { # rs_ci_failed_in <work folder> <pr> <sha> <run_list's answer>
-  local d="$1" n="$2" sha="$3" ids id out part unread="" log="" why refused="" tries st="$D/seals/$card_id.ci"
-  ids="$(rs_ci_failed_runs <<< "$4")"
-  [ -n "$ids" ] || { echo "pull request #$n has a failing check that is not a GitHub Actions run I can read" >&2; return 2; }
-  if [ "$(head -n 1 "$st.owner" 2>/dev/null | cut -d' ' -f1)" = "$sha" ]; then
-    out="$(rs_gh_ask --argjson r "$(jq -cs . <<< "$ids")" '[$r[] | {op: "run_jobs", run_id: .}]')" || return 3
-    out="$(jq -r "[.calls[].data | fromjson | .jobs[] | $RS_CI_JOB_FAILED"' | .id] | sort | map(tostring) | join(",")' <<< "$out")"
-    if [ "$sha $out" = "$(head -n 1 "$st.owner")" ]; then sed -n 2p "$st.owner" >&2; return 2; fi
-  fi
-  : > "$d/jobs"
-  jq -e '(.runs | length) >= (.total_count // 0)' <<< "$4" >/dev/null || : > "$d/partial"
-  for id in $ids; do
-    part="$(rs_ci_log "$id" "$d")"
-    case "$part" in "NO LOG of run $id: "*) unread="$part" ;; esac
-    log+="${log:+$'\n'}$part"
-  done
-  if ! grep -v '^NO LOG of ' <<< "$log" | grep -Eq "$STACK_CI_CODE_FAILURE"; then
-    why="$(grep -m1 '^NO LOG of ' <<< "$log")"
-    if [ "$(cat "$st.rerun" 2>/dev/null)" != "$sha" ]; then
-      if refused="$(rs_ci_rerun $ids)"; then
-        why+="${refused:+${why:+; }not every run could be rerun: $refused}"
-        echo "$sha" > "$st.rerun"; rs_note "Ship: CI failed on pull request #$n with no sign that the code did it; rerunning the failed jobs once.${why:+ ($why)}"; return 1
-      fi
-      why="${why:+$why; }the failed jobs could not be rerun: $refused"
-    fi
-    echo "CI failed on pull request #$n and nothing in the log says the code did it${why:+ ($why)}" >&2; return 2
-  fi
-  rs_ci_unrelated "$d"
-  case $? in
-    0)
-      [ -z "$unread" ] || { printf '%s\n' "$unread" >&2; return 3; }
-      if [ "$(cat "$st.rerun" 2>/dev/null)" != "$sha" ] && refused="$(rs_ci_rerun $ids)"; then
-        echo "$sha" > "$st.rerun"
-        rs_note "Ship: CI failed on pull request #$n in $(rs_ci_say items "$d"), which this change cannot have caused; rerunning the failed jobs once.${refused:+ (not every run could be rerun: $refused)}"
-        return 1
-      fi
-      rs_ci_wait_owner "$d" "$n" "$sha" "$refused" "$log"; return 2 ;;
-    3) return 3 ;;
-  esac
-  rs_ci_owner_over
-  tries=$(( $(cat "$st.tries" 2>/dev/null || echo 0) + 1 ))
-  [ "$tries" -le 3 ] || { echo "CI still fails on pull request #$n after three fixes" >&2; return 2; }
-  { echo "CI failed on pull request #$n at commit $sha (fix attempt $tries of 3)."; printf '%s\n' "$log"; } > .transit/ci-failure.log
-  rs_note "CI failed on pull request #$n (fix attempt $tries of 3). The failing log is in .transit/ci-failure.log: fix the code, run only the failing and affected tests, never delete, skip or weaken a test. If the code did not cause it, report blocked."
-  : > "$st.keeppr"   # the move runs Ship's reverse, which must leave this pull request open for the fix
-  nexus transit mv "$card_id" Build --yes --project "$P" --reason "CI failed: fix attempt $tries of 3" >/dev/null 2>&1 || { rm -f "$st.keeppr"; echo "could not move the card to Build after CI failed" >&2; return 2; }
-  echo "$tries" > "$st.tries"; echo "$sha" > "$st.sent"
-  return 1
-}
-# Asks GitHub to rerun the failed jobs of each run. Returns 0 when it took one or more; prints the reasons of those it refused.
-rs_ci_rerun() { # rs_ci_rerun <run id...>
-  local id out rc=1 said=""
-  for id in "$@"; do
-    if out="$(rs_gh_ask --argjson r "$id" '[{op: "run_rerun_failed", run_id: $r}]' 2>&1 >/dev/null)"; then rc=0; else said+="${said:+; }$out"; fi
-  done
-  printf '%s' "$said"; return "$rc"
-}
-
-# Whether the change cannot have caused a CI failure, from the logs rs_ci_log kept in <folder>. Returns 0 when every failing
-rs_ci_unrelated() { # rs_ci_unrelated <folder>
-  local d="$1" base reached left job check found item why
-  [ ! -e "$d/partial" ] || return 1
-  : > "$d/items"; : > "$d/unrelated"; : > "$d/silent"
-  while IFS=$'\t' read -r job _ check; do
-    [ -f "$d/$job.log" ] || return 1
-    if ! grep -Eq "$STACK_CI_CODE_FAILURE" "$d/$job.log" && ! rs_log_cut < "$d/$job.log"; then printf '%s\n' "$check" >> "$d/silent"; continue; fi
-    found="$(stack_ci_failures < "$d/$job.log")"
-    [ -n "$found" ] || found="?"$'\t'"a failure its log does not name"
-    while IFS= read -r item; do printf '%s\t%s\n' "$check" "$item"; done <<< "$found" >> "$d/items"
-  done < "$d/jobs"
-  [ -s "$d/items" ] || return 1
-  base="$(git merge-base HEAD "origin/$STACK_TRUNK" 2>/dev/null)" && [ -n "$base" ] || return 1
-  left="$(cut -f2- "$d/items" | sort -u)"
-  if reached="$(stack_ci_reach "$base" 2>/dev/null)"; then
-    left="$(stack_ci_in_reach "$reached" <<< "$left")"
-    reached="$(paste -sd, <<< "$reached" | sed 's/,/, /g')"
-  fi
-  [ -z "$left" ] || rs_ci_trunk_failures "$d/trunk" "$base" || return 3
-  while IFS=$'\t' read -r check item; do
-    if ! grep -qxF -- "$item" <<< "$left"; then why="in a crate this change does not reach (it reaches ${reached:-none})"
-    elif [ "${item%%$'\t'*}" != "?" ] && cut -f2- "$d/trunk/items" | grep -qxF -- "$item"; then why="which also fails on $STACK_TRUNK at ${base:0:7}"
-    elif grep -qxF -- "$check"$'\t' "$d/trunk/items"; then why="this check also fails on $STACK_TRUNK at ${base:0:7}"
-    else return 1; fi
-    printf '%s\t%s\t%s\n' "$check" "$item" "$why" >> "$d/unrelated"
-  done < "$d/items"
-}
-# What fails in CI on trunk commit <sha>: <folder>/items gets a line "<check> <package> <text>", tab separated, for each failing
-rs_ci_trunk_failures() { # rs_ci_trunk_failures <folder> <sha>
-  local d="$1" out id said job check found item
-  mkdir -p "$d"; : > "$d/jobs"; : > "$d/items"
-  out="$(rs_gh_ask --arg s "$2" '[{op: "run_list", head_sha: $s}]')" || return 1
-  for id in $(rs_gh_data "$out" 0 | rs_ci_failed_runs); do
-    said="$(rs_ci_log "$id" "$d")"
-    case "$said" in "NO LOG of run $id: "*) printf '%s\n' "${said#"NO LOG of run $id: "}" >&2; return 1 ;; esac
-  done
-  while IFS=$'\t' read -r job _ check; do
-    found=""; [ ! -f "$d/$job.log" ] || found="$(stack_ci_failures < "$d/$job.log")"
-    while IFS= read -r item; do printf '%s\t%s\n' "$check" "$item"; done <<< "$found" >> "$d/items"
-  done < "$d/jobs"
-}
-# The items of <folder>/unrelated in words, at most three and then "and N more": `items` gives their names, `checks` adds the
-rs_ci_say() { # rs_ci_say <items|checks|reasons> <folder>
-  awk -F'\t' -v how="$1" '
-    {
-      t = $3
-      if ($2 ~ /^@/) t = substr($2, 2) " " t
-      else if ($2 != "?" && index(t, $2 " ") != 1 && index(t, $2 "::") != 1) t = $2 " " t
-      if (seen[(how == "items" ? "" : $1 "\t") t]++ || ++n > 3) next
-      if (how == "items") { out = out (n > 1 ? ", " : "") t; next }
-      c = ($1 == last) ? "" : "check `" $1 "`: "; last = $1; why = ""
-      if (how == "reasons") { why = ", " $4; if (index($4, "(it reaches ") && told++) sub(/ \(it reaches .*\)$/, "", why) }
-      out = out (n > 1 ? "; " : "") c t why
-    }
-    END { if (n > 3) out = out " and " (n - 3) " more"; printf "%s", out }' "$2/unrelated"
-}
-# Leaves an unrelated failure with the owner: the log for Build, one line on the card, the reason on stderr, and the marker
-rs_ci_wait_owner() { # rs_ci_wait_owner <folder> <pr> <sha> <why no rerun, or empty> <log>
-  local d="$1" n="$2" sha="$3" st="$D/seals/$card_id.ci" after="after one rerun" silent ids unproven="" why
-  { echo "CI failed on pull request #$n at commit $sha. Ship judged that this change did not cause it and left the card with the owner. If you read this, the owner sent the card back to Build: fix what the log shows where its cause is, and report blocked only when you cannot."; printf '%s\n' "$5"; } > .transit/ci-failure.log
-  [ -z "$4" ] || after="(the failed jobs could not be rerun: $4)"
-  silent="$(awk '!seen[$0]++ { printf " Check `%s` failed too and names no test.", $0 }' "$d/silent")"
-  ids="$(rs_ci_list 1)"
-  if [ -n "$ids" ] && [ "$(cat "$st.proven" 2>/dev/null)" != "$sha" ]; then unproven=" $ids $(rs_ci_be "$ids" is are) not proven: merging finishes the card without that proof."; fi
-  why="$(rs_ci_say reasons "$d")"
-  rs_note "$(printf '%s' "WAITING FOR THE OWNER: CI failed on pull request #$n at ${sha:0:7} $after, and this change cannot have caused it. C${why#c}.$silent$unproven You can rerun the failed jobs on GitHub, merge the pull request as it is, or send the card back: nexus transit mv ${number:-$card_id} Build --reason \"<why>\" (the failing log is in .transit/ci-failure.log)." | tr '\n' ' ')"
-  why="CI failed on pull request #$n and this change cannot have caused it ($(rs_ci_say checks "$d")): rerun the failed jobs, merge the pull request, or send the card back to Build; the card's log says how"
-  printf '%s %s\n%s\n' "$sha" "$(cut -f1 "$d/jobs" | sort -n | paste -sd,)" "$why" > "$st.owner"
-  printf '%s\n' "$why" >&2
-}
-# The failure that waited for the owner is over: its log must not reach Build in a later send-back. Without the marker the log
-rs_ci_owner_over() { [ ! -e "$D/seals/$card_id.ci.owner" ] || rm -f .transit/ci-failure.log "$D/seals/$card_id.ci.owner"; }
-rs_ci_be() { case "$1" in *,*) printf '%s' "$3" ;; *) printf '%s' "$2" ;; esac; }   # rs_ci_be <ids of rs_ci_list> <word for one> <word for more>
-
-# Proves the card's `ci` criteria on commit <sha> of pull request <pr>: each names a job, which must have succeeded and whose
-rs_ci_proof() { # rs_ci_proof <pr> <sha> [merged]
-  local n="$1" sha="$2" merged="${3:-}" st="${D:?}/seals/$card_id.ci" rows out runs jobs open id check text job jid c
-  local waiting="" proved="" said="" none log
-  rows="$(rs_ci_rows "$RS_CONTRACT")"
-  [ -n "$rows" ] || return 0
-  [ "$(cat "$st.proven" 2>/dev/null)" != "$sha" ] || return 0
-  [ -n "$sha" ] || { echo "the head commit of pull request #$n is not known, so CI cannot prove $(rs_ci_list 1)" >&2; return 2; }
-  out="$(rs_gh_ask --arg s "$sha" '[{op: "run_list", head_sha: $s}]')" || return 3
-  runs="$(rs_gh_data "$out" 0)"
-  if [ "$(jq '.runs | length' <<< "$runs")" = 0 ]; then
-    none="$(awk -v s="$sha" '$1 == s { print $2 }' "$st.none" 2>/dev/null)"; none=$(( ${none:-0} + 1 ))
-    echo "$sha $none" > "$st.none"
-    [ "$none" -lt 5 ] || { echo "no CI run for commit ${sha:0:7} of pull request #$n after ten minutes: $(rs_ci_rows "$RS_CONTRACT" | awk -F'\t' '{ printf "%s%s (check `%s`)", (n++ ? ", " : ""), $1, $2 }') is unproven" >&2; return 2; }
-    rs_ci_waiting "$n" "$sha" "$(rs_ci_list 2)" "$(rs_ci_list 1)"; return 1
-  fi
-  rm -f "$st.none"
-  out="$(rs_gh_ask --argjson r "$(jq -c '[.runs[].id]' <<< "$runs")" '[$r[] | {op: "run_jobs", run_id: .}]')" || return 3
-  jobs="$(jq -c --argjson runs "$runs" '[.calls | to_entries[] | $runs.runs[.key] as $r | (.value.data | fromjson).jobs[]
-    | . + {run: $r.id, run_done: ($r.status == "completed")}] | sort_by(-.run)' <<< "$out")" || { echo "run_jobs: GitHub's answer could not be read" >&2; return 3; }
-  open="$(jq -r 'any(.runs[]; .status != "completed")' <<< "$runs")"
-  while IFS=$'\t' read -r -u 9 id check text; do
-    job="$(jq -c --arg c "$check" 'map(select(.name == $c))[0] // empty' <<< "$jobs")"
-    if [ -z "$job" ]; then
-      [ "$open" = true ] && { waiting+="$id"$'\t'"$check"$'\n'; continue; }
-      echo "check \`$check\` did not run on pull request #$n: $id is unproven. The jobs that ran: $(jq -r '[.[].name] | unique | .[:10] | join(", ")' <<< "$jobs")" >&2
-      return 2
-    fi
-    c="$(jq -r 'if .status != "completed" then "" else .conclusion // "" end' <<< "$job")"
-    case "$c" in
-      "") waiting+="$id"$'\t'"$check"$'\n' ;;
-      success)
-        jid="$(jq -r .id <<< "$job")"
-        log="$(rs_job_log "$jid")" || return 3
-        grep -qF -- "$text" <<< "$log" || { echo "check \`$check\` passed but its log does not show \`$text\`: $id did not run what it claims" >&2; return 2; }
-        proved+="${proved:+, }$id"; said+="${said:+; }check \`$check\` succeeded on ${sha:0:7} and its log shows \`$text\`" ;;
-      failure|timed_out|cancelled)
-        if [ -n "$merged" ]; then echo "check \`$check\` ended $c on pull request #$n, which is merged: $id failed" >&2; return 2; fi
-        [ "$(jq -r .run_done <<< "$job")" = true ] || { waiting+="$id"$'\t'"$check"$'\n'; continue; }
-        rs_ci_failed "$n"; return $? ;;
-      *) echo "check \`$check\` was $c: $id did not run" >&2; return 2 ;;
-    esac
-  done 9<<< "$rows"
-  if [ -n "$waiting" ]; then
-    rs_ci_waiting "$n" "$sha" "$(printf '%s' "$waiting" | awk -F'\t' '!s[$2]++ { printf "%s`%s`", (n++ ? ", " : ""), $2 }')" "$(printf '%s' "$waiting" | cut -f1 | paste -sd, | sed 's/,/, /g')"
-    return 1
-  fi
-  echo "$sha" > "$st.proven"; rm -f "$st.none"
-  rs_note "Ship: CI proved $proved: $said."
-  return 0
-}
-# The first wait for a commit says so once; the check comes back every two minutes.
-rs_ci_waiting() { # rs_ci_waiting <pr> <sha> <checks> <ids>
-  [ "$(cat "$D/seals/$card_id.ci.waits" 2>/dev/null)" != "$2" ] || return 0
-  echo "$2" > "$D/seals/$card_id.ci.waits"
-  rs_note "Ship: pull request #$1 waits for CI check(s) $3 on ${2:0:7}, which prove $4; the card does not merge or finish without them."
-}
-
-# Why GitHub still blocks a pull request whose checks are done.
-rs_blocked_reason() {
-  rs_pr_need "$1" || return 1
-  rs_pr_get '(if .reviews == null then "reviews: could not be read"
-      elif .reviews == [] then "reviews: none"
-      else "reviews: " + (reduce .reviews[] as $r ({}; .[$r.user] = $r.state) | to_entries | map("\(.key) \(.value | ascii_downcase)") | join(", ")) end)
-    + "; commits without a verified signature: \(.unverified_commits // "unknown")"'
-}
-
-# Merges pull request <pr>, or queues it. Prints why when it does not and returns 1.
-rs_merge_pr() { rs_gh_in rs_merge_in "$1"; }
-rs_merge_in() { # rs_merge_in <work folder> <pr>
-  local d="$1" n="$2" out head said ids
-  ids="$(rs_ci_list 1)"
-  if [ -n "$ids" ] && [ "$(cat "${D:-$(rs_data)}/seals/$card_id.ci.proven" 2>/dev/null)" != "$(git rev-parse HEAD)" ]; then
-    echo "CI has not proven $ids yet"; return 1
-  fi
-  rs_fetch_trunk 2>"$d/why" || { echo "trunk moved or could not be read: cannot fetch $STACK_TRUNK: $(rs_why "$d/why")"; return 1; }
-  if [ "$(git merge-base HEAD "origin/$STACK_TRUNK")" != "$(git rev-parse "origin/$STACK_TRUNK")" ]; then
-    ! rs_trunk_overlap || { echo "trunk moved in files this change also touches: it is re-proved on the new trunk first"; return 1; }
-    rs_pr_behind "$n" 2>"$d/why"
-    case $? in
-      0) echo "trunk moved and $STACK_TRUNK requires an up-to-date branch: it is rebased and re-proved first"; return 1 ;;
-      2) echo "pull request #$n could not be read: $(cat "$d/why")"; return 1 ;;
-    esac
-  fi
-  if stack_scoped; then
-    rs_ci_load "$n" 2>"$d/why"
-    [ "$RS_CI" = success ] || { echo "CI has not passed on pull request #$n$([ -n "$RS_CI" ] || printf ': %s' "$(cat "$d/why")")"; return 1; }
-  fi
-  head="$(git rev-parse HEAD)"
-  { cat .transit/pr-body.md; printf '\n\n%s\n' "${TRANSIT_CO_AUTHOR:-}"; } > .transit/merge-body.md
-  out="$(rs_gh "$d" "$(rs_gh_calls --argjson n "$n" --arg s "$head" --rawfile m .transit/merge-body.md \
-    '[{op: "pr_merge", number: $n, method: "squash", expected_head_sha: $s, message: $m}]')" 2>"$d/why")" && { rs_pr_forget; return 0; }
-  said="$([ -z "$out" ] || jq -r '(.calls[0].data // "{}" | fromjson) | "\(.message // "") \(.request.github_message // "")"' <<< "$out" 2>/dev/null)"
-  if [ "$(rs_gh_kind "$out")" = not_mergeable ] && grep -qi 'merge queue' <<< "$said"; then
-    if [ -n "${TRANSIT_CO_AUTHOR:-}" ]; then
-      rs_pr_need "$n" 2>"$d/why" || { echo "pull request #$n could not be read before queueing: $(cat "$d/why")"; return 1; }
-      if ! rs_pr_get .body | tr -d '\r' | grep -qxF -- "$TRANSIT_CO_AUTHOR"; then
-        cp .transit/merge-body.md "$d/merge-body.md"
-        rs_gh "$d" "$(rs_gh_calls --argjson n "$n" '[{op: "pr_edit", number: $n, body_file: "merge-body.md"}]')" >/dev/null 2>"$d/why" ||
-          { echo "could not add the co-author line to the body before queueing: $(cat "$d/why")"; return 1; }
-        rs_pr_forget
-      fi
-    fi
-    rs_gh "$d" "$(rs_gh_calls --argjson n "$n" --arg s "$head" '[{op: "pr_enqueue", number: $n, expected_head_sha: $s}]')" >/dev/null 2>"$d/why" ||
-      grep -qiE 'already (been )?(queued|enqueued|(in|added to) (the|a) (merge )?queue)' "$d/why" || { cat "$d/why"; return 1; }
-    rs_pr_forget; echo "queued in the merge queue"; return 0
-  fi
-  cat "$d/why"; return 1
-}
-
 # Vendors locked dependencies once per Cargo.lock so a capsule can build offline.
 rs_vendor_prepare() {
   stack_needs_vendor || return 0
@@ -704,7 +329,7 @@ rs_coverage_raise() { # rs_coverage_raise <pct> [capsule]   keep the higher of t
   awk -v p="$1" -v f="$(cat "$f" 2>/dev/null || echo 0)" 'BEGIN{exit !(p+0>f+0)}' && echo "$1" > "$f"
 }
 
-# The contract is a table: | id | kind | claim | proof | threshold |, kind one of new, keep, host, ci, perf.
+# The contract is a table: | id | kind | claim | proof | threshold |, kind one of new, keep, host, perf.
 rs_rows() {
   awk -F'|' '
     function trim(s){gsub(/^[ \t]+|[ \t]+$/,"",s); gsub(/`/,"",s); return s}
@@ -767,65 +392,6 @@ rs_guard_tests() { # rs_guard_tests <contract>
       if n="$(rs_count_tests "$cmd")"; then [ "$n" != 0 ] || echo "none $cmd"
       else echo "unknown $cmd"; fi
     done
-}
-
-# The `ci` rows of a contract, one line each: "<id>\t<check>\t<text>", from a `how to observe` cell
-rs_ci_rows() { # rs_ci_rows <contract>
-  local id kind how re='^[[:space:]]*ci:[[:space:]]*check[[:space:]]+`([^`]+)`[[:space:]]+shows[[:space:]]+`([^`]+)`'
-  [ -f "$1" ] || return 0
-  grep -E '^\|[[:space:]]*C[0-9][A-Za-z0-9_-]*[[:space:]]*\|' "$1" |
-    awk -F'|' 'function trim(s){gsub(/^[ \t]+|[ \t]+$/,"",s); return s} { k=trim($3); gsub(/`/,"",k); print trim($2) "\t" k "\t" trim($(NF-2)) }' |
-    while IFS=$'\t' read -r id kind how; do
-      [ "$kind" = ci ] || continue
-      if [[ $how =~ $re ]]; then printf '%s\t%s\t%s\n' "$id" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-      else printf '%s\t\t\n' "$id"; fi
-    done
-}
-# The ids (field 1) or the backticked check names (field 2) of the card's `ci` rows, as "C1, C2" or "`a`, `b`".
-rs_ci_list() { # rs_ci_list <1 or 2>
-  rs_ci_rows "$RS_CONTRACT" | cut -f"$1" | awk -v q="$([ "$1" = 2 ] && printf '`')" 'NF && !seen[$0]++ { printf "%s%s%s%s", (n++ ? ", " : ""), q, $0, q }'
-}
-
-# One sentence for each `ci` row Route must refuse: one without the shape, any when .github/workflows/ holds no workflow,
-rs_ci_refusals() { # rs_ci_refusals <contract>
-  local id check text wf=0 then="Name a check that runs it on pull requests, or make the criterion host."
-  [ ! -d .github/workflows ] || wf="$(find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) | wc -l)"
-  rs_ci_rows "$1" | while IFS=$'\t' read -r id check text; do
-    if [ -z "$check" ] || [ -z "$text" ]; then
-      echo "$id is a ci criterion, but its how to observe is not ci: check \`<name>\` shows \`<text>\`, so nothing can hold CI to it. $then"
-    elif [ "$wf" = 0 ]; then
-      echo "$id names CI check \`$check\`, but .github/workflows/ holds no workflow, so no CI check runs it. $then"
-    elif ! grep -rqF -- "${check%% (*}" .github/workflows; then
-      echo "$id names CI check \`$check\`, which no file under .github/workflows/ names. $then"
-    fi
-  done
-}
-
-rs_cell() { printf '%s' "$1" | sed 's/|/\\|/g'; }   # rs_cell <text>   a table cell: a pipe written \|
-# The part of the pull request body that lists the criteria no capsule ran: `ci` rows, which a CI check proves, and `host`
-rs_unran_criteria() { # rs_unran_criteria <contract>
-  local id kind crit check text rows=""
-  while IFS='|' read -r id kind _ _ crit; do
-    case "$kind" in
-      ci) IFS=$'\t' read -r _ check text < <(rs_ci_rows "$1" | awk -F'\t' -v i="$id" '$1 == i' | head -n 1)
-          rows+="| $id | ci | $(rs_cell "$crit") | CI check \`$(rs_cell "$check")\`, whose log must show \`$(rs_cell "$text")\`; the merge waits for it |"$'\n' ;;
-      host) rows+="| $id | host | $(rs_cell "$crit") | a person at Host; Verify judged the output they recorded |"$'\n' ;;
-    esac
-  done < <(rs_rows "$1")
-  printf '### Not run by the capsules\n\n'
-  if [ -z "$rows" ]; then echo "The capsules ran every criterion."
-  else printf '| id | kind | criterion | proved by |\n|---|---|---|---|\n%s' "$rows"; fi
-}
-
-# The pull request's verification part: the criteria table, then commands and output folded away.
-rs_verification() { # rs_verification <verification.md>
-  local part
-  part() { awk -v h="## $1" '$0 == h { on = 1; next } /^## (Criteria|Evidence|Verdict)$/ { on = 0 } on && !/^Track:/' "$2"; }
-  printf '## Verification\n\nBy an agent that tested the built result against the criteria without the diff.\n\n'
-  part Criteria "$1" | head -n 60
-  printf '\n<details><summary>Commands and output</summary>\n\n````text\n'
-  part Evidence "$1" | head -n 150
-  printf '````\n\n</details>\n\n'
 }
 
 RS_CONTRACT=.transit/contract.md
@@ -951,30 +517,6 @@ rs_weakened() {
   ignored="$(printf '%s\n' "$src" | grep -Ec '^\+[[:space:]]*#\[ignore')"
   [ "$gone" -le "$added" ] || echo "sources: $((gone - added)) test function(s) removed"
   [ "$ignored" = 0 ] || echo "sources: $ignored test(s) newly marked ignored"
-}
-
-# Changed or removed lines of existing unit tests, listed for the reviewer, not refused.
-rs_test_regions() { # stdin: a Rust file. Prints "<first line> <last line>" per region.
-  awk '
-    function count(s,   i, c) { for (i = 1; i <= length(s); i++) { c = substr(s, i, 1); if (c == "{") { depth++; seen = 1 } else if (c == "}") depth-- } }
-    !on && /^[ \t]*#\[cfg\(test\)\]/ { on = 1; start = NR; depth = 0; seen = 0; next }
-    on { count($0); if ((seen && depth <= 0) || (!seen && $0 ~ /;[ \t]*(\/\/.*)?$/)) { print start, NR; on = 0 } }
-    END { if (on) print start, NR }'
-}
-rs_changed_unit_tests() {
-  local p ranges
-  git diff --name-only --diff-filter=M "origin/$STACK_TRUNK" -- '*.rs' ':(exclude,glob)**/tests/**' ':(exclude,glob)tests/**' 2>/dev/null | while read -r p; do
-    case "$p" in
-      tests.rs|*/tests.rs) ranges="1 999999" ;;
-      *) ranges="$(git show "origin/$STACK_TRUNK:$p" 2>/dev/null | rs_test_regions)"; [ -n "$ranges" ] || continue ;;
-    esac
-    git diff -U0 "origin/$STACK_TRUNK" -- "$p" | awk -v f="$p" -v r="$ranges" '
-      BEGIN { n = split(r, rl, "\n") }
-      function intest(l,   i, ab) { for (i = 1; i <= n; i++) { split(rl[i], ab, " "); if (l >= ab[1] && l <= ab[2]) return 1 } return 0 }
-      /^@@/ { split($2, a, ","); o = substr(a[1], 2) + 0; next }
-      /^---/ { next }
-      /^-/ { if (intest(o) && $0 !~ /^-[ \t]*$/) print f ":" o ": " substr($0, 2); o++ }'
-  done
 }
 
 rs_new_tests() {

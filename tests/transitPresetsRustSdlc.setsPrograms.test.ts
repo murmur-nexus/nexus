@@ -38,9 +38,9 @@ test("S5: transport naming a set left out is refused, the setting named, and not
   assert.equal(a.code, 1, `${a.out}\n${a.err}`);
   assert.equal(
     a.err,
-    "nexus transit preset install: the preset names capsules/set2-http/planner/murmur.yaml (stage \"Plan\", roster) and 4 more files under capsules/set2-http/, which package.yaml places only when install_set2_http is true; to place them give --set install_set2_http=true, or change the value that makes the preset name them\nnothing was written\n",
+    "nexus transit preset install: the preset names capsules/set2-http/planner/murmur.yaml (stage \"Plan\", roster) and 3 more files under capsules/set2-http/, which package.yaml places only when install_set2_http is true; to place them give --set install_set2_http=true, or change the value that makes the preset name them\nnothing was written\n",
   );
-  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: preset-runtime-rust-sdlc 0.32.3 into ${transit(empty.dir)} (first install)`]);
+  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: preset-runtime-rust-sdlc 0.33.0 into ${transit(empty.dir)} (first install)`]);
   assert.equal(fs.existsSync(path.join(empty.dir, ".nexus")), false);
   assert.deepEqual(a.calls, []);
 
@@ -51,7 +51,7 @@ test("S5: transport naming a set left out is refused, the setting named, and not
   assert.equal(b.code, 1, `${b.out}\n${b.err}`);
   assert.equal(
     b.err,
-    "nexus transit preset install: the preset names capsules/set1-process/planner/murmur.yaml (stage \"Plan\", roster) and 4 more files under capsules/set1-process/, which package.yaml places only when install_set1_process is true; to place them give --set install_set1_process=true, or change the value that makes the preset name them\nnothing was written\n",
+    "nexus transit preset install: the preset names capsules/set1-process/planner/murmur.yaml (stage \"Plan\", roster) and 3 more files under capsules/set1-process/, which package.yaml places only when install_set1_process is true; to place them give --set install_set1_process=true, or change the value that makes the preset name them\nnothing was written\n",
   );
   assert.deepEqual(snapshot(repo.dir), before);
   assert.deepEqual(b.calls, []);
@@ -73,9 +73,9 @@ test("S6: both sets installed with set2-http active installs and doctors ready, 
   const before = stub.doctorRuns().length;
   const r = await install(repo.dir, { ...BASE, transport: "set2-http" }, { pin: true });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.deepEqual(walk(transit(repo.dir, "capsules", "set1-process")).length, 15);
+  assert.deepEqual(walk(transit(repo.dir, "capsules", "set1-process")).length, 12);
   assert.doesNotMatch(r.out, /nexus-login|claude auth login/);
-  assert.match(r.out, /^ {2}6 ready, 0 refused, 0 unchecked of 6 capsule stages and tracks on test-host$/m);
+  assert.match(r.out, /^ {2}5 ready, 0 refused, 0 unchecked of 5 capsule stages and tracks on test-host$/m);
   assert.ok(r.calls.length > 0);
   assert.ok(r.calls.every((c) => !(c.cwd ?? "").includes("/capsules/set1-process")), JSON.stringify(r.calls));
   const doctor = await nexus(["doctor", "--project", repo.dir]);
@@ -109,7 +109,7 @@ test("S7: an upgrade from a 0.10.2 set2-http install keeps transport and places 
   const wrote = [...r.out.matchAll(/^ {2}wrote +(capsules\/set1-process\/\S+)/gm)].map((m) => m[1]).sort();
   assert.deepEqual(wrote, SET1);
   assert.doesNotMatch(r.out, /^ {2}(removed|left) +capsules\/set2-http\//m);
-  assert.equal(walk(transit(repo.dir, "capsules", "set2-http")).length, 15);
+  assert.equal(walk(transit(repo.dir, "capsules", "set2-http")).length, 12);
   // The rosters keep naming the recorded set.
   for (const r of ROSTERS) {
     const text = fs.readFileSync(transit(repo.dir, "rosters", r, "roster.yaml"), "utf8");
@@ -142,8 +142,8 @@ test("12604fd8: cargo-nextest is allowed wherever cargo is; extra_programs adds 
   const plain = shellAllows(repo.dir);
   for (const [at, allow] of Object.entries(plain)) {
     assert.equal(new Set(allow).size, allow.length, at);
-    assert.equal(allow.includes("cargo-nextest"), !at.endsWith("/shipper"), at);
-    assert.equal(allow.includes("cargo"), !at.endsWith("/shipper"), at);
+    assert.equal(allow.includes("cargo-nextest"), true, at);
+    assert.equal(allow.includes("cargo"), true, at);
     assert.equal(allow.includes("python3"), at.endsWith("/verifier"), at);
   }
   const conf = () => fs.readFileSync(transit(repo.dir, "scripts", "board.conf"), "utf8");
@@ -152,7 +152,7 @@ test("12604fd8: cargo-nextest is allowed wherever cargo is; extra_programs adds 
   const more = await install(repo.dir, { extra_programs: "python3,cmake" });
   assert.equal(more.code, 0, `${more.out}\n${more.err}`);
   assert.match(parameterLine(more.out, "extra_programs") ?? "", /^ {2}extra_programs +python3 cmake +--set$/);
-  const added: Record<string, string[]> = { builder: ["python3", "cmake"], reviewer: ["python3", "cmake"], verifier: ["cmake"], planner: [], shipper: [] };
+  const added: Record<string, string[]> = { builder: ["python3", "cmake"], reviewer: ["python3", "cmake"], verifier: ["cmake"], planner: [] };
   for (const [at, allow] of Object.entries(shellAllows(repo.dir))) assert.deepEqual(allow, [...plain[at], ...added[at.split("/")[1]]], at);
   assert.ok(conf().includes('\nRSDLC_EXTRA_PROGRAMS="python3 cmake"\n'));
   assert.equal(records(repo.dir).tracked.values.extra_programs, "python3 cmake");

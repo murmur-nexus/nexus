@@ -666,6 +666,32 @@ Known limits:
 
 The effort values did not change, so the 0.24.0 reasoning holds. The table is also the default of twelve settings, `<stage>_model` and `<stage>_effort`, that the rosters read; a project changes one at install. The provider is not a setting: the driver, the credential and the network follow `transport`. No board has run these models yet, so this table is a claim about the settings, not about the proof.
 
+## 0.33.0: each card lands on the trunk through a merge queue
+
+A pull request waited for a person, or for GitHub and its CI, and Ship carried a long script and a rescue capsule to read what GitHub said. Nexus has a merge queue (`executor.type: merge_queue`), which tests the commit that would land and pushes that commit. The board now uses it and talks to origin with git only.
+
+| Decision | Why |
+|---|---|
+| Ship is a `merge_queue` stage on the trunk, with no model | What lands is the commit the check ran on. A queue also tests each card together with the cards ahead of it |
+| The precheck compares the HEAD with Guard's `commit` file and the first line of Verify's report | Guard and Verify proved one commit. A commit added later was proved by neither. Both records are outside the clone's branch, and Guard's is outside Verify's workspace |
+| The check is the whole suite, offline | No CI stands behind it, so it cannot test only what the diff reaches |
+| The check takes a build slot, `land-<n>`, under a lock, and touches the checkout's files | Candidates run side by side, and a slot's build folder holds another candidate's build. Cargo rebuilds by modification time |
+| The check drops the board's git login and unsets the token's variable | It runs the project's tests, which have no business with either |
+| Guard signs off the branch, with `git commit-tree` | Signing before Verify keeps the commit that was verified the commit that lands. A rebase would drop a merge Build resolved |
+| Guard merges the trunk in when the branch holds a merge | The same reason: a rebase would drop the resolution |
+| git's login is a credential helper in the board's environment, for origin's host only | The daemon's fetches and the queue's push need it, and no git config and no URL holds the token |
+| The environment comes before mur's config file | The person who starts the board can give it another token without editing a file. This is the reverse of mur's own order |
+| The preflight makes a dry-run push | It shows write access without creating a branch. It does not show branch rules, and the preflight says so |
+| No setting keeps the pull request | Two ways to land would need two sets of proofs and of documents. A project whose trunk requires a pull request cannot use the preset |
+| Plan still waits for a dependency to be Done | `stack_dependencies` and `merge_dependencies` are set, and stacking has no effect until that hold goes |
+
+Known limits:
+
+- A dry run does not show a rule that requires a pull request. The first landing then stops at Ship.
+- The merge commit the queue makes carries no sign-off.
+- The queue reads no `.git/info/attributes`, so two changelog entries at the same place conflict unless the project's committed `.gitattributes` says `merge=union`.
+- No card has landed on a real GitHub repository through this stage yet.
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.

@@ -169,162 +169,9 @@ stack_forget_members() { # stack_forget_members <target dir>
 }
 stack_lint() { cargo clippy --workspace --all-targets -q -- -D warnings 2>&1; }
 
-# With full_suite=ci, local stages run only the tests the diff affects.
-stack_scoped() { [ "${RSDLC_FULL_SUITE:-local}" = ci ]; }
-STACK_CI_CODE_FAILURE='error(\[E[0-9]+\])?: |(FAIL|TIMEOUT) \[|test result: FAILED|panicked at|Diff in '
-STACK_WHOLE_BUILD_RE='(^|/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|\.?(clippy|rustfmt)\.toml)$|^\.(cargo|config|github)(/|$)'
-# The failing items of a CI job's log on stdin, one per line: package, tab, text. The package is ? when the log does not say
-stack_ci_failures() {
-  awk '
-    function name(p, t) { if (!((p "\t" t) in said)) { said[p "\t" t] = 1; print p "\t" t } }
-    NR == 1 && /^\[tool-github: [0-9]+ lines cut/ { cut = 1; next }
-    { sub(/\r$/, ""); sub(/^\357\273\277/, ""); sub(/^[0-9][0-9-]*T[0-9:.]*Z /, "") }
-    /^ *Summary \[ *[0-9.]+s\] / {
-      sums++; k = split($0, w, /[ ,]+/)
-      for (i = 2; i <= k; i++) if (w[i] == "failed" || (w[i] == "timed" && w[i + 1] == "out")) want += w[i - 1]
-      next
-    }
-    # nextest: the last result of a test counts, so one that failed and then passed is no item.
-    match($0, /^ *(TRY [0-9]+ )?[A-Z][A-Z-]* ([0-9]+\/[0-9]+ )?\[ *[0-9.]+s\] /) {
-      st = substr($0, 1, RLENGTH); t = substr($0, RLENGTH + 1); sub(/^\([^)]*\) */, "", t)
-      sub(/^ *(TRY [0-9]+ )?/, "", st); sub(/ .*/, "", st)
-      if (t !~ / /) next
-      if (!(t in bad)) order[++n] = t
-      bad[t] = (st != "PASS" && st != "FLAKY" && st != "LEAK"); next
-    }
-    # cargo test: the package comes after the tests, in the line that says how to rerun them.
-    /^test .* \.\.\. FAILED$/ { t = $0; sub(/^test /, "", t); sub(/ \.\.\. FAILED$/, "", t); pend[++np] = t; next }
-    /^test result: FAILED\. / { for (i = 2; i <= NF; i++) if ($i ~ /^failed;?$/) lost = ($(i - 1) + 0 > np); next }
-    /^error: (test|doctest) failed, to rerun pass `/ {
-      a = $0; sub(/^[^`]*`/, "", a); sub(/`.*/, "", a); p = "?"; targets++
-      k = split(a, w, " "); for (i = 1; i < k; i++) if (w[i] == "-p") p = w[i + 1]
-      if (np == 0 || lost) name(p, "tests of " a)
-      for (i = 1; i <= np; i++) name(p, pend[i])
-      np = 0; lost = 0; next
-    }
-    /^error: [0-9]+ targets? failed:$/ { if ($2 + 0 > targets) name("?", "a target the log no longer shows"); next }
-    /^error: could not compile `/ { p = $0; sub(/^[^`]*`/, "", p); sub(/`.*/, "", p); name(p, "does not compile"); uncounted = 1; next }
-    /^Diff in / { f = $0; sub(/^Diff in /, "", f); sub(/( at line [0-9]+)?:([0-9]+:)?$/, "", f); name("@" f, "is not formatted"); uncounted = 1; next }
-    END {
-      for (i = 1; i <= np; i++) name("?", pend[i])
-      for (i = 1; i <= n; i++) if (bad[order[i]]) { got++; p = order[i]; sub(/ .*/, "", p); sub(/::.*/, "", p); name(p, order[i]) }
-      if (want > got || (got && !sums)) name("?", "a test the log no longer shows")
-      if (cut && uncounted) name("?", "a failure the log no longer shows")
-    }
-  '
-}
-# The workspace's packages as a JSON array of {name, dir, abs, deps}: dir from the repository root, deps the folders of its
-stack_ci_packages() {
-  cargo metadata --offline --no-deps --format-version 1 2>/dev/null | jq -c '(.workspace_root + "/") as $root | [.packages[]
-    | {name, dir: (.manifest_path | ltrimstr($root) | rtrimstr("Cargo.toml")), abs: (.manifest_path | rtrimstr("/Cargo.toml")), deps: [.dependencies[].path // empty]}]'
-}
-# The package that holds each path on stdin, or an empty line. A root package holds only its source folders and build.rs.
-stack_ci_package_of() { # stack_ci_package_of <packages>
-  jq -rR --argjson p "$1" '. as $f | [$p[] | select(.dir as $d | if $d == "" then ($f | test("^(src|tests|benches|examples)(/|$)|^build\\.rs$")) else ($f | startswith($d)) end)] | max_by(.dir | length) | .name // ""'
-}
-# The packages this change reaches, one per line: those of .transit/touch.txt and of the diff, those whose code names one of
-stack_ci_reach() { # stack_ci_reach <base>
-  local base="$1" pkgs files diff f p row names="" d
-  grep -Eqv '^[[:space:]]*(#|$)' .transit/touch.txt 2>/dev/null || { echo "no touch list" >&2; return 1; }
-  pkgs="$(stack_ci_packages)"; [ -n "$pkgs" ] && [ "$pkgs" != "[]" ] || { echo "cargo metadata gave no package" >&2; return 1; }
-  diff="$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD 2>/dev/null)" || { echo "no diff against $base" >&2; return 1; }
-  files="$({ grep -Ev '^[[:space:]]*(#|$)' .transit/touch.txt | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s#^\./##; s#/$##'; printf '%s\n' "$diff"; } | grep . | sort -u)"
-  while IFS= read -r f; do
-    if [ "$f" = .config/nextest.toml ] || [ "$f" = .config/test-classes.tsv ]; then
-      while read -r row; do
-        p="$(case "$f" in *.tsv) sed 's/[[:space:]].*//; s/::.*//' ;; *) grep -oE '(binary_id|package)\(=?[A-Za-z0-9_-]+' | sed 's/.*[(=]//' ;; esac <<< "$row")"
-        [ -n "$p" ] || { echo "$f changes a line that names no package" >&2; return 1; }
-        names+="$p"$'\n'
-      done < <(git diff -U0 "$base" HEAD -- "$f" | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---) ' | cut -c2- | grep -Ev '^[[:space:]]*(#|$)')
-      continue
-    fi
-    ! grep -Eq "$STACK_WHOLE_BUILD_RE" <<< "$f" || { echo "$f is part of every build" >&2; return 1; }
-    names+="$(jq -r --arg d "$f/" '.[] | select(.dir | startswith($d)) | .name' <<< "$pkgs")"$'\n'   # a listed folder covers what is under it
-    p="$(stack_ci_package_of "$pkgs" <<< "$f")"
-    if [ -n "$p" ]; then names+="$p"$'\n'; continue; fi
-    set -- -e "$f" -e "$(basename -- "$f")"; d="$(dirname -- "$f")"
-    while [ "$d" != . ]; do case "$d" in */*) set -- "$@" -e "$d" ;; *) set -- "$@" -e "\"$d\"" ;; esac; d="$(dirname -- "$d")"; done
-    names+="$(git -c core.quotePath=false grep -lF "$@" HEAD -- '*.rs' | sed 's/^HEAD://' | stack_ci_package_of "$pkgs" | sort -u)"$'\n'
-  done <<< "$files"
-  if [ -f .config/rsdlc-cross-tests ]; then
-    while IFS=$'\t' read -r row p f || [ -n "$row" ]; do
-      case "$row" in ''|'#'*) continue ;; esac
-      grep -Eq "$row" <<< "$files" && names+="$p"$'\n'
-    done < .config/rsdlc-cross-tests
-  fi
-  jq -rn --argjson p "$pkgs" --arg s "$names" '
-    def grow: . as $s | ([$p[] | select(.name as $n | $s | index([$n])) | .abs]) as $dirs
-      | ($s + [$p[] | select(any(.deps[]; . as $d | $dirs | index([$d]))) | .name] | unique) as $t | if $t == $s then $s else $t | grow end;
-    $s | split("\n") | map(select(. as $n | any($p[]; .name == $n))) | unique | grow | .[]'
-}
-# Of the items on stdin (stack_ci_failures), those in a package the change reaches and those it cannot place, unchanged.
-stack_ci_in_reach() { # stack_ci_in_reach <reached packages>
-  local pkgs item p f; pkgs="$(stack_ci_packages)"
-  while IFS= read -r item; do
-    p="${item%%$'\t'*}"
-    if [ "${p#@}" != "$p" ]; then
-      f="${p#@}"
-      while [ -n "$f" ] && ! git --literal-pathspecs ls-files --error-unmatch -- "$f" >/dev/null 2>&1; do case "$f" in */*) f="${f#*/}" ;; *) f="" ;; esac; done
-      p="$([ -z "$f" ] || stack_ci_package_of "$pkgs" <<< "$f")"
-    fi
-    if [ -z "$p" ] || ! jq -e --arg p "$p" 'any(.[]; .name == $p)' <<< "$pkgs" >/dev/null || grep -qxF -- "$p" <<< "$1"; then printf '%s\n' "$item"; fi
-  done
-}
-stack_where_suite_runs() { if stack_scoped; then echo "The full suite runs in CI on the pull request."; else echo "The full suite ran on the host."; fi; }
 stack_changed() { git diff --name-only --no-renames "origin/$STACK_TRUNK" 2>/dev/null; }
 stack_crate_dir() { case "$1" in crates/*/*) printf 'crates/%s/' "$(printf '%s' "$1" | cut -d/ -f2)" ;; esac; }
 stack_pkg_name() { sed -n 's/^name *= *"\(.*\)"/\1/p' "${1}Cargo.toml" | head -n 1; }
-# Names a test could mention for this diff.
-stack_diff_names() {
-  local diff; diff="$(git diff -U0 "origin/$STACK_TRUNK" -- '*.rs' ':(exclude,glob)**/tests/**' ':(exclude,glob)tests/**' 2>/dev/null)"
-  {
-    printf '%s\n' "$diff" | grep -E '^([+-]|@@)' | grep -oE '\b(fn|struct|enum|trait|const|static) +[A-Za-z_][A-Za-z0-9_]{3,}' | awk '{print $2}'
-    printf '%s\n' "$diff" | grep -E '^[+-]' | grep -oE -- '--[a-z][a-z0-9-]{2,}'
-    printf '%s\n' "$diff" | grep -E '^[+-]' | grep -oE '\b[EW]-[A-Z]+-[0-9]+\b'
-  } | grep -vxE 'main|test|tests|from|default|new|run|build|fmt|parse|--help|--version|--' | grep -v '^[[:space:]]*$' | sort -u
-}
-# A name found in too many test files selects the whole suite, so it is not used.
-stack_name_hits() {
-  local w
-  stack_diff_names | while read -r w; do
-    echo "$(git grep -lwF -e "$w" -- 'tests/*.rs' 'crates/*/tests/*.rs' 2>/dev/null | grep -c .) $w"
-  done
-}
-stack_common_names() { stack_name_hits | awk -v m="${RSDLC_SURFACE_MAX:-25}" '$1>m {printf "%s(%s files) ", $2, $1}'; }
-stack_surface() {
-  { stack_name_hits | awk -v m="${RSDLC_SURFACE_MAX:-25}" '$1<=m {print $2}'
-    cat .transit/surface.txt 2>/dev/null
-  } | grep -v '^[[:space:]]*$' | sort -u
-}
-# Prints "<package> <target arguments> <module or ->", tab separated.
-stack_affected() {
-  local p dir pkg rel mod target bin words files re cp ct cm
-  {
-    while read -r p; do
-      [[ "$p" =~ ^(crates/[^/]+/)?src/(.+)\.rs$ ]] || continue
-      dir="${BASH_REMATCH[1]}"; rel="${BASH_REMATCH[2]}"; pkg="$(stack_pkg_name "$dir")"
-      if [[ "$rel" =~ ^bin/([^/]+) ]]; then printf '%s\t--bin %s\t-\n' "$pkg" "${BASH_REMATCH[1]}"; continue; fi
-      mod="${rel%/mod}"; case "$mod" in lib|main) mod=- ;; *) mod="${mod//\//::}" ;; esac
-      if [ -f "${dir}src/lib.rs" ]; then printf '%s\t--lib\t%s\n' "$pkg" "$mod"; else printf '%s\t--bins\t%s\n' "$pkg" "$mod"; fi
-    done < <(stack_changed)
-    words="$(stack_surface)"
-    files="$({ stack_changed
-               [ -z "$words" ] || git grep -lwF $(printf -- '-e %s ' $words) -- 'tests/*.rs' 'crates/*/tests/*.rs' 2>/dev/null
-             } | grep -E '^(crates/[^/]+/)?tests/[^/]+\.rs$' | sort -u)"
-    for p in $files; do
-      [ -f "$p" ] || continue
-      target="$(stack_test_target "$p")" || continue
-      read -r bin mod <<<"$target"; dir="$(stack_crate_dir "$p")"
-      printf '%s\t--test %s\t%s\n' "$(stack_pkg_name "$dir")" "$bin" "${mod:--}"
-    done
-    if [ -f .config/rsdlc-cross-tests ]; then
-      while IFS=$'\t' read -r re cp ct cm; do
-        case "$re" in ''|'#'*) continue ;; esac
-        stack_changed | grep -Eq "$re" && printf '%s\t--test %s\t%s\n' "$cp" "$ct" "${cm:--}"
-      done < .config/rsdlc-cross-tests
-    fi
-  } | sort -u
-}
 stack_file_targets() {
   local p dir pkg rel mod target bin
   while read -r p; do
@@ -340,42 +187,8 @@ stack_file_targets() {
     fi
   done | sort -u
 }
-stack_test_affected() { # stack_test_affected [profile]
-  local list pkg target mods filter manifest feat rc=0 profile="${1:-class-capsule}" extra
-  list="$(stack_affected)"
-  local common; common="$(stack_common_names)"
-  [ -z "$common" ] || echo "too common to select tests by, left to CI: $common"
-  [ -n "$list" ] || { echo "no test is affected by this change"; return 0; }
-  echo "affected tests:"; printf '%s\n' "$list" | sed 's/^/  /'
-  while IFS=$'\t' read -r pkg target; do
-    mods="$(printf '%s\n' "$list" | awk -F'\t' -v p="$pkg" -v t="$target" '$1==p && $2==t {print $3}')"
-    printf '%s\n' "$mods" | grep -qx -- - && mods=""   # the whole target
-    manifest="$(grep -l "^name *= *\"$pkg\"" Cargo.toml crates/*/Cargo.toml 2>/dev/null | head -n 1)"
-    feat="$(stack_features "$manifest")"
-    if stack_classes; then
-      filter=""; [ -z "$mods" ] || filter="test(/^($(printf '%s|' $mods | sed 's/|$//'))::/)"
-      extra=""; [ "${RSDLC_HOST:-0}" != 1 ] && [ -s .config/rsdlc-capsule-exclude ] && extra="not ($(tr '\n' ' ' < .config/rsdlc-capsule-exclude))"
-      [ -n "$extra" ] && filter="${filter:+($filter) & }$extra"
-      cargo nextest run --profile "$profile" -p "$pkg" $feat $target --no-tests=pass --no-fail-fast ${filter:+-E "$filter"} 2>&1 || rc=1
-    else
-      cargo test -q -p "$pkg" $feat $target -- $(for m in $mods; do printf '%s:: ' "$m"; done) $([ "${RSDLC_HOST:-0}" = 1 ] || printf -- '--skip %s' "$STACK_NS_PREFIX") 2>&1 || rc=1
-    fi
-  done < <(printf '%s\n' "$list" | cut -f1,2 | sort -u)
-  return $rc
-}
-stack_lint_affected() {
-  local p dir pkgs=""
-  while read -r p; do
-    case "$p" in *.rs|*Cargo.toml) ;; *) continue ;; esac
-    dir="$(stack_crate_dir "$p")"; pkgs="$pkgs$(stack_pkg_name "$dir")"$'\n'
-  done < <(stack_changed)
-  pkgs="$(printf '%s' "$pkgs" | grep . | sort -u)"
-  [ -n "$pkgs" ] || return 0
-  cargo clippy $(for p in $pkgs; do printf -- '-p %s ' "$p"; done) --all-targets -q -- -D warnings 2>&1
-}
 # Everything that needs no host, isolation or perf run.
 stack_test_fast() {
-  if stack_scoped; then stack_test_affected; return; fi
   if stack_classes; then
     if [ "${RSDLC_HOST:-0}" != 1 ] && [ -s .config/rsdlc-capsule-exclude ]; then
       cargo nextest run --profile class-capsule $(stack_class_args) --no-fail-fast -E "not ($(tr '\n' ' ' < .config/rsdlc-capsule-exclude))" 2>&1; return
@@ -386,7 +199,6 @@ stack_test_fast() {
 }
 # The host-only tests.
 stack_test_ns() {
-  if stack_scoped; then echo "isolation tests and the class check run in CI"; return 0; fi
   if stack_classes; then
     if [ -f scripts/test-classes.py ]; then python3 -I scripts/test-classes.py check 2>&1 || { echo "FAIL test classes: a test is unclassified or doubly classified"; return 1; }; fi
     systemd-run --user --scope --quiet --collect -p Delegate=yes -p TasksMax=infinity -- \
@@ -421,6 +233,30 @@ stack_test_perf() {
   return "$rc"
 }
 
+# The class file's cargo arguments with --workspace, once.
+stack_workspace_args() {
+  local a; a="$(stack_class_args)"
+  case " $a " in *" --workspace "*) printf '%s' "$a" ;; *) printf -- '--workspace%s' "${a:+ $a}" ;; esac
+}
+# The doc tests. cargo refuses --doc when no package has a library, so it is left out when cargo names none with doc tests.
+stack_test_doc() {
+  local meta
+  if meta="$(cargo metadata --no-deps --format-version 1 2>/dev/null)" &&
+    [ "$(jq -r 'any(.packages[].targets[]; .doctest)' <<< "$meta" 2>/dev/null)" = false ]; then return 0; fi
+  cargo test --doc $(stack_workspace_args) 2>&1
+}
+# The whole suite, as the landing check runs it; stops at the first command that fails.
+stack_test_all() {
+  local rc
+  if stack_classes; then stack_test_fast && stack_test_ns && stack_test_doc; return; fi
+  if command -v cargo-nextest >/dev/null; then
+    cargo nextest run $(stack_workspace_args) 2>&1; rc=$?
+    [ "$rc" = 0 ] || [ "$rc" = 4 ] || return "$rc"   # 4: there are no tests
+    stack_test_doc
+    return
+  fi
+  cargo test $(stack_workspace_args) 2>&1   # doc tests included
+}
 # The test binary and module that compile a test file.
 stack_test_target() {
   local path="$1" dir stem main mod manifest

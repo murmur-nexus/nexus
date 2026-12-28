@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { installOnly, installWithExtraPrograms, bash, git, write, type Ran } from "./support/rustSdlcGithub.js";
+import { installWithExtraPrograms, bash, git, write, type Ran } from "./support/rustSdlcBoard.js";
 import {
   NOTHING_STARTED,
   CAPSULES,
@@ -30,8 +30,6 @@ import {
   until,
 } from "./support/rustSdlcPrograms.js";
 
-// Only the "older" world, which names no extra_programs, uses an allow_merge board.
-installOnly("true");
 installWithExtraPrograms("python3,cmake");
 
 describe("preset-runtime-rust-sdlc checks the programs and the tests: compiles, clones and toolchains", { concurrency: 8 }, () => {
@@ -41,7 +39,7 @@ test("manifests older than the settings: the capsules that lack the program, and
   assertStopped(w, await board(w, "start"), [
     "python3 does not run in the builder and reviewer capsules: python3 is not in capabilities.shell.allow; the manifests on this machine are older than the settings: run nexus transit preset install preset-runtime-rust-sdlc again",
   ]);
-  assert.equal(w.github.runs().filter((a) => a[0] === "doctor")[0][3], "cargo,python3", "a program is asked about once");
+  assert.equal(w.murRuns()[0][3], "cargo,python3", "a program is asked about once");
   // The set that runs is the one that is checked.
   setting(w, "RSDLC_TRANSPORT", "set2-http");
   for (const role of ["builder", "reviewer", "verifier"]) {
@@ -60,7 +58,7 @@ test("mur doctor that answers nothing, no JSON or a refused manifest gives one l
     [{ prints: "error: no\n" }, "it gave no result"],
     [{ prints: null, manifestRefused: "shell.allow holds g++" }, "shell.allow holds g++"],
   ] as const) {
-    w.github.update((s) => void Object.assign(s.doctor, change));
+    w.doctor(change);
     assertStopped(w, await board(w, "preflight"), [cannot + why]);
   }
 });
@@ -127,7 +125,7 @@ test("a project with test classes: cargo-nextest is checked and compiles them, a
   assert.equal(checked(r)[0], `ok       the ${CAPSULES} run: cargo, cargo-nextest, python3, cmake`);
   assert.deepEqual(compiles(w).map((l) => l.split("|")[0]), ["nextest run --profile class-capsule --no-run"]);
 
-  fs.rmSync(path.join(w.github.bin, "cargo-nextest"));
+  fs.rmSync(path.join(w.bin, "cargo-nextest"));
   const PATH = w.env.PATH!.split(":").filter((d) => !fs.existsSync(path.join(d, "cargo-nextest"))).join(":");
   const none = await board(w, "preflight", { PATH });
   assertStopped(w, none, ["cargo-nextest is not on PATH, and the project has test classes (.config/nextest.toml)"]);
@@ -139,7 +137,7 @@ test("a trunk that cannot be read: the programs are still checked, and nothing i
   git(w.project, ["remote", "set-url", "origin", `file://${w.dir}/gone.git`]);
   const r = await board(w, "preflight");
   assert.equal(r.code, 1);
-  assert.match(r.out, /^MISSING {2}this host's git cannot read origin /m);
+  assert.match(r.out, /^MISSING {2}git cannot read origin at /m);
   assert.match(r.out, new RegExp(`^ok {7}the ${CAPSULES} run: cargo, python3, cmake$`, "m"));
   assert.deepEqual(lines(w, "cargo.log"), []);
 });
@@ -148,7 +146,7 @@ test("a trunk that cannot be fetched is a MISSING line without the login its rem
   const w = programsWorld("no-fetch");
   // git itself hides a login in some of its errors and not in others.
   write(
-    path.join(w.github.bin, "git"),
+    path.join(w.bin, "git"),
     `#!/bin/bash\ncase "$*" in "fetch -q --no-tags origin "*) echo "fatal: unable to access 'https://x-access-token:SECRET@github.com/example/tally.git/': no route" >&2; exit 128 ;; esac\nPATH="\${PATH#*:}" exec git "$@"\n`,
     0o755,
   );
@@ -161,7 +159,7 @@ test("a project that is a shallow clone is compiled too", async () => {
   const w = programsWorld("shallow");
   const board0 = path.join(w.project, ".nexus");
   const shallow = path.join(w.dir, "shallow");
-  git(w.dir, ["clone", "-q", "--depth", "1", `file://${w.github.remote}`, shallow]);
+  git(w.dir, ["clone", "-q", "--depth", "1", `file://${w.origin}`, shallow]);
   fs.cpSync(board0, path.join(shallow, ".nexus"), { recursive: true });
   const r = await bash([path.join(shallow, ".nexus", "transit", "scripts", "board.sh"), "preflight"], w.dir, { ...w.env, RUSTUP_TOOLCHAIN: "stable" });
   assert.equal(r.code, 0, r.out + r.err);
@@ -183,7 +181,7 @@ test("stopping preflight during the compile stops cargo", async () => {
 
 test("preflight and start need a toolchain, and name themselves when there is none", async () => {
   const w = programsWorld("no-toolchain", {});
-  write(path.join(w.github.bin, "rustup"), "#!/bin/sh\nexit 1\n", 0o755);
+  write(path.join(w.bin, "rustup"), "#!/bin/sh\nexit 1\n", 0o755);
   for (const command of ["start", "preflight"] as const) {
     const r = await board(w, command, { RUSTUP_TOOLCHAIN: "" });
     assert.deepEqual([r.code, r.out, r.err], [1, "", `board.sh ${command}: no active rust toolchain; set RUSTUP_TOOLCHAIN\n`]);

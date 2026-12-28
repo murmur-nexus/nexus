@@ -44,7 +44,7 @@ after(() => {
 const PACKAGE = path.resolve(import.meta.dirname, "..", "presets", "transit", "preset-runtime-rust-sdlc");
 const RUSTUP = path.join(TMP, "rustup");
 fs.mkdirSync(path.join(RUSTUP, "toolchains"), { recursive: true });
-const VALUES = ["--set", `rustup_home=${RUSTUP}`, "--set", `cargo_home=${TMP}/cargo`, "--set", `vendor_dir=${TMP}/vendor`, "--set", `verify_dir=${TMP}/verify`, "--set", "github_repo=example/tally", "--set", "trunk=main"];
+const VALUES = ["--set", `rustup_home=${RUSTUP}`, "--set", `cargo_home=${TMP}/cargo`, "--set", `vendor_dir=${TMP}/vendor`, "--set", `verify_dir=${TMP}/verify`, "--set", "trunk=main"];
 const RULE = "lower-case letters, digits, +, - and ., starting with a letter or digit, at least two characters";
 const notAName = (item: string): string => `holds ${JSON.stringify(item)}, which is not an apt package name (${RULE})`;
 
@@ -117,7 +117,7 @@ test("(a) --project and --repo print the same bytes: schema 4 and the recorded a
   assert.equal(doc.schema, 4);
   assert.equal(NEEDS_SCHEMA, 4);
   assert.deepEqual(doc.systemPackages, SECCOMP);
-  assert.equal(doc.requires.nexus, ">=0.12.0");
+  assert.equal(doc.requires.nexus, ">=0.14.0");
   assert.ok(local.includes('"systemPackages":[{"system":"apt","parameter":"apt_packages","packages":["libseccomp-dev"]}]'), local);
 });
 

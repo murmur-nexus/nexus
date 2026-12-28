@@ -1,3 +1,5 @@
+Commit: 0123456789abcdef0123456789abcdef01234567
+
 ## Criteria
 | id | new or keep | criterion | trunk | this change | outcome |
 |---|---|---|---|---|---|

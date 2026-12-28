@@ -43,7 +43,6 @@ const SETS: Readonly<Record<string, string>> = {
   cargo_home: cargo,
   vendor_dir: path.join(TMP, "cache", "vendor"),
   verify_dir: path.join(TMP, "cache", "verify"),
-  github_repo: "example/tally",
   trunk: "trunk",
   route_timeout_secs: "1800",
 };

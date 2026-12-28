@@ -4,12 +4,12 @@
 # capsules' artifacts. Installing again keeps the values already given; --set <name>=<value> changes one.
 format: 1
 name: preset-runtime-rust-sdlc
-version: "0.32.3"
-description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
+version: "0.33.0"
+description: "A Transit board that takes a unit of work on a Rust command line project from intake to code on the trunk, and spends most of its effort proving the work is true."
 preset: preset.yaml
 requires:
   mur: ">=0.18.0"
-  nexus: ">=0.12.0"
+  nexus: ">=0.14.0"
 parameters:
   - name: transport
     type: select
@@ -74,16 +74,6 @@ parameters:
     pattern: '^[a-z]+$'
     question: "Which effort does the Verify capsule run at? The driver must take it for that model."
     default: medium
-  - name: ship_model
-    type: text
-    pattern: '^[A-Za-z0-9._-]+$'
-    question: "Which model does the Ship rescue capsule run? The driver must take it."
-    default: claude-haiku-5-5
-  - name: ship_effort
-    type: text
-    pattern: '^[a-z]+$'
-    question: "Which effort does the Ship rescue capsule run at? The driver must take it for that model."
-    default: medium
   - name: plan_cpu_percent
     type: integer
     min: 50
@@ -105,13 +95,6 @@ parameters:
     auto: cpu
     question: "CPU for the Review capsule (100 = one core; Murmur needs 600)? auto, the default, sets no CPU limit: the running capsules share the host's cores."
     default: 400
-  - name: ship_cpu_percent
-    type: integer
-    min: 50
-    max: 6400
-    auto: cpu
-    question: "CPU for the Ship rescue capsule (100 = one core)? auto, the default, sets no CPU limit: the running capsules share the host's cores."
-    default: 100
   - name: plan_memory_bytes
     type: integer
     min: 536870912
@@ -133,18 +116,23 @@ parameters:
     auto: memory
     question: "Memory limit of the Review capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
     default: 2147483648
-  - name: ship_memory_bytes
-    type: integer
-    min: 536870912
-    max: 68719476736
-    auto: memory
-    question: "Memory limit of the Ship rescue capsule in bytes? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
-    default: 2147483648
   - name: route_timeout_secs
     type: integer
     min: 300
     max: 14400
     question: "How long may Route run, in seconds (a cold Murmur build needs 3600)?"
+    default: 3600
+  - name: queue_depth
+    type: integer
+    min: 1
+    max: 32
+    question: "How many cards may the merge queue test at once? Each card in the queue builds and tests at the same time, so each one more costs CPU and memory."
+    default: 4
+  - name: land_timeout_secs
+    type: integer
+    min: 300
+    max: 14400
+    question: "How long may the landing check of one card run, in seconds? It covers a cold build and the whole test suite."
     default: 3600
   - name: rustup_home
     type: path
@@ -194,15 +182,6 @@ parameters:
     system_packages: apt
     question: "Which Debian or Ubuntu packages must this machine have for the project to compile, such as libseccomp-dev (README.md, \"System packages\")? nexus installs none of them."
     default: []
-  - name: github_repo
-    type: text
-    pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
-    question: "Which GitHub repository does Ship push to and open pull requests on (owner/name)?"
-    default_from: git:origin-github-repo
-  - name: allow_merge
-    type: boolean
-    question: "May the board merge a verified pull request itself? (no: it opens the pull request and you merge it)"
-    default: false
   - name: trunk
     type: text
     pattern: '^[A-Za-z0-9._/-]+$'
@@ -218,18 +197,9 @@ parameters:
     type: boolean
     question: "Measure end to end coverage and refuse a card that lowers it (one instrumented build per card)? A floor invites tests written to reach it."
     default: false
-  - name: full_suite
-    type: text
-    pattern: '^(local|ci)$'
-    question: "Where does the whole test suite run: local (on this machine, at each stage) or ci (only your CI, on the pull request)?"
-    default: local
   - name: signoff
     type: boolean
     question: "Add a Signed-off-by line (DCO) to every commit, for its author? It certifies in that person's name."
-    default: false
-  - name: release_note
-    type: boolean
-    question: "Put a ```release-note block in the pull request body (the card title for feat and fix, else NONE)?"
     default: false
   - name: propose_proof_gaps
     type: boolean
@@ -248,16 +218,15 @@ conditional_files:
     when: { install_set1_process: true }
   - path: capsules/set2-http/
     when: { install_set2_http: true }
-# scripts/github.sh runs this capsule; no stage names it.
-script_capsules: [capsules/github/murmur.yaml]
 credentials:
   - name: github
     default: GITHUB_TOKEN
-    description: "a token with Contents, Pull requests, Actions and Workflows read/write and Commit statuses read on {{ param.github_repo }} (board.sh start checks each one)"
+    description: "a token with Contents write on the origin repository, which the board reads and pushes to the trunk with (board.sh start checks a dry-run push)"
   - name: anthropic
     default: ANTHROPIC_API_KEY
     when: { transport: set2-http }
     description: "an Anthropic API key, read by the set2-http capsules (murmur/driver-anthropic)"
 after_install:
   - "the project needs AGENTS.md and a committed Cargo.lock (README.md, \"What you need\"); commit .nexus/transit/ and push {{ param.trunk }}"
+  - "the board publishes straight to {{ param.trunk }}: a card that passes is pushed there with no pull request, so a trunk that requires a pull request cannot use this preset"
   - "bash .nexus/transit/scripts/board.sh start   # the daemon, with the toolchain variables the capsules need"

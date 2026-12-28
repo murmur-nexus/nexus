@@ -269,7 +269,7 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   const r = await cli(["preset", "pack", pkg, "--out", out]);
   assert.equal(r.code, 0, r.err);
   const version = fs.readFileSync(path.join(pkg, "VERSION"), "utf8").trim();
-  assert.equal(version, "0.32.3");
+  assert.equal(version, "0.33.0");
   const zip = path.join(out, `preset-runtime-rust-sdlc-${version}.mur.zip`);
   assert.match(r.out, new RegExp(zip.replaceAll(".", "\\.")));
   const read = readZip(fs.readFileSync(zip));
@@ -277,7 +277,7 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   const doc = JSON.parse(read.entries.find((e) => e.name === "murmur-summary.json")!.bytes.toString("utf8"));
   assert.deepEqual(
     doc.rosters.map((x: { path: string }) => x.path),
-    ["rosters/build", "rosters/plan", "rosters/review-careful", "rosters/review-standard", "rosters/ship-rescue", "rosters/verify"],
+    ["rosters/build", "rosters/plan", "rosters/review-careful", "rosters/review-standard", "rosters/verify"],
   );
   for (const roster of doc.rosters) {
     assert.deepEqual(
@@ -288,7 +288,7 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   }
   assert.deepEqual(
     doc.script_capsules.map((c: { manifest: string }) => c.manifest),
-    ["capsules/github/murmur.yaml"],
+    [],
   );
   const preset = parseYaml(fs.readFileSync(path.join(pkg, "preset.yaml"), "utf8")) as { stages: { name: string; executor?: { type?: string }; tracks?: { name: string; executor?: { type?: string } }[] }[] };
   const scripts = preset.stages.flatMap((s) => [
@@ -307,15 +307,13 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   assert.deepEqual(stages.map((s) => s.name), preset.stages.map((s) => s.name));
   assert.deepEqual(
     stages.map((s) => s.kind),
-    ["person", "roster", "script", "roster", "roster", "person", "script", "roster", "script", "script", "resting"],
+    ["person", "roster", "script", "roster", "roster", "person", "script", "roster", "merge_queue", "script", "resting"],
   );
   const refs = stages.flatMap((s) => [s, ...s.tracks]);
   assert.deepEqual([...new Set(refs.flatMap((r) => (r.roster === null ? [] : [r.roster])))].sort(), doc.rosters.map((r: { path: string }) => r.path));
   assert.deepEqual(refs.flatMap((r) => (r.script === null ? [] : [r.script])), doc.scripts.map((_: unknown, i: number) => i));
-  assert.deepEqual(stages.find((s) => s.name === "Ship")!.tracks, [
-    { default: true, kind: "script", name: "script", roster: null, script: 2 },
-    { default: false, kind: "roster", name: "rescue", roster: "rosters/ship-rescue", script: null },
-  ]);
+  assert.deepEqual(stages.find((s) => s.name === "Ship")!.tracks, []);
+  assert.deepEqual(doc.merge_queues.map((q: { stage: string }) => q.stage), ["Ship"]);
   assert.deepEqual(doc.scripts[0].templated_parameters, { "/timeout_secs": ["route_timeout_secs"] });
   assert.deepEqual(
     doc.credentials.map((c: { name: string; when: unknown }) => ({ name: c.name, when: c.when })),

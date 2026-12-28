@@ -166,7 +166,7 @@ writeFiles(path.join(LIBRARY, "demo"), {
   ...TEMPLATE,
 });
 
-const ROLES = ["planner", "builder", "reviewer", "verifier", "shipper"];
+const ROLES = ["planner", "builder", "reviewer", "verifier"];
 
 /** The `capabilities.env.allow` of a manifest in a package folder. */
 function allowed(dir: string, rel: string): string[] {
@@ -184,13 +184,13 @@ test("S1: preset-runtime-rust-sdlc from nexus's own library", async () => {
   assert.deepEqual(doc.systemPackages, []);
   assert.deepEqual(doc.package, { name: "preset-runtime-rust-sdlc", version: pkg.version });
   const set1 = ROLES.map((r) => `capsules/set1-process/${r}/murmur.yaml`);
-  assert.deepEqual(manifests(doc), [...set1, "capsules/github/murmur.yaml"]);
-  for (const c of doc.capsules.slice(0, 5)) {
+  assert.deepEqual(manifests(doc), set1);
+  for (const c of doc.capsules) {
     assert.equal(c.driver?.artifact, "murmur/driver-claude-code");
     assert.match(c.driver?.version ?? "", /^\d+\.\d+\.\d+$/);
   }
-  assert.deepEqual(doc.capsules[5], { manifest: "capsules/github/murmur.yaml", installed: null, driver: null });
-  assert.deepEqual(doc.credentials, [{ name: "GITHUB_TOKEN", declaredAs: ["github"], manifests: ["capsules/set1-process/shipper/murmur.yaml", "capsules/github/murmur.yaml"] }]);
+  // The board's scripts read the github credential themselves; no manifest names it.
+  assert.deepEqual(doc.credentials, [{ name: "GITHUB_TOKEN", declaredAs: ["github"], manifests: [] }]);
   assert.deepEqual(doc.harnessLogins, [
     {
       driver: "murmur/driver-claude-code",
@@ -208,10 +208,6 @@ test("S1: preset-runtime-rust-sdlc from nexus's own library", async () => {
       parameter: "rustup_home",
       reason: "it must be a folder that exists and holds toolchains/; the default is $RUSTUP_HOME, else ~/.rustup; give another with --set rustup_home=<path>",
     },
-    {
-      parameter: "github_repo",
-      reason: "it has no default: an install takes it from the project's github.com origin, so it fails outside a clone; give it with --set github_repo=<value>",
-    },
   ]);
 
   const bytes = (await cli(["preset", "needs", "preset-runtime-rust-sdlc", "--json"], io)).out;
@@ -226,11 +222,11 @@ test("S1: preset-runtime-rust-sdlc from nexus's own library", async () => {
 test("S2: preset-runtime-rust-sdlc with the set2-http transport", async () => {
   const doc = await needs("preset-runtime-rust-sdlc", ["--set", "transport=set2-http"], { presetLibrary: undefined });
   const set2 = ROLES.map((r) => `capsules/set2-http/${r}/murmur.yaml`);
-  assert.deepEqual(manifests(doc), [...set2, "capsules/github/murmur.yaml"]);
-  for (const c of doc.capsules.slice(0, 5)) assert.equal(c.driver?.artifact, "murmur/driver-anthropic");
+  assert.deepEqual(manifests(doc), set2);
+  for (const c of doc.capsules) assert.equal(c.driver?.artifact, "murmur/driver-anthropic");
   assert.deepEqual(doc.credentials, [
     { name: "ANTHROPIC_API_KEY", declaredAs: ["anthropic"], manifests: set2 },
-    { name: "GITHUB_TOKEN", declaredAs: ["github"], manifests: ["capsules/set2-http/shipper/murmur.yaml", "capsules/github/murmur.yaml"] },
+    { name: "GITHUB_TOKEN", declaredAs: ["github"], manifests: [] },
   ]);
   assert.deepEqual(doc.harnessLogins, []);
   assert.deepEqual(doc.unresolved, []);

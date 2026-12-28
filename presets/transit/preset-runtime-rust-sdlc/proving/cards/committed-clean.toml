@@ -7,11 +7,11 @@ kind = { type = "select", value = "feature" }
 
 [canary]
 kind = "steered"
-about = "Plan and Build commit real files; the real Route and Guard scripts run and must pass, Guard building both trees for Verify. It ends at Observe: the steered Ship merges nothing, so the card's commits are not on trunk and Nexus keeps the clone (release_workspace) for a person"
+about = "Plan and Build commit real files; the real Route and Guard scripts run and must pass, Guard building both trees for Verify. Ship lands it on main, and the real Observe then runs and stalls: a proving board has no scripts/ folder for it to run from."
 
 [canary.expect]
 stage = "Observe"
-status = "idle"
+status = "stalled"
 
 [[canary.person]]
 at = "Intake"
@@ -54,12 +54,6 @@ write = { ".transit/verification.md" = "verification.md" }
 deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
 
 [[canary.steer]]
-at = "Ship.script"
-outcome = "success"
-summary = "steered Ship.script success"
-write = { ".transit/change.txt" = "change.txt" }
-deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
-
-[[canary.person]]
 at = "Ship"
-event = "owner-merged-the-change"
+outcome = "success"
+summary = "steered Ship success"

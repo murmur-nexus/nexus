@@ -29,7 +29,6 @@ export RSDLC_HOST=1
 stack_env
 T="$(rs_board)"; P="$(rs_project)"; D="$(rs_data)"
 mkdir -p "$D/seals" .transit
-rm -f .transit/ci-failure.log   # of an earlier round: Build would take it for this one's
 # Exit 99 returns the card to Plan; exit 1 stalls it.
 refuse() { # refuse <text...>   returns the card to Plan with the whole text as the note
   printf '%s\n' "$*" > .transit/seal-refusal.md
@@ -121,7 +120,7 @@ unknown="$(printf '%s\n' "$guards" | sed -n 's/^unknown //p' | tr '\n' ';')"
 [ -z "$unknown" ] || rs_note "Route: could not list what these guard commands run, so they are unchecked: $unknown"
 dead="$(printf '%s\n' "$guards" | sed -n 's/^none //p' | tr '\n' ';')"
 [ -z "$dead" ] || refuse "These test (guard) commands run no test on $STACK_TRUNK: $dead Name tests that exist; cargo nextest list shows which binary holds a module."
-ref="$(rs_ci_refusals "$RS_CONTRACT")"
+ref="$(rs_rows "$RS_CONTRACT" | awk -F'|' '$2 == "ci" { printf "%s is a ci criterion: this board reads no CI, make the criterion host or find another way to run it. ", $1 }')"
 [ -z "$ref" ] || refuse "$ref"
 
 seeded="$(stack_seed_build_cache)"; [ -n "$seeded" ] && rs_note "Route: capsule build cache: $seeded"

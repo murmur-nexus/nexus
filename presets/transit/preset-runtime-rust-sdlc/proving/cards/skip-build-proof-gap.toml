@@ -21,7 +21,9 @@ move = "Plan"
 at = "Plan"
 outcome = "success"
 summary = "steered Plan success"
-write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-happy-path.txt", ".transit/contract.md" = "contract.md" }
+commit = "feat({card_id}): demo"
+files = { "docs/{card_id}.md" = "x" }
+write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-skip-build.txt", ".transit/contract.md" = "contract.md" }
 deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "touch-list", uri = ".transit/touch.txt" }, { kind = "contract", uri = ".transit/contract.md" } ]
 
 [[canary.steer]]
@@ -57,15 +59,9 @@ write = { ".transit/verification.md" = "verification.md" }
 deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
 
 [[canary.steer]]
-at = "Ship.script"
-outcome = "success"
-summary = "steered Ship.script success"
-write = { ".transit/change.txt" = "change.txt" }
-deliverables = [ { kind = "change", uri = ".transit/change.txt" } ]
-
-[[canary.person]]
 at = "Ship"
-event = "owner-merged-the-change"
+outcome = "success"
+summary = "steered Ship success"
 
 [[canary.steer]]
 at = "Observe"

@@ -34,7 +34,6 @@ test("the canaries of Plan's post-conditions are met", async () => {
   const machine = freshDir("nexus-prove-plan-machine-");
   fs.mkdirSync(path.join(machine, "rustup", "toolchains"), { recursive: true });
   const sets = {
-    github_repo: "example/tally",
     rustup_home: path.join(machine, "rustup"),
     cargo_home: path.join(machine, "cargo"),
     vendor_dir: path.join(machine, "vendor"),

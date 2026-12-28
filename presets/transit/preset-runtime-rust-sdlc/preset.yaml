@@ -1,7 +1,7 @@
-# preset-runtime-rust-sdlc 0.32.3. Overview: README.md. Settings: package.yaml.
+# preset-runtime-rust-sdlc 0.33.0. Overview: README.md. Settings: package.yaml.
 version: 2
 name: "Rust SDLC: plan, build, review, verify, ship"
-description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship merges; Observe checks main."
+description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship tests it on the trunk and pushes it there; Observe checks main."
 mode: transit
 start_command: bash .nexus/transit/scripts/board.sh start
 
@@ -12,13 +12,14 @@ workspace_provider:
     depth: 50
     start_point: "{{ param.trunk }}"
     fetch: true
+    push: stage
 
 max_concurrent_capsules: 3
+parent_reset: { max_resets: 3 }
 
 # Copied into every card's clone before every stage run. Never committed.
 board_files:
   - { from: scripts/lib.sh,    to: .transit/lib.sh }
-  - { from: scripts/github.sh, to: .transit/github.sh }
   - { from: scripts/stack.sh,  to: .transit/stack.sh }
   - { from: scripts/gate.sh,   to: .transit/gate.sh }
   - { from: scripts/regress.sh, to: .transit/regress.sh }
@@ -27,7 +28,8 @@ board_files:
   - { from: scripts/machine.conf, to: .transit/machine.conf }
   - { from: scripts/route.sh,   to: .transit/route.sh }
   - { from: scripts/guard.sh,  to: .transit/guard.sh }
-  - { from: scripts/ship.sh,   to: .transit/ship.sh }
+  - { from: scripts/land-precheck.sh, to: .transit/land-precheck.sh }
+  - { from: scripts/land-check.sh, to: .transit/land-check.sh }
 capacity:
   memory_reserve: 1GiB
   cpu_factor: 1.25
@@ -56,7 +58,6 @@ deliverable_kinds:
   - { name: handover, label: "Commands for the owner" }
   - { name: guard, label: "Sealed files intact and nothing broke, for this commit" }
   - { name: verification, label: "What Verify ran and saw, per criterion" }
-  - { name: change, label: "The pull request waiting to merge" }
   - { name: observation, label: "Observation of main" }
 
 # Deliverables live in the clone's git-ignored .transit/; each stage commits what must reach git.
@@ -71,8 +72,7 @@ uncommitted_deliverables:
   - { kind: verdict, reason: "Review's verdict stays in .transit/; the card's journal keeps it" }
   - { kind: handover, reason: "commands for the owner, kept in .transit/" }
   - { kind: guard, reason: "written by the Guard script" }
-  - { kind: verification, reason: "Verify's report in its own folder; Ship copies it into the pull request" }
-  - { kind: change, reason: "the pull request is the record; Ship writes only its address" }
+  - { kind: verification, reason: "Verify's report in its own folder; Ship's precheck reads its Commit line" }
 
 effect:
   measures:
@@ -80,7 +80,7 @@ effect:
     e2e-proofs: 'bash "$(cat "$workspace/board-dir")/scripts/measure-effect.sh" e2e-proofs "$effect_expected"'
   timeout_secs: 120
 
-# Cards that declare the same files wait for each other from Build until the change is merged.
+# Cards that declare the same files wait for each other from Build until the change is on the trunk.
 touch_lock:
   from: Build
   until: Observe
@@ -112,8 +112,7 @@ stages:
         Otherwise write .transit/contract.md with the outcome criteria (what to run or observe, and the pass condition
         with its threshold) and never commit it. Every new and keep criterion must be one the Verify stage can run, as
         your instructions list; run each keep criterion on trunk first. A behaviour that needs a program no capsule has
-        is kind ci, naming the CI check that runs it and a line its log prints, or kind host when no CI check runs it;
-        never a search of its source. Commit a test for each lasting keep criterion that no test covers. Attach plan
+        is kind host; never a search of its source. Commit a test for each lasting keep criterion that no test covers. Attach plan
         and contract.
         Notes below, if any, are findings from a later stage: answer each.
       timeout_secs: 1800
@@ -168,7 +167,8 @@ stages:
       template: templates/briefing.md
       stage_intent: |
         Make the contract true with the smallest change. Never touch the contract or anything under tests/, and
-        write no test plan.md does not ask for. If .transit/ci-failure.log exists, fix that failure. Run .transit/gate.sh capsule until it passes, commit, and write
+        write no test plan.md does not ask for. If a merge is in progress, resolve it, git add the files and run
+        git commit --no-edit. Run .transit/gate.sh capsule until it passes, commit, and write
         .transit/build.md (Summary, Commands, and after a return Findings answered). Report blocked, with the
         claim, when a proof is wrong or impossible. Never edit it to fit the code.
       timeout_secs: 14400
@@ -178,6 +178,7 @@ stages:
     skip_if: { fields: { kind: [proof-gap] }, track: standard }
     max_visits: 6
     rebase_on_start: true
+    merge_dependencies: true
     requires: [seal]
     produces: [build-record, plan, gate-result]
     require_report: true
@@ -272,15 +273,14 @@ stages:
         first. For each criterion write your own check, run it on main and on the result, and keep the output. A new
         criterion must differ between the two. Run a keep criterion on main first: one that fails the same way on both
         is NOTE and does not block; one that passes on main and fails on the result is a failure. Do not compare the
-        two source trees and do not read the source to decide: run things. A ci criterion is run by the pull request's
-        CI after you: do not run it or stand in for it, and give it the outcome CI; one you could run yourself is
-        rejected with Track: Plan. A criterion about what a program or test does that only a source search or read
-        observes is rejected with Track: Plan: it must be run, by you, by CI or by a person. Write verification.md in
-        your workspace with the headings Criteria, Evidence and Verdict, attach it as verification, and report success
-        only when every criterion is PASS, NOTE or CI, and at least one is PASS or CI. Otherwise report rejected, with
-        what you observed: end verification.md with Track: Build when the result is at fault, or Track: Plan when the
-        criterion is wrong or nobody can observe it. Report blocked only when a person must provide something, such as a missing host record.
-        Never pass a criterion you have no output for. You commit nothing.
+        two source trees and do not read the source to decide: run things. A criterion about what a program or test does
+        that only a source search or read observes is rejected with Track: Plan: it must be run, by you or by a person.
+        Write verification.md in your workspace with the headings Criteria, Evidence and Verdict, and as its first line
+        `Commit: ` followed by the content of the file commit in the bundle. Attach it as verification, and report success
+        only when every criterion is PASS or NOTE, and at least one is PASS. Otherwise report rejected, with what you
+        observed: end verification.md with Track: Build when the result is at fault, or Track: Plan when the criterion is
+        wrong or nobody can observe it. Report blocked only when a person must provide something, such as a missing host
+        record. Never pass a criterion you have no output for. You commit nothing.
       timeout_secs: 7200
     advance_on: executor_success
     concurrency: 1
@@ -296,47 +296,21 @@ stages:
       rejected: { to_chosen: { by: verification, allowed: [Build, Plan] } }
       blocked: { stall: true }
 
-  # script (default) pushes and opens the pull request; rescue is a capsule, used when the script fails twice.
+  # The merge queue: tests each card on the trunk plus the cards ahead of it, then pushes that commit to the trunk.
   - name: Ship
-    mode: branch
-    default_track: script
-    tracks:
-      - name: script
-        executor:
-          type: script
-          purpose: Pushes the branch, opens the pull request, waits for CI, and merges only when allow_merge is true
-          apply: |
-            export RSDLC_BOARD="$(cd "$(dirname "$TRANSIT_DELIVERABLES")/../.." && pwd)"
-            exec bash "$workspace/.transit/ship.sh"
-          reverse: |
-            exec bash "${workspace%-clones/*}/.nexus/transit/scripts/ship.sh" reverse
-          timeout_secs: 600
-      - name: rescue
-        executor:
-          type: roster
-          roster: { path: rosters/ship-rescue }
-          template: templates/briefing.md
-          stage_intent: |
-            The host could not publish or merge this card's pull request. Through the github tool: make sure the branch
-            holds the commit a log note names (or your HEAD) and that one pull request is open for it (pr_create with
-            .transit/pr-body.md unchanged if none). Never merge: a host script merges once CI has passed. Never touch an
-            existing title or body, never change code. Attach the pull request url as the change deliverable.
-          timeout_secs: 900
-    advance_on: external_confirmation
-    confirmed_by: owner-merged-the-change
-    confirmation_timeout: 7d
-    confirm_check:
-      command: 'exec bash "${workspace%-clones/*}/.nexus/transit/scripts/ship.sh" check'
-      every: 2m
-      timeout_secs: 1500
+    executor:
+      type: merge_queue
+      target: "{{ param.trunk }}"
+      precheck: bash "$workspace/.transit/land-precheck.sh"
+      check: bash "$workspace/.transit/land-check.sh"
+      timeout_secs: "{{ param.land_timeout_secs }}"
+      stack_dependencies: true
+    concurrency: "{{ param.queue_depth }}"
+    advance_on: executor_success
     requires: [verification]
-    produces: [change]
-    max_visits: 3
-    reverse_unattended: true
-    unblock:
-      commands: ["nexus transit restart {{ card.number }} Plan"]
-      hide: [event, mv]
-    expected_memory: 1GiB
+    expected_memory: 2GiB
+    on_outcome:
+      rejected: { return_to: Build, max_rounds: 4 }
 
   - name: Observe
     workspace_provider: { type: tmpdir }
@@ -352,7 +326,7 @@ stages:
     advance_on: executor_success
     concurrency: 1
     expected_memory: 2GiB
-    requires: [change]
+    requires: [verification]
     produces: [observation]
     reverse_unattended: true
     release_workspace: true

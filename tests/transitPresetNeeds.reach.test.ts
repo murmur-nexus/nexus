@@ -170,7 +170,6 @@ test("(a) the packed shipped package: every roster, member and script capsule", 
   assert.deepEqual(Object.keys(doc.reach), ["rosters", "scriptCapsules"]);
   assert.deepEqual(Object.keys(doc.reach.rosters[0]), ["path", "stages", "members"]);
   assert.deepEqual(Object.keys(members(doc)[0]), ["name", "manifest", "installed", "readsLead", "network", "programs", "templated"]);
-  assert.deepEqual(Object.keys(doc.reach.scriptCapsules[0]), ["manifest", "network", "programs", "templated"]);
   assert.deepEqual(
     doc.reach.rosters.map((r) => [r.path, r.stages, r.members.map((m) => m.name)]),
     [
@@ -179,7 +178,6 @@ test("(a) the packed shipped package: every roster, member and script capsule", 
       ["rosters/review-standard", [{ stage: "Review", track: "standard" }], ["reviewer"]],
       ["rosters/review-careful", [{ stage: "Review", track: "careful" }], ["reviewer"]],
       ["rosters/verify", [{ stage: "Verify", track: null }], ["verifier"]],
-      ["rosters/ship-rescue", [{ stage: "Ship", track: "rescue" }], ["shipper"]],
     ],
   );
   for (const m of members(doc)) {
@@ -192,14 +190,7 @@ test("(a) the packed shipped package: every roster, member and script capsule", 
     const widened = ["builder", "reviewer", "verifier"].includes(m.name);
     assert.deepEqual(m.templated, widened ? [{ value: "{{ param.extra_programs }}", settings: ["extra_programs"], filled: [] }] : [], m.name);
   }
-  assert.equal(doc.reach.scriptCapsules.length, 1);
-  const [github] = doc.reach.scriptCapsules;
-  assert.equal(github.manifest, "capsules/github/murmur.yaml");
-  assert.equal(github.network!.length, 40);
-  assert.equal(github.network![0], "https://productionresultssa0.blob.core.windows.net");
-  assert.equal(github.network!.at(-1), "https://productionresultssa39.blob.core.windows.net");
-  assert.deepEqual(github.programs, [], "it declares no shell: nothing, and not unknown");
-  assert.deepEqual(github.templated, []);
+  assert.deepEqual(doc.reach.scriptCapsules, []);
   assert.deepEqual(doc.unresolved, []);
   assert.deepEqual(leftTemp(), []);
 });
