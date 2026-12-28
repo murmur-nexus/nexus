@@ -389,6 +389,34 @@ test("14b746ae: templated_parameters names each template's parameters once, in o
   assert.doesNotMatch(summary.earlierText, /templated_parameters|purpose/);
 });
 
+test("a preset with a merge_queue stage packs: its commands are listed, and a preset without one has no such key", () => {
+  const { doc, summary } = withStages(`  - { name: Work, executor: ${ROSTER_RUN} }
+  - name: Land
+    executor: { type: merge_queue, target: main, precheck: "git diff --quiet", check: "cargo nextest run {{ param.transport }}", timeout_secs: 1800, stack_dependencies: true }
+    concurrency: 4
+  - { name: Done, executor: null }
+`);
+  assert.deepEqual(doc.merge_queues, [
+    {
+      stage: "Land",
+      track: null,
+      target: "main",
+      precheck: "git diff --quiet",
+      check: "cargo nextest run {{ param.transport }}",
+      timeout_secs: 1800,
+      stack_dependencies: true,
+      templated: ["/check"],
+      templated_parameters: { "/check": ["transport"] },
+    },
+  ]);
+  assert.deepEqual(doc.stages.map((s: { kind: string }) => s.kind), ["roster", "merge_queue", "resting"]);
+  assert.deepEqual(doc.stages[1], { name: "Land", kind: "merge_queue", roster: null, script: null, tracks: [] });
+  assert.doesNotMatch(summary.priorText, /merge_queues/);
+  assert.doesNotMatch(summary.earlierText, /merge_queues/);
+  const plain = withStages(`  - { name: Work, executor: ${ROSTER_RUN} }\n  - { name: Check, executor: ${scriptRun()} }\n`);
+  assert.equal(Object.hasOwn(plain.doc, "merge_queues"), false);
+});
+
 test("14b746ae: without the new keys the summary is the text nexus 0.8.0 makes of the same files", () => {
   const dir = path.resolve(import.meta.dirname, "fixtures", "preset-packages", "packable");
   const read = new Map<string, Buffer>([["package.yaml", fs.readFileSync(path.join(dir, "package.yaml"))]]);
