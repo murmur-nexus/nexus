@@ -62,7 +62,7 @@ value:
 | Name | What it is for | Where it comes from |
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code's login on the box. The box holds no browser login | `claude setup-token`, run where you can sign in. See [Claude Code with a setup token](../reference/cli.md#claude-code-with-a-setup-token) |
-| `GITHUB_TOKEN` | The board's GitHub token. The box clones the repository with it, the board pushes each card to its trunk with it, and mur on the box looks up artifacts with it | A fine grained GitHub token on your repository with Contents read and write |
+| `GITHUB_TOKEN` | The board's GitHub token. The box clones the repository with it, the board pushes each card to its trunk with it, and mur on the box looks up artifacts with it | A fine grained GitHub token on your repository with Contents read and write, and Workflows read and write when a card changes a file under `.github/workflows/` |
 
 Store both in your mur config:
 
@@ -113,7 +113,8 @@ If you keep the token under another name, add `--credential github=MY_BOARD_TOKE
 
 The check needs `git`, `mur`, `jq`, `flock`, `timeout` and an active rustup toolchain on your machine.
 It reads the trunk from `origin` and makes a dry-run push with the token in `GITHUB_TOKEN`, or else in
-your mur config, and never prints it. A token GitHub refuses gives this line:
+your mur config, and never prints it. A token GitHub refuses gives a line like this one, which starts
+`git cannot push to origin` when the repository is public:
 
 ```console
 MISSING  git cannot read origin at github.com: <git's reason>; the token in GITHUB_TOKEN needs Contents write

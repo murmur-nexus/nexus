@@ -93,7 +93,9 @@ commit, offline, and pushes the commit that passed to the trunk.
 | `queue_depth` | 4 (1 to 32) | How many cards are tested at once. Each one builds and tests at the same time as the others |
 | `land_timeout_secs` | 3600 (300 to 14400) | How long one card's test may run, a cold build included |
 
-A card that fails, or conflicts, goes back to Build. The trunk must accept direct pushes: a project
+A card that fails, or conflicts, goes back to Build. Two cards that add a changelog entry at the same
+place conflict when the second one lands; a committed `.gitattributes` with `CHANGELOG.md merge=union`
+keeps both entries. The trunk must accept direct pushes: a project
 whose trunk requires a pull request cannot use this preset.
 
 ### Pack the preset
@@ -234,10 +236,15 @@ the kind `host`. A person runs it when the card waits at Host, writes the output
 ### The token and the checks
 
 The install's `credentials` section shows whether `GITHUB_TOKEN`, the variable that holds the token for
-`origin`, is set. The token needs Contents write on the repository, and nothing else. Its `left to do`
+`origin`, is set. Its `left to do`
 list names the command that starts the daemon and, when the token is not set, the `mur config set`
 command that stores it. Install it again with `--set <name>=<value>` to change one value; the others are
 kept, and so is any file you edited.
+
+| A fine grained GitHub token needs | When |
+|---|---|
+| Contents read and write on the repository | Always |
+| Workflows read and write on the repository | A card changes a file under `.github/workflows/`. GitHub refuses that push without it, and the preflight's dry run does not show it |
 
 For an `https` origin, `board.sh` gives git that token, for origin's host only: from the environment,
 else from mur's config file. A command you run yourself uses your own git login, and so does an `ssh`

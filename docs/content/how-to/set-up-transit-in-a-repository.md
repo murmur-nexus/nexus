@@ -216,7 +216,7 @@ The Linux host needs:
 | The `claude` CLI, with a login or a [setup token](../reference/cli.md#claude-code-with-a-setup-token) | The capsules run on it. Log in with `claude auth login`, or export `CLAUDE_CODE_OAUTH_TOKEN` in the shell that runs `provision` |
 | rustup, with a toolchain | The board builds and tests the project with it. The cargo folder is made when it is absent |
 | For a private repository, a git credential that can read it | `provision` clones the project with the host's own git. A public repository needs none |
-| A token with Contents write on the repository, in mur's credentials or in the environment | The board reads the trunk and pushes to it with that token. See [The token and the checks](shipped-presets.md#the-token-and-the-checks) |
+| A token with [Contents write](shipped-presets.md#the-token-and-the-checks) on the repository, in mur's credentials or in the environment | The board reads the trunk and pushes to it with that token |
 
 The host does not need `gh`. `provision` finds a preset by name in the folder that `presets` names in
 `~/.nexus/transit/targets.yaml`. Clone the nexus repository on the host and point it there:
