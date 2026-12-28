@@ -149,11 +149,12 @@ export function capsulePermissions(manifest: Record<string, unknown>): Json {
 }
 
 /**
- * What `presetSummary` gives: the document's text, `earlierText`, the same document as nexus 0.7
+ * What `presetSummary` gives: the document's text, `priorText`, the same document as nexus 0.9.0 to
+ * 0.11.0 wrote it (no `question` on a setting), `earlierText`, the same document as nexus 0.7
  * and 0.8 wrote it, and the `permissions` of every capsule folder it lists, by its manifest's
  * path in the package; or every problem, each naming its file and field.
  */
-export type PresetSummary = { ok: true; text: string; earlierText: string; permissions: ReadonlyMap<string, Json> } | { ok: false; problems: string[] };
+export type PresetSummary = { ok: true; text: string; priorText: string; earlierText: string; permissions: ReadonlyMap<string, Json> } | { ok: false; problems: string[] };
 
 class Problems {
   readonly list: string[] = [];
@@ -362,11 +363,13 @@ function stagesJson(doc: Record<string, unknown>, served: ReadonlyMap<string, Se
   });
 }
 
-function settingJson(p: PackageParameter): Json {
+/** A setting as the summary lists it. `question` is the text the install asks; nexus 0.11.0 and earlier left it out. */
+function settingJson(p: PackageParameter, withQuestion: boolean): Json {
   const isPath = p.type === "path";
   return {
     name: p.name,
     type: p.type,
+    ...(withQuestion ? { question: p.question } : {}),
     default: p.type === "list" && typeof p.default === "string" ? (p.default === "" ? [] : p.default.split(" ")) : p.default,
     default_from: p.defaultFrom === null ? null : p.defaultFrom.kind === "env" ? `env:${p.defaultFrom.name}` : `git:${p.defaultFrom.what}`,
     options: p.options === null ? null : [...p.options],
@@ -557,13 +560,14 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
     version: pkg.version,
     description: pkg.description,
     requires: Object.fromEntries((["mur", "nexus"] as const).filter((k) => pkg.requires[k] !== null).map((k) => [k, exact(pkg.requires[k]!)])),
-    settings: pkg.parameters.map(settingJson),
+    settings: pkg.parameters.map((p) => settingJson(p, false)),
     credentials: pkg.credentials.map((c) => ({ name: c.name, default: c.default, description: c.description, when: c.when === null ? null : ({ ...c.when } as { [key: string]: Json }) })),
     conditional_files: pkg.conditionalFiles.map((c) => ({ path: c.path, when: { ...c.when } as { [key: string]: Json } })),
   };
   return {
     ok: true,
-    text: summaryJson({ ...shared, stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts }),
+    text: summaryJson({ ...shared, settings: pkg.parameters.map((p) => settingJson(p, true)), stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts }),
+    priorText: summaryJson({ ...shared, stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts }),
     earlierText: summaryJson({ ...shared, rosters: earlierRosters, script_capsules: earlierScriptCapsules, scripts: earlierScripts }),
     permissions,
   };

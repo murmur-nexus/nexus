@@ -49,6 +49,16 @@ function firstDifference(packed: string, made: string): string {
   return "they differ in bytes that are not lines";
 }
 
+/** Whether the packed summary `text` lists a `question` on its settings, which a nexus after 0.11.0 writes and no earlier one does. */
+function hasQuestions(text: string): boolean {
+  try {
+    const doc = JSON.parse(text) as { settings?: unknown };
+    return Array.isArray(doc.settings) && doc.settings.some((s) => typeof s === "object" && s !== null && Object.hasOwn(s, "question"));
+  } catch {
+    return false;
+  }
+}
+
 /** Whether the packed summary `text` has the key `stages`, which nexus 0.9.0 and later write and no earlier one does. */
 function hasStages(text: string): boolean {
   try {
@@ -129,7 +139,7 @@ export function openPresetArchive(file: string, expect: { name: string; version:
   const summary = presetSummary(files);
   if (!summary.ok) return refuse(...summary.problems.map((p) => `${file}: ${p}`));
   const packedSummaryText = packedSummary.bytes.toString("utf8");
-  const madeSummaryText = hasStages(packedSummaryText) ? summary.text : summary.earlierText;
+  const madeSummaryText = !hasStages(packedSummaryText) ? summary.earlierText : hasQuestions(packedSummaryText) ? summary.text : summary.priorText;
   if (packedSummaryText !== madeSummaryText) {
     return refuse(`${file}: ${SUMMARY_FILE} does not match the package's files: ${firstDifference(packedSummaryText, madeSummaryText)}`);
   }

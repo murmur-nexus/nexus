@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { presetSummary, summaryJson } from "../src/transit/presetPackage/summary.js";
-import { earlierSummary } from "./support/packedPreset.js";
+import { earlierSummary, priorSummary } from "./support/packedPreset.js";
 import { listPackageFiles } from "../src/transit/presetPackage/files.js";
 
 // The golden constants LEAD, LOCK and EXPECTED of mur's roster summary tests, copied from
@@ -267,7 +267,7 @@ test("S3: the summary is the files' alone, lists every variant and leaves templa
     assert.equal(v.roster.members[0].permissions.resources.cgroup_memory_bytes, "{{ param.mem }}");
   }
   assert.deepEqual(roster.variants[1].roster.members[0].pins, [{ name: "ana/driver-anthropic", sha256: "bbbb", version: "0.2.0" }]);
-  // The settings, every key present, question left out.
+  // The settings, every key present, with the question the install asks.
   assert.deepEqual(doc.settings[0], {
     auto: null,
     contains: null,
@@ -281,6 +281,7 @@ test("S3: the summary is the files' alone, lists every variant and leaves templa
     name: "transport",
     options: ["a", "b"],
     pattern: null,
+    question: "Which set?",
     system_packages: null,
     type: "select",
   });
@@ -398,5 +399,9 @@ test("14b746ae: without the new keys the summary is the text nexus 0.8.0 makes o
   const packedBy080 = fs.readFileSync(path.resolve(import.meta.dirname, "fixtures", "preset-summary", "packable-0.8.0.json"), "utf8");
   assert.equal(summary.earlierText, packedBy080);
   assert.equal(earlierSummary(summary.text), packedBy080);
+  // What nexus 0.9.0 to 0.11.0 made: the same text, and no setting asks its question.
+  assert.equal(summary.priorText, priorSummary(summary.text));
+  assert.doesNotMatch(summary.priorText, /"question"/);
+  assert.match(summary.text, /"question"/);
   assert.equal(JSON.parse(summary.text).schema, 1);
 });

@@ -2554,7 +2554,7 @@ The summary is a JSON object with its keys sorted, `schema: 1`:
 | `schema`, `type` | `1`, and `"preset"` |
 | `name`, `version`, `description` | From `package.yaml` |
 | `requires` | `mur` and `nexus`, each version written out, or `null` |
-| `settings` | Every parameter with every key, `null` where unset. `machine` is `true` for a `path` or one with `auto`: its value differs from machine to machine |
+| `settings` | Every parameter with every key, `null` where unset. `question` is the text the install asks. `machine` is `true` for a `path` or one with `auto`: its value differs from machine to machine. An archive packed by nexus 0.11.0 or earlier has no `question`, and still opens |
 | `credentials` | Every credential: `name`, `default`, `description` and `when` |
 | `conditional_files` | Each entry: `path` and `when` |
 | `stages` | Each stage, in the order of the preset file: `name`, `kind`, `roster`, `script` and `tracks`; below |
