@@ -44,6 +44,13 @@ export function editedArchive(bytes: Buffer, entry: string, edit: (text: string)
   });
 }
 
+/** The packed summary `text` as nexus 0.9.0 to 0.11.0 wrote it: every key but the `question` of each setting. */
+export function priorSummary(text: string): string {
+  const doc = JSON.parse(text);
+  for (const setting of doc.settings) delete setting.question;
+  return summaryJson(doc as Json);
+}
+
 /**
  * The packed summary `text` as nexus 0.7 and 0.8 wrote it: without `stages`, the
  * `templated_parameters` beside each `templated`, and each script's `purpose`.
@@ -51,6 +58,7 @@ export function editedArchive(bytes: Buffer, entry: string, edit: (text: string)
 export function earlierSummary(text: string): string {
   const doc = JSON.parse(text);
   delete doc.stages;
+  for (const setting of doc.settings) delete setting.question;
   const beside = [...doc.rosters.flatMap((r: { variants: object[] }) => r.variants), ...doc.script_capsules, ...doc.scripts];
   for (const entry of beside) delete entry.templated_parameters;
   for (const script of doc.scripts) delete script.purpose;

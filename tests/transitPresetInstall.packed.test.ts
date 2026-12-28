@@ -17,7 +17,7 @@ import { summaryJson } from "../src/transit/presetPackage/summary.js";
 import type { ZipEntry } from "../src/transit/presetPackage/zip.js";
 import { makeRepo } from "./support/gitRepo.js";
 import { installMurStub } from "./support/murStub.js";
-import { changedArchive, earlierSummary, editedArchive, storeArchive } from "./support/packedPreset.js";
+import { changedArchive, earlierSummary, editedArchive, priorSummary, storeArchive } from "./support/packedPreset.js";
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-packed-install-test-")));
 const ORIGINAL = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
@@ -201,10 +201,36 @@ test("14b746ae: an archive packed by an earlier nexus, whose summary lacks the n
   assert.deepEqual(leftTemp(), []);
 });
 
+test("an archive packed by nexus 0.9.0 to 0.11.0, whose settings carry no question, still opens", async () => {
+  const file = editedEntry("murmur-summary.json", priorSummary);
+  const repo = makeRepo("packed-prior").dir;
+  const r = await cli(["preset", "install", file, "--project", repo, "--yes"]);
+  assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+  const n = await cli(["preset", "needs", file, "--json"]);
+  assert.equal(n.code, 0, n.err);
+  assert.equal(n.out, (await cli(["preset", "needs", PACKED, "--json"])).out);
+  assert.deepEqual(leftTemp(), []);
+});
+
 const REFUSED: { what: string; source: () => string; problem: RegExp; env?: Record<string, string>; install?: (repo: string) => string }[] = [
   {
     what: "one byte of murmur-summary.json changed",
     source: () => editedEntry("murmur-summary.json", (t) => t.replace('"schema": 1', '"schema": 2')),
+    problem: /murmur-summary\.json does not match the package's files/,
+  },
+  {
+    what: "a summary whose settings lack questions, with one byte changed",
+    source: () => editedEntry("murmur-summary.json", (t) => priorSummary(t).replace('"timeout_secs": 60', '"timeout_secs": 61')),
+    problem: /murmur-summary\.json does not match the package's files/,
+  },
+  {
+    what: "a summary with a question on some settings only",
+    source: () =>
+      editedEntry("murmur-summary.json", (t) => {
+        const doc = JSON.parse(t);
+        delete doc.settings[0].question;
+        return summaryJson(doc);
+      }),
     problem: /murmur-summary\.json does not match the package's files/,
   },
   {
