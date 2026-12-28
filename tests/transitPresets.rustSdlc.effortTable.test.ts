@@ -35,20 +35,20 @@ interface Row {
 }
 
 const TABLE: readonly Row[] = [
-  { address: "Plan", roster: "plan", member: "planner", model: "claude-opus-5-5", effort: "medium", thinking: "enabled" },
-  { address: "Build", roster: "build", member: "builder", model: "claude-sonnet-5-5", effort: "high", thinking: "enabled" },
-  { address: "Review.standard", roster: "review-standard", member: "reviewer", model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
-  { address: "Review.careful", roster: "review-careful", member: "reviewer", model: "claude-opus-5-5", effort: "medium", thinking: "enabled" },
-  { address: "Verify", roster: "verify", member: "verifier", model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
+  { address: "Plan", roster: "plan", member: "planner", model: "claude-opus-5-6", effort: "medium", thinking: "enabled" },
+  { address: "Build", roster: "build", member: "builder", model: "claude-sonnet-5-6", effort: "high", thinking: "enabled" },
+  { address: "Review.standard", roster: "review-standard", member: "reviewer", model: "claude-sonnet-5-6", effort: "medium", thinking: "enabled" },
+  { address: "Review.careful", roster: "review-careful", member: "reviewer", model: "claude-opus-5-6", effort: "medium", thinking: "enabled" },
+  { address: "Verify", roster: "verify", member: "verifier", model: "claude-sonnet-5-6", effort: "medium", thinking: "enabled" },
   { address: "Ship.rescue", roster: "ship-rescue", member: "shipper", model: "claude-haiku-5-5", effort: "medium", thinking: "enabled" },
 ];
 
 /** Each role's defaults in its manifest's inference block, the same in both sets. */
 const DEFAULTS: Readonly<Record<string, { model: string; effort: string; thinking: string }>> = {
-  planner: { model: "claude-opus-5-5", effort: "medium", thinking: "enabled" },
-  builder: { model: "claude-sonnet-5-5", effort: "high", thinking: "enabled" },
-  reviewer: { model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
-  verifier: { model: "claude-sonnet-5-5", effort: "medium", thinking: "enabled" },
+  planner: { model: "claude-opus-5-6", effort: "medium", thinking: "enabled" },
+  builder: { model: "claude-sonnet-5-6", effort: "high", thinking: "enabled" },
+  reviewer: { model: "claude-sonnet-5-6", effort: "medium", thinking: "enabled" },
+  verifier: { model: "claude-sonnet-5-6", effort: "medium", thinking: "enabled" },
   shipper: { model: "claude-haiku-5-5", effort: "medium", thinking: "enabled" },
 };
 const KEYS = ["model", "effort", "thinking"] as const;
@@ -203,9 +203,9 @@ test("each of the ten manifests holds its role's defaults under inference, and n
   }
 });
 
-test("DESIGN.md's section for 0.24.0, the version that set these values, holds the table, 0.9.12 is marked superseded, and no roster names an old value", () => {
-  // The table came with 0.24.0 and holds in every later version, so its section keeps that name.
-  const version = "0.24.0";
+test("DESIGN.md's section for 0.32.2, the version that set these values, holds the table, 0.9.12 is marked superseded, and no roster names an old value", () => {
+  // The efforts came with 0.24.0 and the models of this table with 0.32.2; the section of the version that last set them holds it.
+  const version = "0.32.2";
   const design = fs.readFileSync(path.resolve(PACKAGE, "..", "..", "..", "docs", "design", "preset-runtime-rust-sdlc-DESIGN.md"), "utf8");
   const sectionOf = (heading: string): string | undefined => {
     const start = design.indexOf(`\n${heading}\n`);
@@ -214,7 +214,7 @@ test("DESIGN.md's section for 0.24.0, the version that set these values, holds t
     return design.slice(start, next < 0 ? undefined : next);
   };
 
-  const section = sectionOf(`## ${version}: medium effort, and a better model where a stage needs more`);
+  const section = sectionOf(`## ${version}: Opus and Sonnet 5.6, and the model and effort as settings`);
   assert.ok(section !== undefined, `DESIGN.md has no section for ${version}`);
   const cells = (line: string): string[] => line.split("|").slice(1, -1).map((c) => c.trim().replaceAll("`", ""));
   const rows = section
@@ -243,10 +243,10 @@ test("DESIGN.md's section for 0.24.0, the version that set these values, holds t
 
 test("S5 (planted): tableProblems names each changed value and its address", () => {
   const texts = shippedRosters();
-  texts.set("plan", texts.get("plan")!.replace('model: "claude-opus-5-5"', 'model: "claude-sonnet-5-5"').replace('effort: "medium"', 'effort: "high"'));
+  texts.set("plan", texts.get("plan")!.replace('model: "claude-opus-5-6"', 'model: "claude-sonnet-5-6"').replace('effort: "medium"', 'effort: "high"'));
   texts.set("ship-rescue", texts.get("ship-rescue")!.replace('effort: "medium"', 'effort: "low"'));
   assert.deepEqual(tableProblems(texts), [
-    "Plan: model claude-sonnet-5-5, want claude-opus-5-5",
+    "Plan: model claude-sonnet-5-6, want claude-opus-5-6",
     "Plan: effort high, want medium",
     "Ship.rescue: effort low, want medium",
   ]);

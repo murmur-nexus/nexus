@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.32.1
+# preset-runtime-rust-sdlc 0.32.2
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -27,11 +27,11 @@ Plan, Build, Review, Verify and Ship's rescue each bind a team of one, a roster 
 
 | Stage or track | Roster | Model | Effort |
 |---|---|---|---|
-| Plan | `rosters/plan` | `claude-opus-5-5` | `medium` |
-| Build | `rosters/build` | `claude-sonnet-5-5` | `high` |
-| Review.standard | `rosters/review-standard` | `claude-sonnet-5-5` | `medium` |
-| Review.careful | `rosters/review-careful` | `claude-opus-5-5` | `medium` |
-| Verify | `rosters/verify` | `claude-sonnet-5-5` | `medium` |
+| Plan | `rosters/plan` | `claude-opus-5-6` | `medium` |
+| Build | `rosters/build` | `claude-sonnet-5-6` | `high` |
+| Review.standard | `rosters/review-standard` | `claude-sonnet-5-6` | `medium` |
+| Review.careful | `rosters/review-careful` | `claude-opus-5-6` | `medium` |
+| Verify | `rosters/verify` | `claude-sonnet-5-6` | `medium` |
 | Ship.rescue | `rosters/ship-rescue` | `claude-haiku-5-5` | `medium` |
 
 Each roster's one member runs the capsule `capsules/<transport>/<role>/`, with thinking enabled. The

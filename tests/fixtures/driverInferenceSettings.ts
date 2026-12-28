@@ -35,6 +35,8 @@ export const DECLARING_DRIVERS: Readonly<Record<string, DeclaringDriver>> = {
       "claude-fable-5-1": { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled"] },
       "claude-opus-5-5": { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled"] },
       "claude-sonnet-5-5": { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled", "disabled"] },
+      "claude-opus-5-6": { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled"] },
+      "claude-sonnet-5-6": { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled", "disabled"] },
       "claude-haiku-5-5": { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled", "disabled"] },
       "claude-fable-5": { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled"] },
       "claude-opus-5": { effort: ["low", "medium", "high", "xhigh", "max"], thinking: ["enabled", "disabled"] },

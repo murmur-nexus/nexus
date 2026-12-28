@@ -4,7 +4,7 @@
 # capsules' artifacts. Installing again keeps the values already given; --set <name>=<value> changes one.
 format: 1
 name: preset-runtime-rust-sdlc
-version: "0.32.1"
+version: "0.32.2"
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
 preset: preset.yaml
 requires:
@@ -28,7 +28,7 @@ parameters:
     type: text
     pattern: '^[A-Za-z0-9._-]+$'
     question: "Which model does the Plan capsule run? The driver must take it."
-    default: claude-opus-5-5
+    default: claude-opus-5-6
   - name: plan_effort
     type: text
     pattern: '^[a-z]+$'
@@ -38,7 +38,7 @@ parameters:
     type: text
     pattern: '^[A-Za-z0-9._-]+$'
     question: "Which model does the Build capsule run? The driver must take it."
-    default: claude-sonnet-5-5
+    default: claude-sonnet-5-6
   - name: build_effort
     type: text
     pattern: '^[a-z]+$'
@@ -48,7 +48,7 @@ parameters:
     type: text
     pattern: '^[A-Za-z0-9._-]+$'
     question: "Which model does the standard Review capsule run? The driver must take it."
-    default: claude-sonnet-5-5
+    default: claude-sonnet-5-6
   - name: review_effort
     type: text
     pattern: '^[a-z]+$'
@@ -58,7 +58,7 @@ parameters:
     type: text
     pattern: '^[A-Za-z0-9._-]+$'
     question: "Which model does the careful Review capsule run? The driver must take it."
-    default: claude-opus-5-5
+    default: claude-opus-5-6
   - name: review_careful_effort
     type: text
     pattern: '^[a-z]+$'
@@ -68,7 +68,7 @@ parameters:
     type: text
     pattern: '^[A-Za-z0-9._-]+$'
     question: "Which model does the Verify capsule run? The driver must take it."
-    default: claude-sonnet-5-5
+    default: claude-sonnet-5-6
   - name: verify_effort
     type: text
     pattern: '^[a-z]+$'
