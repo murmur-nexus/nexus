@@ -335,9 +335,9 @@ interface Served {
 }
 
 /** An executor's kind; null when a setting chooses its `type`. */
-function executorKind(executor: unknown): "roster" | "script" | null {
+function executorKind(executor: unknown): "roster" | "script" | "merge_queue" | null {
   const type = isMapping(executor) ? executor.type : undefined;
-  return type === "roster" || type === "script" ? type : null;
+  return type === "roster" || type === "script" || type === "merge_queue" ? type : null;
 }
 
 /** `stages` of the summary: every stage of the preset `doc`, in order, with what `served` says serves it and its tracks. */
@@ -419,6 +419,7 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
   const rosterUses = new Map<string, { stage: string | null; track: string | null }[]>();
   const scripts: Json[] = [];
   const earlierScripts: Json[] = [];
+  const mergeQueues: Json[] = [];
   const served = new Map<string, Served>();
   for (const { stage, track, executor, field } of executorsOf(parsed.value)) {
     if (executor.type === "script") {
@@ -436,8 +437,17 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
       continue;
     }
     if (executor.type === "merge_queue") {
-      // The summary has no place for its commands, and one that left them out would not say what runs on the host.
-      problems.add(`${pkg.preset}: ${field}: a preset with a merge_queue stage cannot be packaged`);
+      // Its commands run on the host, so the summary lists them as it lists a script's.
+      const entry: { [key: string]: Json } = {
+        stage,
+        track,
+        target: asJson(executor.target),
+        precheck: asJson(executor.precheck),
+        check: asJson(executor.check),
+        timeout_secs: asJson(executor.timeout_secs),
+        stack_dependencies: asJson(executor.stack_dependencies),
+      };
+      mergeQueues.push({ ...entry, ...templatedOf(entry) });
       continue;
     }
     if (executor.type !== "roster") continue;
@@ -571,7 +581,7 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
   };
   return {
     ok: true,
-    text: summaryJson({ ...shared, settings: pkg.parameters.map((p) => settingJson(p, true)), stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts }),
+    text: summaryJson({ ...shared, settings: pkg.parameters.map((p) => settingJson(p, true)), stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts, ...(mergeQueues.length > 0 ? { merge_queues: mergeQueues } : {}) }),
     priorText: summaryJson({ ...shared, stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts }),
     earlierText: summaryJson({ ...shared, rosters: earlierRosters, script_capsules: earlierScriptCapsules, scripts: earlierScripts }),
     permissions,

@@ -2174,8 +2174,10 @@ for any other reason, such as a branch protection rule or an origin that cannot 
 
 Moving a card back later does not take its commit off the target.
 
-`preset pack` refuses a preset with a `merge_queue` stage. A preset that uses the stage needs nexus
-0.13.0 or later: an older nexus refuses the executor type.
+`preset pack` lists each `merge_queue` stage in the summary's `merge_queues`, with its `target`, `precheck`,
+`check`, `timeout_secs` and `stack_dependencies`, because those commands run on the host. A preset that uses the
+stage needs nexus 0.13.0 or later: an older nexus refuses the executor type. A preset packed with a `merge_queue`
+stage needs nexus 0.14.0 or later to pack and to open.
 
 A card sent back with a conflict is not rebased by any stage's
 [`rebase_on_start`](#starting-each-clone-from-origin) until it is in the queue again: the run it
@@ -2864,6 +2866,7 @@ The summary is a JSON object with its keys sorted, `schema: 1`:
 | `rosters` | Each roster folder a stage or track binds: `path`, `stages` (each `stage` and `track` that binds it, `track` `null` for a stage) and `variants` |
 | `script_capsules` | Each entry: `manifest`, its `member` (`source`, `capsule`, `requires`, `pins`, `permissions`), `templated` and `templated_parameters` |
 | `scripts` | Each script executor: `stage`, `track`, `purpose`, `apply`, `reverse`, `timeout_secs`, `templated` and `templated_parameters` |
+| `merge_queues` | Only for a preset with a `merge_queue` stage, each one: `stage`, `track`, `target`, `precheck`, `check`, `timeout_secs`, `stack_dependencies`, `templated` and `templated_parameters` |
 
 Every key but `stages`, `templated_parameters` and `purpose` is the same in a summary packed by nexus
 0.7 or 0.8. Those three are new keys, so `schema` stays `1`, and a reader that ignores unknown keys
