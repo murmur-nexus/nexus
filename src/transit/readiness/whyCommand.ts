@@ -29,6 +29,7 @@ import { formatIssue, loadPreset, PresetLoadError, type Preset, type Stage } fro
 import { currentTrack } from "../run/addressing.js";
 import { explainAdmission } from "../run/admit.js";
 import { latestTrackResults } from "../run/join.js";
+import { readMergeQueue } from "../run/mergeQueue.js";
 import { utcMinute } from "../run/progress.js";
 import { findWaiting, waitingDetail } from "../waiting.js";
 import { unreadyAddresses, type UnreadyAddress } from "./unready.js";
@@ -51,6 +52,7 @@ type WhyReason =
   | { kind: "archived"; at: number }
   | { kind: "finished"; stage: string }
   | { kind: "needs-person"; since: number; reason: string }
+  | { kind: "merge-queue"; stage: string; target: string; position: number; state: string; why: string }
   | { kind: "running"; runs: { address: string; since: number | null }[] }
   | { kind: "unready"; holds: WhyHold[] }
   | { kind: "waiting-on-person"; detail: string }
@@ -95,6 +97,17 @@ async function whyReason(opts: { board: BoardService; preset: Preset; card: Card
   const [item] = await board.needsHuman({ cardId: card.cardId });
   if (item !== undefined) return { kind: "needs-person", since: item.since, reason: item.reason };
 
+  const row = (await readMergeQueue(board, preset)).find((r) => r.card.cardId === card.cardId);
+  if (row !== undefined) {
+    let why = row.why;
+    // A card the driver has not looked at since it arrived may be held by admission rather than by the queue.
+    if (row.state === "waiting" && why === "waits for the driver's next pass") {
+      const admission = await explainAdmission({ board, preset, cardId: card.cardId, host: hostProbeFor(io), running: machineRunningFor(io, now) });
+      if (admission !== null && !admission.decision.admitted) why = formatWait(admission.decision.wait);
+    }
+    return { kind: "merge-queue", stage: row.stage, target: row.target, position: row.position, state: row.state, why };
+  }
+
   const leases = (await board.liveLeases()).filter((l) => l.cardId === card.cardId);
   if (leases.length > 0) return { kind: "running", runs: leases.map((l) => ({ address: l.track, since: l.acquiredAt })) };
 
@@ -136,6 +149,8 @@ function whyLines(reason: WhyReason): string[] {
       return [`finished at ${cleanText(reason.stage)}; nothing runs it`];
     case "needs-person":
       return [`needs a person since ${utcMinute(reason.since)}:`, ...reason.reason.split(/\r?\n/).map((l) => `    ${cleanText(l)}`)];
+    case "merge-queue":
+      return [`number ${reason.position} in the merge queue at ${cleanText(reason.stage)} (to ${cleanText(reason.target)}), ${reason.state}: ${cleanText(reason.why)}`];
     case "running":
       return reason.runs.map((r) => `running at ${cleanText(r.address)} since ${r.since === null ? "an unrecorded time" : utcMinute(r.since)}`);
     case "unready":

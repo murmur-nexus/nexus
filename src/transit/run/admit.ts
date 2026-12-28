@@ -214,7 +214,7 @@ export async function demandFor(opts: {
   launchMemory?: LaunchMemory | null;
 }): Promise<RunDemand | null> {
   const { board, stage, address, executor } = opts;
-  if (executor.type === "script") return null;
+  if (executor.type !== "roster") return null;
   const roster = executor.roster;
   const capsuleKey = capsuleKeyOf(roster);
   const profiles = await board.listRunProfiles({ address, capsuleKey, limit: PROFILE_WINDOW });
@@ -238,7 +238,7 @@ export async function demandFor(opts: {
  */
 export function reservationFor(executor: Executor): number {
   // A script is not a capsule: it holds no place under max_concurrent_capsules or --max-capsules.
-  if (executor.type === "script") return 0;
+  if (executor.type !== "roster") return 0;
   return Math.max(1, declaredMemberCount(executor.roster.file));
 }
 
@@ -524,7 +524,7 @@ async function admissionIn(board: BoardService, preset: Preset, card: Card, fact
       // The tick claims with 1 and then stalls the card on the unreadable roster.
     }
     const launchMemory =
-      facts.host !== null && executor !== null && executor.type !== "script"
+      facts.host !== null && executor !== null && executor.type === "roster"
         ? launchMemoryFor(executor.roster, address, {
             transitDir: board.paths.transitDir,
             library: defaultPresetLibrary(),

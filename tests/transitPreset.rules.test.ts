@@ -710,7 +710,7 @@ test("roster and script executors", async () => {
     field: "executor.timeout_secs",
     includes: "positive integer",
   });
-  await only(edit(["      type: roster\n", "      type: agent\n"]), { stage: "Design", field: "executor.type", message: 'executor type must be roster or script; got "agent"' });
+  await only(edit(["      type: roster\n", "      type: agent\n"]), { stage: "Design", field: "executor.type", message: 'executor type must be roster, script or merge_queue; got "agent"' });
   await only(edit(['      reverse: "echo reverse"\n', ""]), {
     stage: "Ship",
     field: "executor.reverse",

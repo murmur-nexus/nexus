@@ -202,6 +202,7 @@ const ROSTER_EXECUTOR_KEYS = ["type", "roster", "template", "stage_intent", "con
 /** The executor keys the roster change removed: a roster member sets them, over its manifest's `inference:`. */
 const INFERENCE_KEYS = ["model", "effort", "thinking"] as const;
 const SCRIPT_EXECUTOR_KEYS = ["type", "apply", "reverse", "timeout_secs", "purpose"];
+const MERGE_QUEUE_KEYS = ["type", "target", "check", "precheck", "timeout_secs"];
 const PROVIDER_KEYS = ["type", "budget", "config"];
 const CARD_FIELD_KEYS = ["name", "type", "options", "label"];
 const KIND_KEYS = ["name", "label"];
@@ -388,7 +389,7 @@ interface StageDraft {
   /** False when `tracks` has no valid mode, so branch and fan_out rules are not applied to it. */
   modeOk: boolean;
   /** The executor's type for a single-executor stage. */
-  singleType: "roster" | "script" | null;
+  singleType: "roster" | "script" | "merge_queue" | null;
   tracks: TrackDraft[];
 }
 
@@ -488,7 +489,7 @@ class Validator {
     if (value !== undefined && value !== null) {
       this.add(scope, ["concurrency"], `must be a positive integer, unlimited, or null; got ${describe(value)}`);
     }
-    if (isScriptStage(stage)) {
+    if (isScriptStage(stage) || (stage.work.kind === "single" && stage.work.executor.type === "merge_queue")) {
       stage.concurrency = DEFAULT_SCRIPT_CONCURRENCY;
       stage.concurrencySource = "default";
     } else {
@@ -1502,6 +1503,7 @@ class Validator {
     }
     this.commitDeliverables(draft, raw, nothingRuns);
     this.rebaseOnStart(draft, raw, nothingRuns);
+    this.mergeQueueStage(draft, raw);
     this.removeBuildOutput(draft, raw, nothingRuns);
     this.touchesFrom(draft, raw, nothingRuns, hasTracks || hasExecutor);
     this.skipIf(draft, raw, nothingRuns, advanceOn);
@@ -2007,7 +2009,7 @@ class Validator {
       const executor = this.executor(scope, ["executor"], item.executor, "track");
       if (executor !== null) {
         track.executor = executor;
-        type = executor.type;
+        type = executor.type as "roster" | "script";
       }
     }
     if (name === null) return null;
@@ -2028,8 +2030,14 @@ class Validator {
       return null;
     }
     if (type === "script") return this.scriptExecutor(scope, rel, value);
+    if (type === "merge_queue") {
+      if (where === "stage") return this.mergeQueueExecutor(scope, rel, value);
+      this.add(scope, [...rel, "type"], "a merge_queue executor is a stage's own, not a track's");
+      return null;
+    }
     if (type !== "roster") {
-      this.add(scope, [...rel, "type"], `executor type must be roster or script; got ${describe(type)}`);
+      const types = where === "stage" ? "roster, script or merge_queue" : "roster or script";
+      this.add(scope, [...rel, "type"], `executor type must be ${types}; got ${describe(type)}`);
       return null;
     }
 
@@ -2117,6 +2125,45 @@ class Validator {
     // Only its type is checked: a preset without a purpose still loads, and `preset pack` and `preset verify` ask for one.
     this.optString(scope, [...rel, "purpose"], value.purpose);
     return ok ? { type: "script", apply: value.apply as string, reverse: value.reverse as string, timeoutSecs } : null;
+  }
+
+  private mergeQueueExecutor(scope: Scope, rel: YamlPath, value: Obj): Executor | null {
+    this.checkKeys(scope, rel, value, MERGE_QUEUE_KEYS);
+    let ok = true;
+    for (const key of ["target", "check"] as const) {
+      const body = value[key];
+      if (typeof body !== "string" || body.trim() === "") {
+        this.add(scope, [...rel, key], "a merge_queue executor needs both target and check");
+        ok = false;
+      }
+    }
+    const target = typeof value.target === "string" ? value.target : "";
+    if (target.startsWith("-") || target.startsWith("refs/") || /[\s~^:?*[\\]|\.\./.test(target)) {
+      this.add(scope, [...rel, "target"], `target names a branch of origin, such as main; got ${q(target)}`);
+      ok = false;
+    }
+    const precheck = value.precheck ?? null;
+    if (precheck !== null && (typeof precheck !== "string" || precheck.trim() === "")) {
+      this.add(scope, [...rel, "precheck"], `precheck must be a shell command; got ${describe(precheck)}`);
+      ok = false;
+    }
+    const timeoutSecs = this.positiveInt(scope, [...rel, "timeout_secs"], value.timeout_secs);
+    return ok ? { type: "merge_queue", target, check: value.check as string, precheck: precheck as string | null, timeoutSecs } : null;
+  }
+
+  /** What a merge_queue stage needs, and the keys it has no use for. */
+  private mergeQueueStage(draft: StageDraft, raw: Obj): void {
+    if (draft.singleType !== "merge_queue") return;
+    const { stage, scope } = draft;
+    const provider = stage.effectiveWorkspaceProvider;
+    if (provider.type !== "git-clone" || provider.config.fetch === "every_run") {
+      this.add(scope, ["executor", "type"], "a merge_queue stage lands the card's branch, so it needs a git-clone workspace_provider without fetch: every_run");
+    }
+    for (const key of ["rebase_on_start", "commit_deliverables", "remove_build_output", "measure_effect", "require_report", "release_workspace", "touches_from", "post_conditions", "produces"]) {
+      const written = raw[key];
+      if (written === undefined || written === null || written === false || (Array.isArray(written) && written.length === 0)) continue;
+      this.add(scope, [key], `${key} is not for a merge_queue stage`);
+    }
   }
 
   // ── Stages, pass 2: rules between stages ─────────────────────────────────
@@ -2299,6 +2346,11 @@ class Validator {
       const runsReporter = stage.work.kind === "tracks" || d.singleType === "roster";
       if (has(raw, "on_outcome") && runsReporter && !d.tracks.some((t) => t.type === "script")) {
         stage.onOutcome = this.exits(scope, raw.on_outcome, { ...exitCtx, trackLevel: false, owner: stage.name });
+      } else if (has(raw, "on_outcome") && d.singleType === "merge_queue") {
+        stage.onOutcome = this.exits(scope, raw.on_outcome, { ...exitCtx, trackLevel: false, owner: stage.name });
+        if (Object.values(stage.onOutcome).some((e) => e.kind === "chosen")) {
+          this.add(scope, ["on_outcome"], "a merge_queue run attaches no deliverables, so it has no to_chosen exit");
+        }
       } else if (has(raw, "on_outcome") && d.singleType === "script") {
         stage.onOutcome = this.exits(scope, raw.on_outcome, { ...exitCtx, trackLevel: false, owner: stage.name, scriptStage: true });
       }

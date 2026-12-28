@@ -1379,6 +1379,12 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
     ],
   ],
   // 4d43ab84: what a session reached of its limits could not be read from its trace.
+  "merge-queue": [
+    [
+      ev("merge-queue", { state: "landed", stage: "Land", target: "main", commit: "0123456789abcdef" }),
+      `${TS}  merge-queue  Land · landed · target main · commit 0123456789ab`,
+    ],
+  ],
   "limits-not-read": [
     [
       ev("limits-not-read", {

@@ -757,9 +757,9 @@ The preset is refused when it loads with a malformed entry:
 | Key | What it sets |
 |---|---|
 | `name` | The stage's name, unique in the preset |
-| `executor` | What runs: `null` for nothing, `type: roster` for a capsule or team, `type: script` for a shell script |
+| `executor` | What runs: `null` for nothing, `type: roster` for a capsule or team, `type: script` for a shell script, `type: merge_queue` to [land cards in order](#merge-queue) |
 | `advance_on` | When the card leaves: `executor_success`, `manual` or `external_confirmation` |
-| `concurrency` | How many cards run in this stage at once: a positive integer, or `unlimited` for no limit. A script stage (a script executor, or tracks that are all scripts) that sets none, or `null`, runs at most 2; any other stage that sets none has no limit. Not on a stage with `executor: null` |
+| `concurrency` | How many cards run in this stage at once: a positive integer, or `unlimited` for no limit. A script stage (a script executor, or tracks that are all scripts) or a [merge queue](#merge-queue) that sets none, or `null`, runs at most 2; any other stage that sets none has no limit. Not on a stage with `executor: null` |
 | `start_spacing_secs` | Two runs of this stage start at least this many seconds apart. `0`: no spacing. Absent: learned from the stage's measured runs once three exist |
 | `expected_memory` | What one run of this stage is expected to use at its peak, for the whole run (a team's members together), until three runs are measured; it replaces the capsule's caps. A size such as `6GiB`, `512MiB` or `2GB`, or a number of bytes, above 0. Set it for a stage that runs an installed capsule, or a team with installed members (whose caps count mur's 4 GiB default per capsule; a `source:` member counts its own `murmur.yaml` limits), or whose runs cannot be measured. No effect on a script stage |
 | `stage_slots`, `epic_slots` | How many cards may sit in this stage, and how many of one epic in this stage or any later one. A card that depends on the card asking, directly or through other cards, is not counted against it |
@@ -1929,9 +1929,11 @@ restart; got "merge"`.
 |---|---|
 | `roster` | `roster`: `{ path: <roster folder> }`, the folder holding `roster.yaml`, or that file (a [team](#a-team-stage)). `template`: the briefing template, required. `stage_intent`: text for `{{ '{{stage_intent}}' }}`. `timeout_secs`. The model, effort and thinking are set in `roster.yaml`; see [Choosing the model, effort and thinking for a stage or track](#choosing-the-model-for-a-stage-or-track) |
 | `script` | `apply` and `reverse`: shell scripts run on the host in the card's workspace. `timeout_secs`. `purpose`: [what the script does](#what-a-script-is-for), in one line. `apply` exiting 0 is a success; exiting 99 sends the card back on a stage that [routes its refusal](#sending-a-card-back-from-a-script-stage); any other end stalls the card |
+| `merge_queue` | `target`, `check`, `precheck`, `timeout_secs`: see [Landing through a merge queue](#merge-queue) |
 
-A script runs outside any capsule, with your environment and credentials, so a preset is trusted
-like any code in the repository.
+A script, and a merge queue's `precheck` and `check`, run outside any capsule with your environment
+and credentials, so a preset is trusted like any code in the repository. A merge queue's `check`
+also runs the card's own code.
 
 ### What a script is for: `purpose` { #what-a-script-is-for }
 
@@ -1954,6 +1956,92 @@ beside the script, in [`murmur-summary.json`](#murmur-summaryjson).
 
 A preset that uses the key needs nexus 0.9.0 or later: an older nexus refuses it as an unknown key.
 Set `requires: { nexus: ">=0.9.0" }` in [`package.yaml`](#the-versions-a-package-needs).
+
+### Landing through a merge queue: `merge_queue` { #merge-queue }
+
+A `merge_queue` stage lands each card's branch on a branch of origin. Cards are tested at once,
+each on the target plus every card ahead of it, and land in queue order. nexus does this with plain
+git against the workspace's origin.
+
+```yaml
+- name: Land
+  executor:
+    type: merge_queue
+    target: main
+    precheck: test -z "$(git status --porcelain)"
+    check: make test
+    timeout_secs: 1800
+  concurrency: 4
+  advance_on: executor_success
+  on_outcome:
+    rejected: { return_to: Build }
+```
+
+| Key | Value |
+|---|---|
+| `target` | The branch of origin that cards land on. Required |
+| `check` | A shell command, run in a fresh checkout of the candidate. Exit 0 lets the card land. Required |
+| `precheck` | A shell command, run first in the card's own workspace. Any other exit than 0 sends the card back |
+| `timeout_secs` | How long `precheck` and `check` may take together; `300` when unset |
+
+The stage's [`concurrency`](#stage-keys) is the queue's depth, the number of cards tested at once;
+`2` when unset. The stage needs a `git-clone` [workspace](#workspace-providers) without
+`fetch: every_run`, and takes none of `rebase_on_start`, `commit_deliverables`, `produces`,
+`post_conditions`, `touches_from`, `release_workspace`, `remove_build_output`, `measure_effect` or
+`require_report`, and no `to_chosen` exit. A track cannot be a merge queue. git 2.38 or later is required.
+With git 2.41 or later a merge follows the `.gitattributes` of the commit it merges onto, such as
+`merge=union`. A custom merge driver must be defined in your own or the system's git config.
+
+**The candidate** is a `--no-ff` merge of the card's branch, as committed, onto the candidate of the
+card ahead, or onto the target's tip for the first card. Its message is `Merge card #<number>:
+<title>`. The checkout is a new one, without untracked or ignored files; `check` finds the card's
+workspace in `$workspace`, and has the [script variables](#script-variables) and:
+
+| Variable | Value |
+|---|---|
+| `TRANSIT_CANDIDATE` | The commit checked out, which is what lands |
+| `TRANSIT_BASE_COMMIT` | What the card was merged onto |
+| `TRANSIT_TARGET_COMMIT` | The target's tip when the candidate was built |
+
+**Order.** Cards join by the time they entered the stage, then by number. A card with a dependency
+joins only once that one has landed. Admission rules such as `touch_lock`, `requires` and
+`deps_must_reach_terminal` apply as at any stage. Results are applied from the head of the queue
+only: a card that has passed, or failed, waits until every card ahead has landed or left.
+
+**Landing** pushes the tested commit to `target`, only if `target` is still the commit it was built
+on. When someone else has moved `target`, the queue is built and tested again. A push that fails
+for any other reason, such as a branch protection rule or an origin that cannot be reached, takes
+`on_outcome.failed`, else stalls the card.
+
+**Leaving the queue.** Every card behind one that leaves is tested again without it.
+
+| What happens | The card |
+|---|---|
+| `precheck` or `check` exits non-zero | Takes `on_outcome.rejected`; its last output is a note for that stage. Stalls without that exit |
+| Its branch does not merge into the target | The same. The target's tip is in its clone as `refs/remotes/nexus-transit/queue-target`, and the note says to merge it |
+| It merges into the target but not with the cards ahead | Waits at the tail, is not tested, and no card passes it, until they have landed or left |
+| It runs past `timeout_secs` | Takes `on_outcome.failed`, else stalls |
+| Its branch holds nothing the target lacks, and the queue did not put it there | Takes `on_outcome.failed`, else stalls |
+| A person moves, stops or parks it before its own push has started | Stays where the person put it |
+
+Moving a card back later does not take its commit off the target.
+
+`preset pack` refuses a preset with a `merge_queue` stage. A preset that uses the stage needs nexus
+0.13.0 or later: an older nexus refuses the executor type.
+
+A card sent back with a conflict is not rebased by any stage's
+[`rebase_on_start`](#starting-each-clone-from-origin) until it is in the queue again: the run it
+returns to merges the target itself. To stop a card going round for ever, set `max_rounds` on the
+`rejected` exit.
+
+**A driver that stops** waits for the checks in flight and lands what passes. One that is killed
+leaves the target as it was; the next driver ends the old checks, and the cards are tested again.
+A card whose lease expired while no driver ran is stalled for a person. Run one driver for a queue.
+
+`nexus transit status` lists each queue with every card's position and why it has not landed, and
+`why <card>` says the same for one. `log` and `logs` show `merge-queue` events: `entered`, `tested`,
+`waiting`, `landed`, `left` and `requeued`. Each check is a script run, so `logs --output` prints its
+output.
 
 ### A team stage { #a-team-stage }
 

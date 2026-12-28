@@ -335,6 +335,8 @@ export const TRANSIT_EVENT_KINDS = [
    * needs_human.
    */
   "limits-not-read",
+  /** What a merge_queue stage did with a card: see MERGE_QUEUE_EVENT (run/mergeQueue.ts). Never raises needs_human. */
+  "merge-queue",
 ] as const;
 
 /** Frames of the event stream. They describe the stream, not the board, and are never stored. */

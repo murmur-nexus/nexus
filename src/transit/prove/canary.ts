@@ -157,13 +157,13 @@ export function runnableAt(preset: Preset, address: string): { stage: Stage; tra
     if (work.kind !== "tracks") return { problem: `"${address}" is not an address of the preset: "${stageName}" has no tracks` };
     const track = work.tracks.find((t) => t.name === trackName);
     if (track === undefined) return { problem: `"${address}" is not an address of the preset: "${stageName}" has no track "${trackName}"` };
-    return { stage, track, kind: track.executor.type === "script" ? "script" : "capsule" };
+    return { stage, track, kind: track.executor.type === "roster" ? "capsule" : "script" };
   }
   if (work.kind === "none") return { problem: `"${address}" runs nothing (its executor is null), so there is nothing to steer` };
   if (work.kind === "tracks") {
     return { problem: `"${address}" has tracks; name one as ${addressOf(stageName, work.tracks[0].name)}` };
   }
-  return { stage, track: null, kind: work.executor.type === "script" ? "script" : "capsule" };
+  return { stage, track: null, kind: work.executor.type === "roster" ? "capsule" : "script" };
 }
 
 /** Whether `address` names a stage, or a stage's track, of the preset. */

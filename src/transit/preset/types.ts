@@ -206,7 +206,23 @@ export interface ScriptExecutor {
   timeoutSecs: number | null;
 }
 
-export type Executor = RosterExecutor | ScriptExecutor;
+/**
+ * A merge queue: each card here is tested on `target` plus the cards ahead of it, and `target` on
+ * origin is moved to exactly what was tested, in queue order (run/mergeQueue.ts). The stage's
+ * `concurrency` is how many cards are tested at once.
+ */
+export interface MergeQueueExecutor {
+  type: "merge_queue";
+  /** The branch of origin cards land on. */
+  target: string;
+  /** A shell line run in a checkout of the candidate; exit 0 lets the card land. */
+  check: string;
+  /** A shell line run in the card's own workspace first; non-zero sends the card back. */
+  precheck: string | null;
+  timeoutSecs: number | null;
+}
+
+export type Executor = RosterExecutor | ScriptExecutor | MergeQueueExecutor;
 
 /** `confirm_check.every` when a stage sets none. */
 export const DEFAULT_CONFIRM_CHECK_EVERY_SECS = 300;

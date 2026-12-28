@@ -44,6 +44,7 @@ import {
   type WorkspaceKind,
   type WorkspaceProvider,
 } from "../workspace/index.js";
+import { mergeQueueOf } from "../run/mergeQueue.js";
 import { protectedMoveRefusal } from "../boardTool/protect.js";
 import type { TransitErrorCode } from "../json.js";
 import type { InterventionContext } from "./context.js";
@@ -102,6 +103,8 @@ export interface PlannedReverse {
   confirmationBeforeReverse: boolean;
   /** Where a script reverse's stdout and stderr go (`reverseOutputPath`); null for `claims`. */
   output: string | null;
+  /** The branch a `merge_queue` stage lands on; absent for every other stage. */
+  landedOn?: string;
 }
 
 export interface PlannedWorkspace {
@@ -420,8 +423,10 @@ async function plannedReverses(
   facts: { reports: readonly Report[]; deliverables: readonly Deliverable[]; live: readonly Lease[] },
 ): Promise<PlannedReverse[] | { refused: string }> {
   const flags = { stage: stage.name, reverseUnattended: stage.reverseUnattended, confirmationBeforeReverse: stage.confirmationBeforeReverse };
+  const queue = mergeQueueOf(stage);
   const claims = (address: string, track: string | null): PlannedReverse => ({
     ...flags,
+    ...(queue === null ? {} : { landedOn: queue.target }),
     address,
     track,
     kind: "claims",
@@ -1322,9 +1327,11 @@ export function formatPlan(plan: InterventionPlan): string[] {
     lines.push(
       reverse.kind === "script"
         ? `  run the reverse script of "${reverse.address}" in ${reverse.cwd}; its output goes to ${reverse.output}`
-        : reverse.track !== null
-          ? `  reverse "${reverse.address}": remove its run claims (a roster track gets no reverse task in this build)`
-          : `  reverse "${reverse.stage}": remove its run claims (a roster stage gets no reverse task in this build)`,
+        : reverse.landedOn !== undefined
+          ? `  reverse "${reverse.stage}": remove its run claims (anything it landed on ${reverse.landedOn} stays there)`
+          : reverse.track !== null
+            ? `  reverse "${reverse.address}": remove its run claims (a roster track gets no reverse task in this build)`
+            : `  reverse "${reverse.stage}": remove its run claims (a roster stage gets no reverse task in this build)`,
     );
   }
   lines.push(...deliverableRemovalLines(plan.deliverables, plan.cardDeliverables));

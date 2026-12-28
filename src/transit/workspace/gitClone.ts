@@ -1701,6 +1701,45 @@ export class GitCloneProvider implements WorkspaceProvider {
     }
   }
 
+  /** Where a merge queue keeps its own repositories, and origin's URLs as the source checkout gives them. */
+  async queueRemote(): Promise<{ dir: string; fetchUrl: string; pushUrl: string }> {
+    return {
+      dir: recordDir(this.base),
+      fetchUrl: await fetchUrlOf(this.source, this.checkout, this.origin),
+      pushUrl: await fetchUrlOf(this.source, this.checkout, this.origin, "push"),
+    };
+  }
+
+  /** Fetches the card's branch from its clone into `repo`, a repository transit owns, as `ref`; returns its tip. */
+  async exportBranch(handle: WorkspaceHandle, repo: string, ref: string): Promise<string> {
+    checkHandle(this, handle);
+    const branch = this.branchFor(handle.cardId);
+    return withWorkspaceLock(handle.path, async (): Promise<string> => {
+      const ws = handle.path;
+      const seen = await this.inspect(handle);
+      if (seen.state === "foreign") throw this.foreignError(handle, seen.mismatch);
+      if (seen.state !== "present") throw this.notPresent(handle, seen.state);
+      const untrusted = await this.checkClone(ws);
+      if (untrusted !== null) throw new WorkspaceError("untrusted", untrusted, ws);
+      if (borrowsObjects(path.join(ws, ".git"))) throw new WorkspaceError("untrusted", `workspace ${ws} borrows objects; nexus will not fetch from it`, ws);
+      const shallow = lstatOrNull(path.join(ws, ".git", "shallow")) !== null ? ["--update-shallow"] : [];
+      await gitOk(this.source, repo, ["-c", "gc.auto=0", "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", ...shallow, ws, `+refs/heads/${branch}:${ref}`]);
+      const tip = await resolveCommit(this.source, repo, ref, true);
+      if (tip === null) throw new WorkspaceError("provider-failed", `workspace ${ws} has no branch ${branch}`, ws);
+      return tip;
+    });
+  }
+
+  /** Fetches `repo`'s `from` ref into the card's clone as `to`, so the work there can merge it. */
+  async importRef(handle: WorkspaceHandle, repo: string, from: string, to: string): Promise<void> {
+    checkHandle(this, handle);
+    await withWorkspaceLock(handle.path, async (): Promise<void> => {
+      const untrusted = await this.checkClone(handle.path);
+      if (untrusted !== null) throw new WorkspaceError("untrusted", untrusted, handle.path);
+      await gitOk(this.clone, handle.path, [...FETCH_ARGS, repo, `+${from}:${to}`]);
+    });
+  }
+
   /**
    * Copies the board's files into the clone (src/transit/workspace/boardFiles.ts)
    * under the workspace lock, after the trust check, running git only through

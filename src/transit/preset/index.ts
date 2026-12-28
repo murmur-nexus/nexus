@@ -108,6 +108,7 @@ export type {
   RosterExecutor,
   ThinkingSetting,
   ScriptExecutor,
+  MergeQueueExecutor,
   Executor,
   ConfirmCheck,
   HostCheckConfig,

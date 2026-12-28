@@ -1,4 +1,5 @@
 import { formatWait, type WaitCard } from "./admission/index.js";
+import { readMergeQueue, type QueueRow } from "./run/mergeQueue.js";
 import {
   type BoardService,
   type Card,
@@ -139,6 +140,8 @@ export interface StatusView {
   dependencies: StatusDependencies;
   locks: StatusLocks;
   capacity: StatusCapacity;
+  /** The cards in each merge queue, head first; absent when there is none. */
+  mergeQueue?: QueueRow[];
   /** By card number, then address. */
   running: StatusRunning[];
   /** The idle cards a script's refusal sent back to their stage (`sentBackOf`), by card number. */
@@ -167,11 +170,13 @@ export async function loadStatus(
   const resolved = await readResolved(board, { preset });
   const { dependencies, locks, capacity } = await readStatusAdmission(board, io, preset, now);
   const running = await readRunning(board, now);
+  const mergeQueue = await readStatusQueue(board, preset);
+  const queue = mergeQueue.length === 0 ? {} : { mergeQueue };
   const sentBack = await readSentBack(board);
   const needs = await readNeeds(board, { projectDir: opts.projectDir, presetFile, now, preset });
 
   const tracks = new Map<string, string | null>();
-  if (opts.tracks !== true) return { needs, needsHuman, waiting, resolved, dependencies, locks, capacity, running, sentBack, tracks };
+  if (opts.tracks !== true) return { ...queue, needs, needsHuman, waiting, resolved, dependencies, locks, capacity, running, sentBack, tracks };
   const read = loaded === undefined ? null : await loaded;
   const readPreset: Preset | null = read?.ok === true ? read.preset : null;
   const named: Card[] = [
@@ -185,7 +190,14 @@ export async function loadStatus(
   for (const card of named) {
     if (!tracks.has(card.cardId)) tracks.set(card.cardId, cardTrack(card, await board.visitCounts(card.cardId), readPreset));
   }
-  return { needs, needsHuman, waiting, resolved, dependencies, locks, capacity, running, sentBack, tracks };
+  return { ...queue, needs, needsHuman, waiting, resolved, dependencies, locks, capacity, running, sentBack, tracks };
+}
+
+/** The merge queues; empty without idle cards or a readable preset with a merge_queue stage. */
+async function readStatusQueue(board: BoardService, preset: () => Promise<StatusPreset>): Promise<QueueRow[]> {
+  if ((await board.listCards({ status: "idle" })).length === 0) return [];
+  const loaded = await preset();
+  return loaded.ok ? readMergeQueue(board, loaded.preset) : [];
 }
 
 /**
@@ -293,6 +305,12 @@ function formatAdmissionWaits(header: string, section: StatusCapacity | StatusDe
   return `\n${header}\n${section.waits.map((w) => `${capacityWaitingLine(w)}\n`).join("")}`;
 }
 
+function formatQueue(rows: readonly QueueRow[]): string {
+  if (rows.length === 0) return "";
+  const lines = rows.map((r) => `${cleanText(r.stage)}  ${r.position}  card ${r.card.number}  ${r.state}: ${cleanText(r.why)}\n`);
+  return `\nmerge queue\n${lines.join("")}`;
+}
+
 function formatRunning(rows: readonly StatusRunning[]): string {
   if (rows.length === 0) return "";
   const lines = rows.map((r) => `${runningLine({ number: r.card.number, address: r.address, ageMs: r.ageMs, progress: r.progress })}\n`);
@@ -317,6 +335,7 @@ export function formatStatus(view: StatusView): string {
     formatLockWaits(view.locks) +
     formatAdmissionWaits(CAPACITY_WAITING_HEADER, view.capacity) +
     formatSentBack(view.sentBack) +
+    formatQueue(view.mergeQueue ?? []) +
     formatRunning(view.running)
   );
 }
@@ -385,6 +404,8 @@ export interface StatusJson {
   waitingOnLocks: Computed<StatusLockJson>;
   waitingOnCapacity: Computed<StatusCapacityJson>;
   running: { card: CardJson; address: string; since: number; ageMs: number; runId: RunIdJson | null; output: string | null; progress: string }[];
+  /** The cards in each merge queue, head first; absent when there is none. */
+  mergeQueue?: { card: CardJson; stage: string; target: string; position: number; state: QueueRow["state"]; why: string }[];
   /** The cards a script's refusal sent back, as the `sent back by a script` section. */
   sentBack: { card: CardJson; stage: string; from: string; at: number; scriptId: string | null; note: string | null }[];
 }
@@ -493,6 +514,9 @@ export function statusJson(view: StatusView, now: number): StatusJson {
       output: r.output,
       progress: r.progress,
     })),
+    ...(view.mergeQueue === undefined
+      ? {}
+      : { mergeQueue: view.mergeQueue.map((r) => ({ card: cardJson(r.card), stage: r.stage, target: r.target, position: r.position, state: r.state, why: r.why })) }),
     sentBack: view.sentBack.map((r) => ({ card: cardJson(r.card), stage: r.stage, from: r.from, at: r.at, scriptId: r.scriptId, note: r.note })),
   };
 }
