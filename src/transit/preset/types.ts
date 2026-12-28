@@ -387,6 +387,8 @@ export interface Stage {
    * (its own commits and uncommitted changes replayed there). Default false.
    */
   rebaseOnStart: boolean;
+  /** `merge_dependencies`: before every run, the clone takes each unmerged dependency's pushed branch, then start_point. */
+  mergeDependencies?: boolean;
   /**
    * `remove_build_output`: when a run of this stage ends, the cargo target
    * folders it left in its sessions' `tmp/` and `home/` and in its tmpdir
@@ -463,6 +465,8 @@ export type QueueOrder = "furthest" | "longest_chain";
 export interface TouchLockConfig {
   from: string;
   until: string | null;
+  /** `pass_dependencies`: a card is not held back by paths its own direct dependency holds. */
+  passDependencies?: boolean;
 }
 
 /** `parent_reset.max_resets` when absent. */
@@ -524,6 +528,12 @@ export interface Preset {
    * capsule's files; null when the preset has none. No driver reads it.
    */
   operator: OperatorConfig | null;
+  /**
+   * `on_dropped_dependency: rebuild`: a card holding a dependency's commits that
+   * can no longer land is started over from start_point. Absent (`stall`): it
+   * stalls for a person at the shipping stage.
+   */
+  onDroppedDependency?: "rebuild";
   /** `touch_lock:`; null when the preset has none, and then no declaration holds anything back. */
   touchLock: TouchLockConfig | null;
   /** `queue_order`; `furthest` when absent. */

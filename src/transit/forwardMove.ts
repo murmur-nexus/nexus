@@ -1,3 +1,4 @@
+import { DEPENDENCY_MERGED_EVENT, DEPENDENCY_RELEASED_EVENT, heldCommits, shippingGate, type HeldCommit } from "./dependencyMerge.js";
 import { checkRule, formatWait, holdingOf, type AdmissionFacts, type AdmissionRule, type CardHolding } from "./admission/index.js";
 import type { BoardService, Card, Lease } from "./board/index.js";
 import { resolveAddress, type Preset } from "./preset/index.js";
@@ -16,6 +17,7 @@ export interface ForwardFacts {
   live: readonly Lease[];
   /** By card id, as the board records them (no file check); empty when no stage has `requires`, `requires_fields` or `skip_if`. */
   holdings: ReadonlyMap<string, CardHolding>;
+  held?: AdmissionFacts["held"];
 }
 
 /** The rules checked, in ADMISSION_RULES order: those a forward move runs at `enter` that need no workspace provider. */
@@ -36,7 +38,19 @@ export async function readForwardFacts(board: BoardService, preset: Preset): Pro
       holdings.set(c.cardId, holdingOf(await board.listDeliverables(c.cardId), await board.getFields(c.cardId)));
     }
   }
-  return { cards, live, holdings };
+  return { cards, live, holdings, held: await readHeld(board, preset, cards) };
+}
+
+/** Each unarchived card's held commits; empty without a `merge_dependencies` stage. */
+export async function readHeld(board: BoardService, preset: Preset, cards: readonly Card[]): Promise<Map<string, HeldCommit[]>> {
+  const found = new Map<string, HeldCommit[]>();
+  if (shippingGate(preset) === null) return found;
+  for (const c of cards) {
+    if (c.archivedAt !== null) continue;
+    const held = heldCommits(await board.listEvents({ cardId: c.cardId, kinds: [DEPENDENCY_MERGED_EVENT, DEPENDENCY_RELEASED_EVENT] }));
+    if (held.length > 0) found.set(c.cardId, held);
+  }
+  return found;
 }
 
 /**
@@ -58,6 +72,7 @@ export function forwardRefusal(preset: Preset, card: Card, address: string, fact
     machine: null,
     workspaces: new Map(),
     holdings: facts.holdings,
+    held: facts.held,
     host: null,
   };
   for (const rule of FORWARD_RULES) {

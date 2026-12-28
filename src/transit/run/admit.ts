@@ -1,3 +1,4 @@
+import { readHeld } from "../forwardMove.js";
 import {
   admit,
   type AdmissionWait,
@@ -176,7 +177,8 @@ export async function gatherAdmissionFacts(opts: {
     const running = opts.running ?? (machine !== null ? await machine.running() : boardRunning(live));
     host = { facts: opts.host.read(), limits: preset.capacity, running, now: (opts.now ?? Date.now)() };
   }
-  return { preset, cards, live, machine: machineFacts, workspaces, holdings, host };
+  const held = await readHeld(board, preset, cards);
+  return { preset, cards, live, machine: machineFacts, workspaces, holdings, host, held };
 }
 
 /** This board's live leases that carry a demand, as the host rules read them without a machine file. */

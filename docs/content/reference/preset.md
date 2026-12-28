@@ -27,6 +27,7 @@ This page lists the keys and describes each in full.
 | `mur_version` | The mur release the preset was written for; checked for form only, nothing installs it; see [`mur_version`](#mur_version) |
 | `touch_lock` | The stages where a card's declared paths hold back other cards that change the same paths; see [Holding back cards that change the same files](#holding-back-cards-that-change-the-same-files) |
 | `queue_order` | Which of the cards that finished their stage and wait to enter the next one goes first: `furthest` (default) or `longest_chain`; see [Which waiting card goes first](#which-waiting-card-goes-first-queue_order) |
+| `on_dropped_dependency` | What happens to a card holding a dependency's commits that can no longer land: `stall` (default) or `rebuild`; see [When a dependency's commits can no longer land](#when-a-dependencys-commits-can-no-longer-land-on_dropped_dependency) |
 | `parent_reset` | Sends a card back when a card it depends on moves back; see [Resetting a card when its dependency moves back](#resetting-a-card-when-its-dependency-moves-back-parent_reset) |
 | `commit_identity` | The author and co-author line of every commit the board causes, or `false`; see [`commit_identity`](#commit_identity) |
 | `board_files` | Files in the preset's folder copied into each card's `git-clone` workspace before every run, and never committed; see [Copying the board's files into each clone](#copying-the-boards-files-into-each-clone-board_files) |
@@ -778,6 +779,7 @@ The preset is refused when it loads with a malformed entry:
 | `release_workspace` | Remove the workspace of each card in the stage, freeing its disk and its place in the `budget`. On a stage with `executor: null`; or on a script stage with a `workspace_provider` of its own, where it removes the card's workspaces under every other provider and keeps the one the stage works in. `true`, or `{ keep_branch: source }` for a board that never pushes. See [Giving a finished card's workspace back](#giving-a-finished-cards-workspace-back) |
 | `commit_deliverables` | `true`: after each run, nexus commits the files the run attached in the card's `git-clone` workspace. Default `false`. See [Committing a stage's deliverables](#committing-a-stages-deliverables) |
 | `rebase_on_start` | `true`: before every run of this stage, the card's `git-clone` workspace is moved onto the current tip of its `start_point`, its own commits and uncommitted changes replayed on top. Default `false`. Not on a stage where nothing runs, a `fan_out` stage, or a workspace with `fetch: every_run`. See [Starting each run on the current start point](#starting-each-run-on-the-current-start-point-rebase_on_start) |
+| `merge_dependencies` | `true`: before every run of this stage, the card's `git-clone` workspace takes the pushed branch of each unmerged dependency, then `start_point`. Default `false`. See [Building on an unmerged dependency](#building-on-an-unmerged-dependency-merge_dependencies) |
 | `remove_build_output` | `true`: when a run of this stage ends, with any result, nexus removes the cargo target folders it left, before the card moves on. Default `false`. Not on a stage where nothing runs, or a `fan_out` stage. Not allowed on a track. See [Removing a stage's build output](#removing-a-stages-build-output-remove_build_output) |
 | `touches_from` | A deliverable kind this stage produces: after a successful run, the file of that kind becomes the card's declared paths. See [Declaring paths from a run](#declaring-paths-from-a-run) |
 | `skip_if` | A rule over the card's fields and the deliverable kinds it holds (`fields`, `has`, `lacks`), plus the next stage's track a skipped card enters (`track`): when it holds, the stage does not run for the card, which moves on to the next stage as a success would. Only on a stage that runs something, with `advance_on: executor_success`, and not the last stage. Not allowed on a track. See [Skipping a stage](#skipping-a-stage-skip_if) |
@@ -1435,6 +1437,8 @@ that has one. When the rebase conflicts:
 | Runs a script, or sets `rebase_on_start` | The card stalls with the workspace as it was, and the reason names the commit and the files. Rebase it by hand and run `nexus transit retry <card>` |
 | Runs a model, without `rebase_on_start` | The run starts on the workspace as it was, with a note to merge `start_point` and resolve the named files |
 
+Before the shipping stage, a `git-clone` card on a board with [`merge_dependencies`](#building-on-an-unmerged-dependency-merge_dependencies) merges instead, as that section describes.
+
 A reset runs no `reverse` script, and takes back nothing already merged or published. A run is
 stopped by the pass that sees the move, so a script that merges can still do so before that pass.
 
@@ -1449,6 +1453,134 @@ card-parent-reset  finished in Done, not moved · card 1 moved back  by dmn_…
 
 `parent-pinned` comes before each run of a card with dependencies. It ends with the last commit each
 dependency pushed, on a board that [pushes](#keeping-each-cards-work-on-origin).
+
+## Building on an unmerged dependency: `merge_dependencies`
+
+A card that depends on another can start on the other's code before it merges:
+
+```yaml
+touch_lock:
+  from: Build
+  pass_dependencies: true    # optional: share paths with a direct dependency
+stages:
+  - name: Build
+    merge_dependencies: true
+    # ...
+  - name: Review
+    # ...
+  - name: Merge
+    deps_must_reach_terminal: true
+    # ...
+  - name: Done
+    executor: null
+```
+
+Before each run of such a stage, for each card in `depends_on`:
+
+1. The commit that card last pushed is merged into this card's clone, unless `start_point` already
+   holds its changes or that card is archived.
+2. `start_point` is merged in. A card that has taken a dependency's commits is brought up to date by
+   merging from then on, also where [`rebase_on_start`](#starting-each-run-on-the-current-start-point-rebase_on_start)
+   or a reset would rebase it.
+
+Under [`parent_reset`](#resetting-a-card-when-its-dependency-moves-back-parent_reset), the first run
+after a reset does the same, so the card picks up the dependency's fix. A dependency's commits are
+taken one level deep: its branch already holds what it built on.
+
+The run's `{{ '{{workspace}}' }}` text names each commit the card builds on, with
+`git diff <commit>...HEAD`. That diff also shows what was merged from `start_point` since.
+
+### When a merge conflicts
+
+What merges cleanly is merged first. For what is left:
+
+| The stage | What happens |
+|---|---|
+| Runs a model | The run starts with one merge in progress in the workspace. A note names the commit and the files, and asks the agent to edit them, `git add` them and run `git commit --no-edit` |
+| Runs a script | The card stalls and the conflicting merge is not started; what merged cleanly before it stays. The reason names the commit and the files. Merge it by hand and run `nexus transit retry <card>` |
+
+nexus starts the merge because a capsule may not be able to run `git merge`. The run's success counts
+only when the merge is committed; otherwise the run has failed. When more than one commit conflicts,
+the stage runs once for each.
+
+`git diff origin/<trunk>...HEAD` never shows what other cards landed. Once a dependency's commits are
+on the branch, that diff includes them until the dependency lands.
+
+nexus does not check the committed files for conflict markers that were left in. A merge that would
+overwrite uncommitted changes stalls the card and leaves them as they are.
+
+### When the card may ship
+
+The shipping stage is the first stage with `deps_must_reach_terminal: true` after a merging stage.
+Put every stage that lands code at or after it: earlier stages are not checked.
+
+While the card's branch holds a dependency's commit that `start_point` does not have:
+
+- the card cannot move past the shipping stage or to a finished stage, by `mv` either;
+- a run of the shipping stage or a later one stalls the card for a person.
+
+A commit stops counting when `start_point` holds its changes (a merge or a squash merge), or when the
+card's branch no longer holds it. So a dependency always merges first, and the code of one that was
+archived, removed from `depends_on` or rewritten does not ship with this card. To go on without that
+code, take its commits off the branch and run `nexus transit retry <card>`.
+
+After a squash merge, a later change to the same lines on `start_point` hides that the commit landed,
+and the card stalls although its dependency merged. Clear it the same way: take the dependency's
+commits off the branch, keeping the card's own, and retry.
+
+### Log lines
+
+The lines in `nexus transit logs <card>`:
+
+```text
+dependency-merged  Build · card 1 · at 0123456789ab  by dmn_…
+dependency-conflict  Build · start point · at 0123456789ab · in src/lib.rs  by dmn_…
+dependency-released  landed · commit 0123456789ab  by dmn_…
+dependency-rebuild  Merge → Build · without 0123456789ab · rebuild 1 of 3  by dmn_…
+dependency-rebuilt  Build · was 0123456789ab · now ba9876543210  by dmn_…
+```
+
+`dependency-released` ends in `landed` when `start_point` has the commit's changes, or `gone` when the
+card's branch no longer holds them.
+
+### When the preset is refused
+
+- No later stage sets `deps_must_reach_terminal`, or a merging stage comes after it.
+- The merging stages do not share one `git-clone` with `push: stage`, without `fetch: every_run`.
+- The shipping stage runs nothing, has `skip_if`, or it or a later stage uses another `git-clone`.
+- A merging stage is `fan_out` or runs nothing.
+- `on_dropped_dependency: rebuild` is set and no stage sets `merge_dependencies`.
+
+### When a dependency's commits can no longer land: `on_dropped_dependency`
+
+```yaml
+on_dropped_dependency: rebuild   # default: stall
+```
+
+With `stall`, such a card waits for a person at the shipping stage. With `rebuild`, it is started over
+with no person. A commit the card holds, and `start_point` does not have, is dropped when:
+
+- its card was removed from `depends_on` or deleted;
+- the branch that card last pushed no longer has it, as after it was sent back far enough to start
+  again from `start_point`.
+
+The pass that sees this:
+
+1. sends the card back to the first merging stage (a card in an earlier stage stays there), stops its
+   runs and supersedes what it produced from there on;
+2. before the next run, resets the card's branch and clone to `start_point`. Commits and uncommitted
+   changes are discarded, untracked files stay, and the old tip is kept in the clone as
+   `refs/remotes/nexus-transit/discarded/<commit>`, named in the `dependency-rebuilt` event;
+3. builds again, merging what each dependency has pushed now.
+
+A card is rebuilt at most `parent_reset.max_resets` times (3 without `parent_reset`), then stalls.
+Stalled, parked and blocked cards are left as they are until retried.
+
+A dependency that is archived and still in `depends_on` is cancelled, not dropped: the card is not
+rebuilt, and stalls at the shipping stage.
+
+The check follows git history. Code copied out of a commit by hand, or squashed into the card's own
+commits, is not seen.
 
 ## Holding back cards that change the same files
 
@@ -1476,6 +1608,7 @@ stages:
 |---|---|
 | `from` | Required. The first stage of the lock |
 | `until` | Optional. A later stage: the lock covers every stage from `from` up to, not including, this one. Absent: the lock runs to the last stage |
+| `pass_dependencies` | Optional. `true`: a card is not held back by the paths of a card it names in `depends_on`. Every other holder still holds it back, and it holds its own paths against other cards. Default `false` |
 
 Set a card's paths with [`nexus transit touches`](cli.md#declaring-the-files-a-card-changes), or
 let a run declare them with [`touches_from`](#declaring-paths-from-a-run). A path names a file or a

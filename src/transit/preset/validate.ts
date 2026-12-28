@@ -136,6 +136,7 @@ const TOP_KEYS = [
   "notify",
   "operator",
   "touch_lock",
+  "on_dropped_dependency",
   "queue_order",
   "parent_reset",
   "min_nexus_version",
@@ -178,6 +179,7 @@ const STAGE_KEYS = [
   "release_workspace",
   "commit_deliverables",
   "rebase_on_start",
+  "merge_dependencies",
   "remove_build_output",
   "touches_from",
   "unblock",
@@ -242,7 +244,7 @@ const NOTHING_RUNS_KEYS = [
 ];
 const CAPACITY_KEYS = ["memory_reserve", "cpu_factor"];
 const COMMIT_IDENTITY_KEYS = ["author", "co_author"];
-const TOUCH_LOCK_KEYS = ["from", "until"];
+const TOUCH_LOCK_KEYS = ["from", "until", "pass_dependencies"];
 
 const V1_MESSAGE =
   "version 1 presets are not read. Rewrite as version 2: rename columns to stages; executor type capsule with manifest " +
@@ -662,6 +664,9 @@ class Validator {
     const queueOrder = this.queueOrder(top, raw);
     const parentReset = this.parentReset(top, raw.parent_reset);
 
+    this.mergeDependencies(drafts);
+    const onDropped = this.onDroppedDependency(top, raw.on_dropped_dependency, drafts);
+
     const draft: Preset = {
       file: this.ctx.file,
       baseDir: this.ctx.baseDir,
@@ -681,6 +686,7 @@ class Validator {
       touchLock,
       queueOrder,
       parentReset,
+      ...(onDropped === "rebuild" ? { onDroppedDependency: onDropped } : {}),
       minNexusVersion,
       murVersion,
       commitIdentity,
@@ -905,6 +911,17 @@ class Validator {
     return { maxResets: max };
   }
 
+  /** `on_dropped_dependency`: `stall` (default) or `rebuild`, the latter only with a `merge_dependencies` stage. */
+  private onDroppedDependency(top: Scope, value: unknown, drafts: readonly StageDraft[]): "stall" | "rebuild" {
+    if (value === undefined || value === null || value === "stall") return "stall";
+    if (value !== "rebuild") {
+      this.add(top, ["on_dropped_dependency"], `on_dropped_dependency must be stall or rebuild; got ${describe(value)}`);
+    } else if (!drafts.some((d) => d.stage.mergeDependencies)) {
+      this.add(top, ["on_dropped_dependency"], "on_dropped_dependency: rebuild needs a stage with merge_dependencies: true");
+    }
+    return value === "rebuild" ? "rebuild" : "stall";
+  }
+
   /**
    * `touch_lock:` { from, until? }: `from` names a stage, and `until`, when
    * given, a later one. Checked once every stage name is read.
@@ -946,7 +963,8 @@ class Validator {
       );
       return null;
     }
-    return { from: names[from], until: until === null ? null : names[until] };
+    const pass = this.bool(top, ["touch_lock", "pass_dependencies"], value.pass_dependencies);
+    return { from: names[from], until: until === null ? null : names[until], ...(pass ? { passDependencies: true } : {}) };
   }
 
   /** `max_concurrent_capsules`: a positive integer, or `auto` (as absent: no count ceiling). */
@@ -1504,6 +1522,7 @@ class Validator {
     this.commitDeliverables(draft, raw, nothingRuns);
     this.rebaseOnStart(draft, raw, nothingRuns);
     this.mergeQueueStage(draft, raw);
+    if (has(raw, "merge_dependencies")) stage.mergeDependencies = this.bool(scope, ["merge_dependencies"], raw.merge_dependencies);
     this.removeBuildOutput(draft, raw, nothingRuns);
     this.touchesFrom(draft, raw, nothingRuns, hasTracks || hasExecutor);
     this.skipIf(draft, raw, nothingRuns, advanceOn);
@@ -1731,6 +1750,49 @@ class Validator {
       return;
     }
     for (const t of draft.tracks) check(t.track.effectiveWorkspaceProvider, t.track.name);
+  }
+
+  /**
+   * The preset-wide rules of `merge_dependencies`: a later
+   * `deps_must_reach_terminal` stage ships, and it and every `git-clone` run
+   * from it on work in the merging stages' clone, so what a card holds can be
+   * checked there.
+   */
+  private mergeDependencies(drafts: readonly StageDraft[]): void {
+    const merging = drafts.filter((d) => d.stage.mergeDependencies);
+    if (merging.length === 0) return;
+    const rel = ["merge_dependencies"];
+    const gateAt = drafts.findIndex((d, i) => i > drafts.indexOf(merging[0]) && d.stage.depsMustReachTerminal);
+    const providers = (d: StageDraft): WorkspaceProvider[] =>
+      d.stage.work.kind === "tracks" ? d.tracks.map((t) => t.track.effectiveWorkspaceProvider) : [d.stage.effectiveWorkspaceProvider];
+    const clone = providers(merging[0])[0];
+    const same = (p: WorkspaceProvider) => p.type === "git-clone" && clone !== undefined && providerKey(p) === providerKey(clone);
+    for (const d of merging) {
+      const { stage, scope } = d;
+      const fanOut = stage.work.kind === "tracks" && stage.work.mode === "fan_out";
+      if (stage.work.kind === "none" || fanOut) this.add(scope, rel, "merge_dependencies is only for a stage that runs one executor at a time");
+      else if (!providers(d).every(same)) this.add(scope, rel, "merge_dependencies needs a git-clone workspace, the same one in every stage that sets it");
+      else if (clone.config.push !== "stage") this.add(scope, rel, "merge_dependencies merges each dependency's pushed branch, so the git-clone needs push: stage");
+      else if (clone.config.fetch === "every_run") this.add(scope, rel, "merge_dependencies keeps one clone, and fetch: every_run makes a new one each run");
+    }
+    const first = merging[0].scope;
+    if (gateAt < 0) {
+      this.add(first, rel, "merge_dependencies needs a later stage with deps_must_reach_terminal: true, where a card ships after its dependencies");
+      return;
+    }
+    for (const d of merging) {
+      if (drafts.indexOf(d) >= gateAt) this.add(d.scope, rel, "merge_dependencies is only for a stage before the first deps_must_reach_terminal stage after it");
+    }
+    const gate = drafts[gateAt];
+    if (gate.stage.work.kind === "none" || gate.stage.skipIf !== null) {
+      this.add(gate.scope, ["deps_must_reach_terminal"], "with merge_dependencies, what a card holds is checked when this stage runs: it must run something and have no skip_if");
+    }
+    drafts.slice(gateAt).forEach((d) => {
+      if (d.stage.work.kind === "none") return;
+      const all = providers(d);
+      const bad = d === gate ? !all.every(same) : all.some((p) => p.type === "git-clone" && !same(p));
+      if (bad) this.add(d.scope, ["workspace_provider"], "with merge_dependencies, this stage must work in the same git-clone as the merging stages");
+    });
   }
 
   /** `remove_build_output`: a boolean, default false; true only on a stage that runs something and is not `fan_out`. */

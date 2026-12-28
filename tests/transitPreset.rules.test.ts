@@ -178,7 +178,7 @@ test("top level: unknown keys, name, description, mode, stages", async () => {
   await only(onTop("colour: blue\n"), {
     field: "colour",
     message:
-      'unknown key "colour" (allowed: version, name, description, mode, workspace_provider, max_concurrent_capsules, capacity, card_fields, deliverable_kinds, uncommitted_deliverables, effect, domain_events, notify, operator, touch_lock, queue_order, parent_reset, min_nexus_version, mur_version, commit_identity, board_files, start_command, host_check, stages)',
+      'unknown key "colour" (allowed: version, name, description, mode, workspace_provider, max_concurrent_capsules, capacity, card_fields, deliverable_kinds, uncommitted_deliverables, effect, domain_events, notify, operator, touch_lock, on_dropped_dependency, queue_order, parent_reset, min_nexus_version, mur_version, commit_identity, board_files, start_command, host_check, stages)',
   });
   await only(edit(['name: "Rules"\n', ""]), { field: "name", includes: "needs a name" });
   await only(edit(['name: "Rules"\n', 'name: "  "\n']), { field: "name", includes: "needs a name" });
@@ -1005,7 +1005,7 @@ test("many faults: every problem is collected, placed, sorted, formatted, and es
   assert.equal(formatIssue(ret), `${FILE}:${ret.line}: stage "Work", on_outcome.rejected.return_to: ${ret.message}`);
   const track = at("executor.template", "Fork", "right")!;
   assert.ok(formatIssue(track).startsWith(`${FILE}:${track.line}: stage "Fork", track "right", executor.template: `));
-  assert.equal(formatIssue(at("colour")!), `${FILE}:3: colour: unknown key "colour" (allowed: version, name, description, mode, workspace_provider, max_concurrent_capsules, capacity, card_fields, deliverable_kinds, uncommitted_deliverables, effect, domain_events, notify, operator, touch_lock, queue_order, parent_reset, min_nexus_version, mur_version, commit_identity, board_files, start_command, host_check, stages)`);
+  assert.equal(formatIssue(at("colour")!), `${FILE}:3: colour: unknown key "colour" (allowed: version, name, description, mode, workspace_provider, max_concurrent_capsules, capacity, card_fields, deliverable_kinds, uncommitted_deliverables, effect, domain_events, notify, operator, touch_lock, on_dropped_dependency, queue_order, parent_reset, min_nexus_version, mur_version, commit_identity, board_files, start_command, host_check, stages)`);
   assert.equal(formatIssue({ file: "/p.yaml", field: "(file)", message: "gone" }), "/p.yaml: (file): gone");
   assert.equal(error.message, [`Preset ${FILE} did not load: ${issues.length} problems`, ...lines].join("\n"));
 

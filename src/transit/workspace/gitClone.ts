@@ -650,6 +650,20 @@ function readDepth(value: unknown): number | null {
   return n;
 }
 
+/** What `mergeCommits` did. */
+export type MergeCommitsResult =
+  | { outcome: "merged" }
+  | { outcome: "conflict"; begun: boolean; commit: string; paths: string[]; pending: string[] }
+  | { outcome: "refused"; message: string };
+
+/** Why git would not start or finish merging `commit` at `ws`: the files in its way, else its own words. */
+function mergeRefusal(ws: string, commit: string, ran: { stdout: string; stderr: string }): string {
+  const text = `${ran.stderr}\n${ran.stdout}`;
+  const paths = overwrittenPaths(text);
+  const why = paths.length > 0 ? `uncommitted changes in the way: ${paths.join(", ")}` : (text.trim().split("\n")[0] ?? "");
+  return `commit ${commit} could not be merged in workspace ${ws}: ${why}`;
+}
+
 export class GitCloneProvider implements WorkspaceProvider {
   readonly kind = "git-clone" as const;
   /** Real path of the source checkout's top level. */
@@ -1090,7 +1104,7 @@ export class GitCloneProvider implements WorkspaceProvider {
    * worked, else the step that failed (`origin` or `copy`) and git's words.
    * No git runs in the clone under the user's config.
    */
-  private async fetchThroughRelay(ws: string, cardId: string, url: string, ref: string): Promise<FetchStep> {
+  private async fetchThroughRelay(ws: string, cardId: string, url: string, ref: string, into: string = START_POINT_REF): Promise<FetchStep> {
     const relay = this.fetchRelay();
     const relayRef = `${FETCH_RELAY_REF_PREFIX}${cardId}`;
     return withWorkspaceLock(relay, async (): Promise<FetchStep> => {
@@ -1105,7 +1119,7 @@ export class GitCloneProvider implements WorkspaceProvider {
         );
         if (intoRelay !== null) return intoRelay;
         return await fetchStep("copy", () =>
-          runGit({ ...this.clone, timeoutMs: this.fetchTimeoutMs }, ws, [...FETCH_ARGS, relay, `+${relayRef}:${START_POINT_REF}`]),
+          runGit({ ...this.clone, timeoutMs: this.fetchTimeoutMs }, ws, [...FETCH_ARGS, relay, `+${relayRef}:${into}`]),
         );
       } finally {
         await runGit(this.source, relay, ["update-ref", "-d", relayRef]).catch(() => undefined);
@@ -1247,6 +1261,220 @@ export class GitCloneProvider implements WorkspaceProvider {
       }
     }
     return { ref, previous };
+  }
+
+  /** Runs `body` on a present, trusted clone under its lock. */
+  private async inClone<T>(handle: WorkspaceHandle, body: (ws: string, record: WorkspaceRecord) => Promise<T>): Promise<T> {
+    checkHandle(this, handle);
+    return withWorkspaceLock(handle.path, async (): Promise<T> => {
+      const seen = await this.inspect(handle);
+      if (seen.state === "foreign") throw this.foreignError(handle, seen.mismatch);
+      if (seen.state !== "present") throw this.notPresent(handle, seen.state);
+      const untrusted = await this.checkClone(handle.path);
+      if (untrusted !== null) throw new WorkspaceError("untrusted", untrusted, handle.path);
+      return body(handle.path, seen.record);
+    });
+  }
+
+  /**
+   * Whether `commit`'s changes are all in `tip`: an ancestor of it, or merging
+   * it into `tip` changes nothing, as after a squash merge.
+   */
+  private async contained(ws: string, commit: string, tip: string): Promise<boolean> {
+    if (await this.isAncestor(ws, commit, tip)) return true;
+    const merged = await runGit(this.clone, ws, ["merge-tree", "--write-tree", tip, commit]);
+    if (merged.code !== 0) return false;
+    return merged.stdout.split("\n")[0] === (await gitOk(this.clone, ws, ["rev-parse", "--verify", `${tip}^{tree}`])).trim();
+  }
+
+  /** Brings `commit` of origin's `branch` into the clone, kept under `refs/remotes/` so it counts as pushed. False when it did not come. */
+  private async fetchCommit(ws: string, cardId: string, branch: string, commit: string): Promise<boolean> {
+    if ((await resolveCommit(this.clone, ws, commit)) !== commit) {
+      const url = await fetchUrlOf(this.source, this.checkout, this.origin);
+      const step = await this.fetchThroughRelay(ws, cardId, url, `refs/heads/${branch}`, "refs/remotes/nexus-transit/dependency-tip");
+      if (step !== null || (await resolveCommit(this.clone, ws, commit)) !== commit) return false;
+    }
+    await gitOk(this.clone, ws, ["update-ref", "--no-deref", `refs/remotes/nexus-transit/dependency/${commit}`, commit]);
+    return true;
+  }
+
+  /**
+   * A dependency's pushed `commit`: `contained` when `startTip` already has its
+   * changes, `needed` when the clone holds it to merge. Throws `fetch-failed`
+   * when origin's `branch` does not give it.
+   */
+  async fetchDependency(handle: WorkspaceHandle, opts: { branch: string; commit: string; startTip: string }): Promise<"contained" | "needed"> {
+    return this.inClone(handle, async (ws) => {
+      if (!(await this.fetchCommit(ws, handle.cardId, opts.branch, opts.commit))) {
+        throw new WorkspaceError("fetch-failed", `workspace ${ws} could not fetch commit ${opts.commit} of dependency branch ${opts.branch}`, ws);
+      }
+      return (await this.contained(ws, opts.commit, opts.startTip)) ? "contained" : "needed";
+    });
+  }
+
+  /**
+   * Merges into the card's branch every one of `deps` and `startTip` that
+   * merges cleanly, in that order, until a pass over what is left merges none.
+   * What is left conflicts: `commit` is the first, not started (`begun` false),
+   * and `pending` the others that it does not contain. A merge the board began
+   * earlier (`MERGE_HEAD` is one of `known`, or in `startTip`) is returned as
+   * it stands, `begun`, with nothing else merged. The trunk's tracking ref
+   * moves to `startTip` every time, so `origin/<trunk>...HEAD` never shows
+   * what other cards landed.
+   */
+  async mergeCommits(handle: WorkspaceHandle, opts: { deps: readonly string[]; startTip: string; known: readonly string[] }): Promise<MergeCommitsResult> {
+    return this.inClone(handle, async (ws, record): Promise<MergeCommitsResult> => {
+      const { startTip } = opts;
+      const symbolic = await runGit(this.clone, ws, ["symbolic-ref", "-q", "HEAD"]);
+      if (symbolic.code !== 0 || symbolic.stdout.trim() !== `refs/heads/${record.detail.branch}`) {
+        return { outcome: "refused", message: `HEAD is not on ${record.detail.branch} in workspace ${ws}` };
+      }
+      const commits = [...opts.deps, startTip];
+      const without = async (of: readonly string[], tips: readonly string[]): Promise<string[]> => {
+        const left: string[] = [];
+        for (const c of of) {
+          let has = false;
+          for (const tip of tips) has ||= await this.isAncestor(ws, c, tip);
+          if (!has) left.push(c);
+        }
+        return left;
+      };
+      const busy = await this.operationInProgress(ws);
+      if (busy !== null) {
+        const theirs = busy === "merge" ? await resolveCommit(this.clone, ws, "MERGE_HEAD") : null;
+        if (theirs === null || !(opts.known.includes(theirs) || commits.includes(theirs) || (await this.isAncestor(ws, theirs, startTip)))) {
+          return { outcome: "refused", message: `workspace ${ws} has a ${busy} in progress` };
+        }
+        await this.moveTrunkTracking(ws, startTip);
+        const paths = sortedPaths(await unmergedPaths(this.clone, ws));
+        return { outcome: "conflict", begun: true, commit: theirs, paths, pending: await without(commits, ["HEAD", theirs]) };
+      }
+      const git: GitCtx = { ...this.clone, env: await this.rebaseEnv(ws) };
+      let left = [...commits];
+      let paths: string[] = [];
+      for (let merged = true; merged; ) {
+        merged = false;
+        const conflicting: string[] = [];
+        for (const commit of left) {
+          if (await this.isAncestor(ws, commit, "HEAD")) continue;
+          const tried = await runGit(this.clone, ws, ["merge-tree", "--write-tree", "--name-only", "-z", "HEAD", commit]);
+          if (tried.code === 1) {
+            const parts = tried.stdout.split("\0");
+            if (conflicting.length === 0) paths = sortedPaths(parts.slice(1, parts.indexOf("", 1)));
+            conflicting.push(commit);
+            continue;
+          }
+          const ran = await runGit(git, ws, [...REBASE_CONFIG, "merge", "--no-edit", "--no-verify", "-m", `Merge ${commit}`, commit]);
+          if (ran.code !== 0) {
+            if ((await this.operationInProgress(ws)) !== null) await gitOk(git, ws, ["merge", "--abort"]);
+            await this.moveTrunkTracking(ws, startTip);
+            return { outcome: "refused", message: mergeRefusal(ws, commit, ran) };
+          }
+          merged = true;
+        }
+        left = conflicting;
+      }
+      await this.moveTrunkTracking(ws, startTip);
+      if (record.detail.baseCommit !== startTip && (await this.isAncestor(ws, startTip, "HEAD"))) {
+        writeRecord(this.base, { ...record, detail: { ...record.detail, baseCommit: startTip } });
+      }
+      if (left.length === 0) return { outcome: "merged" };
+      return { outcome: "conflict", begun: false, commit: left[0], paths, pending: await without(left.slice(1), [left[0]]) };
+    });
+  }
+
+  /**
+   * Starts the merge of `commit` and leaves its conflicts in the working tree
+   * and index, for the run to edit, add and commit. `git merge` runs here
+   * because a capsule may not execute the subcommands it needs. Null when it is
+   * left, or when it merged after all; else why git refused, with nothing changed.
+   */
+  async beginMerge(handle: WorkspaceHandle, commit: string): Promise<string | null> {
+    return this.inClone(handle, async (ws) => {
+      const git: GitCtx = { ...this.clone, env: await this.rebaseEnv(ws) };
+      const ran = await runGit(git, ws, [...REBASE_CONFIG, "merge", "--no-edit", "--no-verify", "-m", `Merge ${commit}`, commit]);
+      return ran.code === 0 || (await this.operationInProgress(ws)) !== null ? null : mergeRefusal(ws, commit, ran);
+    });
+  }
+
+  /** Why the merge of `commit` that `beginMerge` left is not finished, or null when the card's branch holds it. */
+  async unfinishedMerge(handle: WorkspaceHandle, commit: string): Promise<string | null> {
+    return this.inClone(handle, async (ws, record) => {
+      const busy = await this.operationInProgress(ws);
+      if (busy !== null) {
+        const paths = sortedPaths(await unmergedPaths(this.clone, ws));
+        return paths.length > 0 ? `conflicts are left in ${paths.join(", ")}` : `the ${busy} was not committed`;
+      }
+      return (await this.isAncestor(ws, commit, `refs/heads/${record.detail.branch}`)) ? null : `${record.detail.branch} does not hold it`;
+    });
+  }
+
+  /** Whether the dependency's pushed `latest` still has `commit` under it. Throws `fetch-failed` when `latest` does not come. */
+  async builtOn(handle: WorkspaceHandle, opts: { branch: string; latest: string; commit: string }): Promise<boolean> {
+    return this.inClone(handle, async (ws) => {
+      if (!(await this.fetchCommit(ws, handle.cardId, opts.branch, opts.latest))) {
+        throw new WorkspaceError("fetch-failed", `workspace ${ws} could not fetch commit ${opts.latest} of dependency branch ${opts.branch}`, ws);
+      }
+      return this.isAncestor(ws, opts.commit, opts.latest);
+    });
+  }
+
+  /**
+   * Puts the card's branch and working tree at `onto`, dropping its commits,
+   * uncommitted changes and any merge or rebase under way; untracked files stay.
+   * The old tip is kept under `refs/remotes/nexus-transit/discarded/`, so a
+   * teardown does not count it as unpushed. Returns that tip.
+   */
+  async discardWork(handle: WorkspaceHandle, onto: string): Promise<string> {
+    return this.inClone(handle, async (ws, record) => {
+      const { branch } = record.detail;
+      const previous = (await resolveCommit(this.clone, ws, `refs/heads/${branch}`, true)) ?? onto;
+      await gitOk(this.clone, ws, ["update-ref", "--no-deref", `refs/remotes/nexus-transit/discarded/${previous}`, previous]);
+      if ((await this.operationInProgress(ws)) === "rebase") await gitOk(this.clone, ws, [...REBASE_CONFIG, "rebase", "--quit"]);
+      await gitOk(this.clone, ws, ["checkout", "--quiet", "--force", "-B", branch, onto]);
+      await this.moveTrunkTracking(ws, onto);
+      writeRecord(this.base, { ...record, detail: { ...record.detail, baseCommit: onto } });
+      return previous;
+    });
+  }
+
+  /**
+   * For each of `commits` the card's branch took from a dependency: `landed`
+   * when `startTip` has its changes, `gone` when the branch holds none of what
+   * it adds to `startTip`, else `held`. A commit is also landed when the branch
+   * holds a later, landed one of `commits` on top of it: the branch then has
+   * what landed, so a squash merge releases the commits a fix replaced.
+   */
+  async dependencyState(
+    handle: WorkspaceHandle,
+    opts: { commits: readonly string[]; startTip: string },
+  ): Promise<Map<string, "landed" | "gone" | "held">> {
+    return this.inClone(handle, async (ws, record) => {
+      const state = new Map<string, "landed" | "gone" | "held">();
+      const present: string[] = [];
+      for (const commit of opts.commits) {
+        // A commit the clone does not even have is on none of its branches.
+        if ((await resolveCommit(this.clone, ws, commit)) === commit) present.push(commit);
+        else state.set(commit, "gone");
+      }
+      const landed: string[] = [];
+      const covering: string[] = [];
+      for (const commit of present) {
+        if (!(await this.contained(ws, commit, opts.startTip))) continue;
+        landed.push(commit);
+        if (await this.isAncestor(ws, commit, "HEAD")) covering.push(commit);
+      }
+      const busy = (await this.operationInProgress(ws)) !== null;
+      const revs = async (from: string) => (await gitOk(this.clone, ws, ["rev-list", from, "--not", opts.startTip])).split("\n").filter(Boolean);
+      const mine = new Set([...(await revs("HEAD")), ...(await revs(`refs/heads/${record.detail.branch}`))]);
+      for (const commit of present) {
+        let isLanded = landed.includes(commit);
+        for (const later of covering) isLanded ||= await this.isAncestor(ws, commit, later);
+        if (isLanded) state.set(commit, "landed");
+        else state.set(commit, busy || (await revs(commit)).some((c) => mine.has(c)) ? "held" : "gone");
+      }
+      return state;
+    });
   }
 
   /**

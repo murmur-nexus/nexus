@@ -88,6 +88,41 @@ export const TRANSIT_EVENT_KINDS = [
    * Else it raises only for a card that keeps an open item (stalled, parked).
    */
   "card-parent-reset",
+  /**
+   * `merge_dependencies`: a dependency's pushed commit is about to be merged
+   * into the card's clone: payload { cardId, number, commit, branch, stage,
+   * actor }, `cardId` and `number` the dependency's. Never raises needs_human.
+   */
+  "dependency-merged",
+  /**
+   * `merge_dependencies`: a merge that conflicts was left in the clone for the
+   * run about to start: payload { commit, number, paths, pending, stage, track,
+   * visit, workspace, actor }. `number` is the dependency's, or null for the
+   * start point; `pending` the commits still to merge after it. Never raises
+   * needs_human.
+   */
+  "dependency-conflict",
+  /**
+   * `merge_dependencies`: a merged commit no longer holds the card back from
+   * shipping: payload { commit, how, actor }, `how` `landed` (the start point
+   * has it) or `gone` (the card's branch no longer holds it). Never raises
+   * needs_human.
+   */
+  "dependency-released",
+  /**
+   * `on_dropped_dependency: rebuild`: the card held commits of a dependency that
+   * can no longer land and was sent back to be built again: payload { from, to,
+   * commits, dependencies, rebuilds, maxRebuilds, superseded, actor }. Never
+   * raises needs_human; a `card-stalled` beside an over-limit one does.
+   */
+  "dependency-rebuild",
+  /**
+   * The card's clone was reset to the start point for a rebuild: payload {
+   * stage, workspace, previous, base, actor }. `previous` is the discarded tip,
+   * kept in the clone under `refs/remotes/nexus-transit/discarded/`. Never
+   * raises needs_human.
+   */
+  "dependency-rebuilt",
   "card-retried",
   "card-parked",
   /** A preset's notify command ran for a card: payload { state, key, reason, ok, exitCode, signal, timedOut, firstError }. */

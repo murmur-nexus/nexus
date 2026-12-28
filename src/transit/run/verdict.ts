@@ -196,6 +196,12 @@ export function guardTouchesFrom(verdict: RunVerdict, problem: string | null): R
   return { ...verdict, outcome: "failed", summary: `${problem}. The run reported: ${verdict.summary}` };
 }
 
+/** A success of a run that did not finish the merge left in its workspace becomes `failed`; `problem` names the commit. */
+export function guardLeftMerge(verdict: RunVerdict, problem: string | null): RunVerdict {
+  if (problem === null || verdict.outcome !== "success") return verdict;
+  return { ...verdict, outcome: "failed", summary: `${problem}. The run reported: ${verdict.summary}` };
+}
+
 export interface ReportAttachments {
   deliverables: ReportDeliverable[];
   /** One per stage, under the preset's own stage name, bodies joined by a blank line in report order. */

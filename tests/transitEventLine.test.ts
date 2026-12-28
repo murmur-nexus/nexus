@@ -810,6 +810,40 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
       `${TS}  parent-pinned  Build · visit 2 · 1 parent · at 0123456789ab`,
     ],
   ],
+  "dependency-merged": [
+    [
+      ev("dependency-merged", { number: 2, commit: "0123456789abcdef", stage: "Build", actor: DAEMON }),
+      `${TS}  dependency-merged  Build · card 2 · at 0123456789ab  by ${DAEMON}`,
+    ],
+  ],
+  "dependency-conflict": [
+    [
+      ev("dependency-conflict", { number: 2, commit: "0123456789abcdef", paths: ["a.txt", "b.txt"], stage: "Build", actor: DAEMON }),
+      `${TS}  dependency-conflict  Build · card 2 · at 0123456789ab · in a.txt, b.txt  by ${DAEMON}`,
+    ],
+    [
+      ev("dependency-conflict", { number: null, commit: "0123456789abcdef", paths: ["a.txt"], stage: "Build", actor: DAEMON }),
+      `${TS}  dependency-conflict  Build · start point · at 0123456789ab · in a.txt  by ${DAEMON}`,
+    ],
+  ],
+  "dependency-released": [
+    [
+      ev("dependency-released", { commit: "0123456789abcdef", how: "landed", actor: DAEMON }),
+      `${TS}  dependency-released  landed · commit 0123456789ab  by ${DAEMON}`,
+    ],
+  ],
+  "dependency-rebuild": [
+    [
+      ev("dependency-rebuild", { from: "Ship", to: "Build", commits: ["0123456789abcdef"], rebuilds: 1, maxRebuilds: 3, actor: DAEMON }),
+      `${TS}  dependency-rebuild  Ship → Build · without 0123456789ab · rebuild 1 of 3  by ${DAEMON}`,
+    ],
+  ],
+  "dependency-rebuilt": [
+    [
+      ev("dependency-rebuilt", { stage: "Build", previous: "0123456789abcdef", base: "fedcba9876543210", actor: DAEMON }),
+      `${TS}  dependency-rebuilt  Build · was 0123456789ab · now fedcba987654  by ${DAEMON}`,
+    ],
+  ],
   "card-parent-reset": [
     [
       ev("card-parent-reset", { from: "Ship", to: "Plan", parents: [{ cardId: "crd_2", number: 2 }], resets: 1, maxResets: 3, superseded: 2, actor: DAEMON }),

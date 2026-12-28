@@ -165,6 +165,12 @@ test("Transit's own kinds are exactly these, the intervention kinds included (fc
       "card-deleted",
       "parent-pinned",
       "card-parent-reset",
+      // A card built on a dependency's unmerged branch.
+      "dependency-merged",
+      "dependency-conflict",
+      "dependency-released",
+      "dependency-rebuild",
+      "dependency-rebuilt",
       "card-retried",
       "card-parked",
       "card-notified",
