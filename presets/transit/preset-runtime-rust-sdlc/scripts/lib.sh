@@ -26,8 +26,6 @@ rs_project_from_workspace() { printf '%s' "${RSDLC_PROJECT:-${workspace%-clones/
 # The folder the regression comparison of this clone works in: both trees and both sides' target folders. After stack_env.
 rs_regress_dir() { printf '%s/regress-%s' "${RSDLC_CACHE:?}" "${RSDLC_TARGET_KEY:?}"; }
 # Removes that folder and what an earlier removal left of one. It is renamed first, so the next run never meets half of it.
-# With `detach` the removal outlives this script: `set -m` gives it its own process group, which the SIGKILL after a stop
-# does not reach, and it holds none of this script's output, whose end Nexus waits for.
 rs_regress_drop() { # rs_regress_drop [detach]
   local dir how="${1:-}" remove='rm -rf -- "$@" || { chmod -R u+rwx "$@"; rm -rf -- "$@"; }'   # a test can leave a folder it may not write
   dir="$(rs_regress_dir)" || return 1
@@ -54,7 +52,6 @@ rs_note() { # rs_note <text>
 rs_deliver() { [ -n "${TRANSIT_DELIVERABLES:-}" ] && printf '%s %s\n' "$1" "$2" >> "$TRANSIT_DELIVERABLES"; }
 
 # The board's commits are unsigned: a script cannot answer a key's passphrase prompt, and the GitHub tool refuses to push a
-# signed commit. This turns signing off for every git command here, after whatever git configuration the environment holds.
 rs_no_signing() {
   local n="${GIT_CONFIG_COUNT:-0}" i k v last=""
   for ((i = 0; i < n; i++)); do
@@ -75,7 +72,6 @@ rs_unlink_numbers() { # rs_unlink_numbers <file>
 }
 
 # Before a push: signs the branch's new commits off for their author (RSDLC_SIGNOFF=on), then makes them again when one
-# holds a signature. Trees, authors, author dates and messages stay.
 rs_sign_branch() {
   local base c
   base="$(git merge-base HEAD "origin/$STACK_TRUNK" 2>/dev/null)" || return 0
@@ -91,7 +87,6 @@ rs_sign_branch() {
 }
 
 # A bare repository in a work folder, holding this clone's HEAD and trunk. The capsule moves commits through it, so it never
-# writes in the clone. --update-shallow: the clone is shallow.
 rs_gh_repo() { # rs_gh_repo <work folder>
   local r="refs/remotes/origin/$STACK_TRUNK" refs=("+HEAD:refs/heads/card")
   ! git rev-parse -q --verify "$r^{commit}" >/dev/null 2>&1 || refs+=("+$r:$r")
@@ -107,7 +102,6 @@ rs_push_branch() {
 rs_push_head() { # rs_push_head <work folder>
   local b="transit/${card_id:?}" head out cur
   head="$(git rev-parse HEAD)" || return 1
-  # GitHub answers "no such branch" for a repository the token cannot see; the list beside it fails for one.
   out="$(rs_gh "$1" "$(rs_gh_calls --arg h "$(rs_gh_owner):$b" --arg b "$b" '[{op: "pr_list", head: $h, state: "open"}, {op: "branch_view", branch: $b}]')")" || return 1
   cur="$(rs_gh_data "$out" 1 | jq -r '.head_sha // ""')"
   [ "$cur" != "$head" ] || return 0
@@ -155,7 +149,6 @@ rs_fetch_ref() { # rs_fetch_ref <work folder> <ref the call writes> [jq options]
 }
 
 # The changelog files (RSDLC_CHANGELOG_FILES) are left out of the touch lock, so two cards can add to one at once. A name
-# with a / is that path from the repository root; one without is that file name in any folder, as in .gitattributes.
 rs_is_changelog() { # rs_is_changelog <path>
   local c
   for c in ${RSDLC_CHANGELOG_FILES:-}; do
@@ -164,7 +157,6 @@ rs_is_changelog() { # rs_is_changelog <path>
   return 1
 }
 # Gives the files that match a pattern git's built-in union driver in this clone, which keeps both sides, and takes it from
-# every other file an earlier call named. With RSDLC_CHANGELOG_FILES it also holds for Nexus's own rebase, before Build.
 rs_changelog_attributes() { # rs_changelog_attributes [pattern...]
   local file c
   file="$(git rev-parse --git-path info/attributes)"; mkdir -p "$(dirname "$file")"
@@ -174,7 +166,6 @@ rs_changelog_attributes() { # rs_changelog_attributes [pattern...]
     echo "# changelogs: end"; } > "$file.new" && mv "$file.new" "$file"
 }
 # Prints <path> with what trunk and the card each added since <base>, trunk's first. Returns 1 when one side changed or
-# removed a line where the other side added, a conflict somebody has to read, and when the file is not text.
 rs_changelog_merge() { # rs_changelog_merge <base> <path>
   local d=.transit/changelog
   git cat-file -e "origin/$STACK_TRUNK:$2" 2>/dev/null && git cat-file -e "HEAD:$2" 2>/dev/null || return 1
@@ -186,7 +177,6 @@ rs_changelog_merge() { # rs_changelog_merge <base> <path>
   rs_changelog_join < "$d/merged"
 }
 # Rebases the card onto trunk and keeps both sides' changelog entries. Returns 1, with the rebase stopped, on any other
-# conflict. Only a file whose two changes can be joined gets the union driver; the rest conflict as git has them.
 rs_rebase() { # rs_rebase [git rebase option...]
   local base f n=0 joined=()
   mkdir -p .transit/changelog; rm -f -- .transit/changelog/*.path
@@ -203,7 +193,6 @@ rs_rebase() { # rs_rebase [git rebase option...]
   rs_changelog_keep
 }
 # After the rebase. Git replays commit by commit, so an entry the card reworded in a later commit would stand there twice:
-# the file gets the text rs_rebase worked out from the whole change. Uncommitted work stays as it is, and uncommitted.
 rs_changelog_keep() {
   local p f files=()
   rs_changelog_attributes ${RSDLC_CHANGELOG_FILES:-}
@@ -217,9 +206,6 @@ rs_changelog_keep() {
   [ "${#files[@]}" -eq 0 ] || git commit -q --amend --no-edit --allow-empty --only -- "${files[@]}"
 }
 # Reads that merge and prints the file. Where both sides added lines, the lines they share at the top are printed once. The
-# rest of each side is cut into runs: the entries before its first heading, then a heading with all that is under it. The
-# deepest run goes first and trunk's before the card's, so every entry stays under the heading it was written under.
-# Returns 1 on a hunk whose base is not empty.
 rs_changelog_join() {
   awk '
     # depth: 2 for "## ", 99 for a line that is no heading, such as a # line in a code block
@@ -269,7 +255,6 @@ rs_changelog_join() {
 }
 
 # Plan's commit subjects start `plan(` or `plan:`.
-# Finishes a conflicted rebase with the markers committed; returns 1 when Build cannot be asked to resolve it.
 rs_rebase_keep_markers() {
   local files="" f odd n=0
   give_up() { git rebase --abort >/dev/null 2>&1; printf '%s' "$1"; return 1; }
@@ -338,8 +323,6 @@ rs_trunk_overlap() {
   [ -n "$(comm -12 <(printf '%s\n' "$mine") <(printf '%s\n' "$theirs"))" ]
 }
 
-# One pr_view costs six requests, so the board reads a pull request once and everything below shares the copy, until a push,
-# an edit or a merge. The copy lives in this shell: call these outside `$(...)` to keep it.
 RS_PR_VIEW="" RS_CI=""
 rs_pr_forget() { RS_PR_VIEW="" RS_CI=""; }
 rs_pr_load() { # rs_pr_load <pr>   reads the pull request from GitHub into RS_PR_VIEW
@@ -362,14 +345,12 @@ rs_pr_list() { # rs_pr_list <open|closed|all>
 rs_pr_mine() { jq -c --arg b "transit/${card_id:?}" --arg t "$STACK_TRUNK" '[.prs[] | select(.head_ref == $b and .base_ref == $t)] | sort_by(-.number)'; }
 
 # Exit 0 when GitHub reports pull request <pr> behind its base, 1 when it does not, 2 when it cannot be read. GitHub reports
-# it only when branch protection requires branches to be up to date before merging.
 rs_pr_behind() {
   rs_pr_need "$1" || return 2
   [ "$(rs_pr_get .mergeable_state)" = behind ]
 }
 
 # Exit 0 when a trunk move must be rebased under pull request <pr>: trunk changed a file this branch changes,
-# or the repository requires an up-to-date branch. Otherwise rs_pr_behind's exit.
 rs_rebase_wanted() { rs_trunk_overlap || rs_pr_behind "$1"; }
 
 # The `release-note` block of a pull request body, when RSDLC_RELEASE_NOTE=on: the title for feat and fix, else NONE.
@@ -381,7 +362,6 @@ rs_release_note_block() {
 }
 
 # The merged pull request that holds this clone's work, as "<number> <url>". Exit 1: none; 2: a call failed, reason on stderr.
-# The branch name alone is not enough.
 rs_merged_pr() { # rs_merged_pr [list]   the list rs_pr_list printed, when the caller has it
   local list="${1:-}" n url oid
   [ -n "$list" ] || list="$(rs_pr_list closed)" || return 2
@@ -403,8 +383,6 @@ RS_CI_VERDICT='if length == 0 then "none"
 # CI state of a pull request: success, failure, pending, none, or unknown with the reason on stderr.
 rs_ci_state() { rs_ci_load "$1"; printf '%s\n' "${RS_CI:-unknown}"; }
 # Sets RS_CI to that state; returns 1 and leaves it empty when it cannot be told. A fine-grained token is always refused the
-# check runs of a private repository, and the tool gives only the first 30, so the commit's Actions runs are read beside them.
-# Nothing stands in for a part lost in any other way: a commit status is never an Actions run.
 rs_ci_load() {
   local sha out lost runs='{"runs":[]}'
   rs_pr_need "$1" || return 1
@@ -434,8 +412,6 @@ rs_job_log() { # rs_job_log <job id>   the log's last 5000 lines without colour 
 rs_log_cut() { local first; IFS= read -r first; case "$first" in "[tool-github: "*" lines cut"*) ;; *) return 1 ;; esac; }
 RS_CI_JOB_FAILED='select(.conclusion == "failure" or .conclusion == "timed_out")'
 # The failed jobs' logs. One that cannot be read is a line starting NO LOG with the reason. With a folder it also keeps each
-# whole log as <folder>/<job id>.log and adds a line "<job id> <run id> <job name>", tab separated, to <folder>/jobs for every
-# failed job, read or not; <folder>/partial says that GitHub has more jobs than it gave.
 rs_ci_log() { rs_gh_in rs_ci_log_in "$@"; }   # rs_ci_log <run id> [<folder>]
 rs_ci_log_in() {
   local j raw out keep="${3:-}"
@@ -457,8 +433,6 @@ rs_ci_log_in() {
 rs_ci_failed_runs() { jq -r '.runs[] | select(.conclusion | IN("failure", "timed_out", "cancelled", "startup_failure")) | .id'; }
 
 # What a failed CI means for the card. A failure the change can have caused goes back to Build, at most three times. One it
-# cannot have caused, and one with no sign of the code, is rerun once and then a person decides. Returns 1 to wait, 2 when a
-# person is needed, 3 when GitHub could not be asked; 2 and 3 with the reason on stderr. Needs D, P, card_id; run in the clone.
 rs_ci_failed() { # rs_ci_failed <pr>
   local sha out
   sha="$(git rev-parse HEAD)"
@@ -470,7 +444,6 @@ rs_ci_failed_in() { # rs_ci_failed_in <work folder> <pr> <sha> <run_list's answe
   local d="$1" n="$2" sha="$3" ids id out part unread="" log="" why refused="" tries st="$D/seals/$card_id.ci"
   ids="$(rs_ci_failed_runs <<< "$4")"
   [ -n "$ids" ] || { echo "pull request #$n has a failing check that is not a GitHub Actions run I can read" >&2; return 2; }
-  # The owner already has this very failure.
   if [ "$(head -n 1 "$st.owner" 2>/dev/null | cut -d' ' -f1)" = "$sha" ]; then
     out="$(rs_gh_ask --argjson r "$(jq -cs . <<< "$ids")" '[$r[] | {op: "run_jobs", run_id: .}]')" || return 3
     out="$(jq -r "[.calls[].data | fromjson | .jobs[] | $RS_CI_JOB_FAILED"' | .id] | sort | map(tostring) | join(",")' <<< "$out")"
@@ -497,7 +470,6 @@ rs_ci_failed_in() { # rs_ci_failed_in <work folder> <pr> <sha> <run_list's answe
   rs_ci_unrelated "$d"
   case $? in
     0)
-      # A run whose jobs could not be read may hold a failure of the change.
       [ -z "$unread" ] || { printf '%s\n' "$unread" >&2; return 3; }
       if [ "$(cat "$st.rerun" 2>/dev/null)" != "$sha" ] && refused="$(rs_ci_rerun $ids)"; then
         echo "$sha" > "$st.rerun"
@@ -527,17 +499,12 @@ rs_ci_rerun() { # rs_ci_rerun <run id...>
 }
 
 # Whether the change cannot have caused a CI failure, from the logs rs_ci_log kept in <folder>. Returns 0 when every failing
-# item is unrelated: in a package the change does not reach, or failing on the trunk commit the change is based on too.
-# Returns 1 when one is related or nobody can tell, and 3 when GitHub could not be asked about the trunk, with the reason on
-# stderr. After 0, <folder>/unrelated has a line "<check> <package> <text> <why>", tab separated, for each item, and
-# <folder>/silent the checks that failed with no sign of the code.
 rs_ci_unrelated() { # rs_ci_unrelated <folder>
   local d="$1" base reached left job check found item why
   [ ! -e "$d/partial" ] || return 1
   : > "$d/items"; : > "$d/unrelated"; : > "$d/silent"
   while IFS=$'\t' read -r job _ check; do
     [ -f "$d/$job.log" ] || return 1
-    # No sign of the code in a whole log is no failing item; in a cut one, the sign may be in the part that is gone.
     if ! grep -Eq "$STACK_CI_CODE_FAILURE" "$d/$job.log" && ! rs_log_cut < "$d/$job.log"; then printf '%s\n' "$check" >> "$d/silent"; continue; fi
     found="$(stack_ci_failures < "$d/$job.log")"
     [ -n "$found" ] || found="?"$'\t'"a failure its log does not name"
@@ -560,8 +527,6 @@ rs_ci_unrelated() { # rs_ci_unrelated <folder>
   done < "$d/items"
 }
 # What fails in CI on trunk commit <sha>: <folder>/items gets a line "<check> <package> <text>", tab separated, for each failing
-# item, and "<check>" with an empty second field for a failed check whose log cannot be read or gives no item. Returns 1 with
-# the reason on stderr when GitHub could not be asked.
 rs_ci_trunk_failures() { # rs_ci_trunk_failures <folder> <sha>
   local d="$1" out id said job check found item
   mkdir -p "$d"; : > "$d/jobs"; : > "$d/items"
@@ -576,7 +541,6 @@ rs_ci_trunk_failures() { # rs_ci_trunk_failures <folder> <sha>
   done < "$d/jobs"
 }
 # The items of <folder>/unrelated in words, at most three and then "and N more": `items` gives their names, `checks` adds the
-# check of each, and `reasons` also why each is unrelated.
 rs_ci_say() { # rs_ci_say <items|checks|reasons> <folder>
   awk -F'\t' -v how="$1" '
     {
@@ -592,7 +556,6 @@ rs_ci_say() { # rs_ci_say <items|checks|reasons> <folder>
     END { if (n > 3) out = out " and " (n - 3) " more"; printf "%s", out }' "$2/unrelated"
 }
 # Leaves an unrelated failure with the owner: the log for Build, one line on the card, the reason on stderr, and the marker
-# seals/<card>.ci.owner (commit and failed job ids, then the reason) that keeps the next checks from saying it again.
 rs_ci_wait_owner() { # rs_ci_wait_owner <folder> <pr> <sha> <why no rerun, or empty> <log>
   local d="$1" n="$2" sha="$3" st="$D/seals/$card_id.ci" after="after one rerun" silent ids unproven="" why
   { echo "CI failed on pull request #$n at commit $sha. Ship judged that this change did not cause it and left the card with the owner. If you read this, the owner sent the card back to Build: fix what the log shows where its cause is, and report blocked only when you cannot."; printf '%s\n' "$5"; } > .transit/ci-failure.log
@@ -607,14 +570,10 @@ rs_ci_wait_owner() { # rs_ci_wait_owner <folder> <pr> <sha> <why no rerun, or em
   printf '%s\n' "$why" >&2
 }
 # The failure that waited for the owner is over: its log must not reach Build in a later send-back. Without the marker the log
-# is of a failure the change can have caused, and stays. Run in the clone.
 rs_ci_owner_over() { [ ! -e "$D/seals/$card_id.ci.owner" ] || rm -f .transit/ci-failure.log "$D/seals/$card_id.ci.owner"; }
 rs_ci_be() { case "$1" in *,*) printf '%s' "$3" ;; *) printf '%s' "$2" ;; esac; }   # rs_ci_be <ids of rs_ci_list> <word for one> <word for more>
 
 # Proves the card's `ci` criteria on commit <sha> of pull request <pr>: each names a job, which must have succeeded and whose
-# log must show the criterion's line. Returns 0 when they hold (or there are none), 1 to wait, 2 when a person is needed and
-# 3 when GitHub could not be asked; 2 and 3 with the reason on stderr. A failed job goes to rs_ci_failed, unless the pull
-# request is already `merged`: then nothing can send it back. Needs D, P, card_id; run in the clone.
 rs_ci_proof() { # rs_ci_proof <pr> <sha> [merged]
   local n="$1" sha="$2" merged="${3:-}" st="${D:?}/seals/$card_id.ci" rows out runs jobs open id check text job jid c
   local waiting="" proved="" said="" none log
@@ -632,7 +591,6 @@ rs_ci_proof() { # rs_ci_proof <pr> <sha> [merged]
   fi
   rm -f "$st.none"
   out="$(rs_gh_ask --argjson r "$(jq -c '[.runs[].id]' <<< "$runs")" '[$r[] | {op: "run_jobs", run_id: .}]')" || return 3
-  # Every job, with the run it is in; the newest run first.
   jobs="$(jq -c --argjson runs "$runs" '[.calls | to_entries[] | $runs.runs[.key] as $r | (.value.data | fromjson).jobs[]
     | . + {run: $r.id, run_done: ($r.status == "completed")}] | sort_by(-.run)' <<< "$out")" || { echo "run_jobs: GitHub's answer could not be read" >&2; return 3; }
   open="$(jq -r 'any(.runs[]; .status != "completed")' <<< "$runs")"
@@ -653,7 +611,6 @@ rs_ci_proof() { # rs_ci_proof <pr> <sha> [merged]
         proved+="${proved:+, }$id"; said+="${said:+; }check \`$check\` succeeded on ${sha:0:7} and its log shows \`$text\`" ;;
       failure|timed_out|cancelled)
         if [ -n "$merged" ]; then echo "check \`$check\` ended $c on pull request #$n, which is merged: $id failed" >&2; return 2; fi
-        # rs_ci_failed reads the failed run, which is done only when all its jobs are.
         [ "$(jq -r .run_done <<< "$job")" = true ] || { waiting+="$id"$'\t'"$check"$'\n'; continue; }
         rs_ci_failed "$n"; return $? ;;
       *) echo "check \`$check\` was $c: $id did not run" >&2; return 2 ;;
@@ -687,12 +644,10 @@ rs_blocked_reason() {
 rs_merge_pr() { rs_gh_in rs_merge_in "$1"; }
 rs_merge_in() { # rs_merge_in <work folder> <pr>
   local d="$1" n="$2" out head said ids
-  # A `ci` criterion holds only once rs_ci_proof has seen its check pass on this very commit.
   ids="$(rs_ci_list 1)"
   if [ -n "$ids" ] && [ "$(cat "${D:-$(rs_data)}/seals/$card_id.ci.proven" 2>/dev/null)" != "$(git rev-parse HEAD)" ]; then
     echo "CI has not proven $ids yet"; return 1
   fi
-  # Merge only on top of the trunk this commit was verified against.
   rs_fetch_trunk 2>"$d/why" || { echo "trunk moved or could not be read: cannot fetch $STACK_TRUNK: $(rs_why "$d/why")"; return 1; }
   if [ "$(git merge-base HEAD "origin/$STACK_TRUNK")" != "$(git rev-parse "origin/$STACK_TRUNK")" ]; then
     ! rs_trunk_overlap || { echo "trunk moved in files this change also touches: it is re-proved on the new trunk first"; return 1; }
@@ -712,7 +667,6 @@ rs_merge_in() { # rs_merge_in <work folder> <pr>
     '[{op: "pr_merge", number: $n, method: "squash", expected_head_sha: $s, message: $m}]')" 2>"$d/why")" && { rs_pr_forget; return 0; }
   said="$([ -z "$out" ] || jq -r '(.calls[0].data // "{}" | fromjson) | "\(.message // "") \(.request.github_message // "")"' <<< "$out" 2>/dev/null)"
   if [ "$(rs_gh_kind "$out")" = not_mergeable ] && grep -qi 'merge queue' <<< "$said"; then
-    # A merge queue builds the message from the pull request, so the co-author line goes into the body.
     if [ -n "${TRANSIT_CO_AUTHOR:-}" ]; then
       rs_pr_need "$n" 2>"$d/why" || { echo "pull request #$n could not be read before queueing: $(cat "$d/why")"; return 1; }
       if ! rs_pr_get .body | tr -d '\r' | grep -qxF -- "$TRANSIT_CO_AUTHOR"; then
@@ -752,8 +706,6 @@ rs_coverage_raise() { # rs_coverage_raise <pct> [capsule]   keep the higher of t
 
 # The contract is a table: | id | kind | claim | proof | threshold |, kind one of new, keep, host, ci, perf.
 rs_rows() {
-  # Read from both ends, so a pipe inside the claim does not shift columns. An id has a digit after the C, so a
-  # header such as `Criterion` or `Contract` is not a row.
   awk -F'|' '
     function trim(s){gsub(/^[ \t]+|[ \t]+$/,"",s); gsub(/`/,"",s); return s}
     /^\|[ \t]*C[0-9][A-Za-z0-9_-]*[ \t]*\|/ {
@@ -776,7 +728,6 @@ rs_unran_keeps() { # rs_unran_keeps <contract> <plan.md>
 }
 
 # How many tests a `cargo test` or `cargo nextest run` command selects; fails when that cannot be told.
-# The command is model-written: xargs splits it, and only listing flags reach cargo, so no test runs.
 rs_count_tests() { # rs_count_tests <command>
   local w a tool i out rc args=() tail=()
   mapfile -t w < <(printf '%s' "$1" | xargs printf '%s\n' 2>/dev/null)
@@ -819,8 +770,6 @@ rs_guard_tests() { # rs_guard_tests <contract>
 }
 
 # The `ci` rows of a contract, one line each: "<id>\t<check>\t<text>", from a `how to observe` cell
-# ci: check `<check>` shows `<text>` [more words]. A cell without that shape gives an empty check and text. Reads the
-# table lines itself, because rs_rows drops the backticks.
 rs_ci_rows() { # rs_ci_rows <contract>
   local id kind how re='^[[:space:]]*ci:[[:space:]]*check[[:space:]]+`([^`]+)`[[:space:]]+shows[[:space:]]+`([^`]+)`'
   [ -f "$1" ] || return 0
@@ -838,7 +787,6 @@ rs_ci_list() { # rs_ci_list <1 or 2>
 }
 
 # One sentence for each `ci` row Route must refuse: one without the shape, any when .github/workflows/ holds no workflow,
-# and one whose check no workflow file names. Run in the clone.
 rs_ci_refusals() { # rs_ci_refusals <contract>
   local id check text wf=0 then="Name a check that runs it on pull requests, or make the criterion host."
   [ ! -d .github/workflows ] || wf="$(find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) | wc -l)"
@@ -855,7 +803,6 @@ rs_ci_refusals() { # rs_ci_refusals <contract>
 
 rs_cell() { printf '%s' "$1" | sed 's/|/\\|/g'; }   # rs_cell <text>   a table cell: a pipe written \|
 # The part of the pull request body that lists the criteria no capsule ran: `ci` rows, which a CI check proves, and `host`
-# rows, which a person ran.
 rs_unran_criteria() { # rs_unran_criteria <contract>
   local id kind crit check text rows=""
   while IFS='|' read -r id kind _ _ crit; do
@@ -881,12 +828,10 @@ rs_verification() { # rs_verification <verification.md>
   printf '````\n\n</details>\n\n'
 }
 
-# The card's contract, in the clone's git-ignored .transit/. Prints nothing when there is none.
 RS_CONTRACT=.transit/contract.md
 rs_contracts() { [ ! -f "$RS_CONTRACT" ] || echo "$RS_CONTRACT"; }
 
 # Contracts in the commits the board would push, as "<short sha> <path>": the card's contract under any name,
-# or a contract table under contracts/. Every commit counts, so one added and then deleted is found too, and so is one a merge commit adds.
 rs_committed_contracts() {
   local want="" c blob path
   [ ! -f "$RS_CONTRACT" ] || want="$(git hash-object -- "$RS_CONTRACT")"
@@ -903,7 +848,6 @@ rs_committed_contracts() {
 }
 
 # Where Observe puts the contracts of merged cards for Plan to read, outside /tmp and the clones: one folder per board,
-# named after the folder that holds the board's clones.
 rs_contract_shelf() { printf '%s/contracts/%s' "${RSDLC_VERIFY_DIR:?}" "$(printf '%s' "$1" | tr / _)"; }
 
 rs_lint() {
@@ -927,7 +871,6 @@ rs_lint() {
     file="$(stack_proof_file "$proof")"; fn="$(stack_proof_fn "$proof")"
     if [ ! -f "$file" ]; then echo "$f $id: proof file $file does not exist"; bad=1; continue; fi
     if ! grep -Eq "fn[[:space:]]+$fn[[:space:]]*\(" "$file"; then echo "$f $id: $file has no function $fn"; bad=1; continue; fi
-    # A new test must fail without the change, so `keep` is a check or an existing test.
     if [ "$kind" = keep ] && [ "${RSDLC_HOST:-0}" = 1 ] && [ "$cardkind" != proof-gap ] && [ "$cardkind" != contract-change ] \
        && ! git show "origin/$STACK_TRUNK:$file" 2>/dev/null | grep -Eq "fn[[:space:]]+$fn[[:space:]]*\("; then
       echo "$f $id: a keep claim cannot add a test (it would pass with or without the change): use check::<name> or a test main already has"; bad=1
@@ -978,7 +921,6 @@ rs_verify_seal() {
     got="$(sha256sum "$p" 2>/dev/null | cut -d' ' -f1)"
     [ "$got" = "$want" ] || { echo "protected file $p changed since Plan sealed it"; bad=1; }
   done < "$m"
-  # A protected path that differs from main and is not in the manifest was touched by Build. Tests are the exception.
   if [ -f .transit/checks.sh ] && ! grep -q '  .transit/checks.sh$' "$m"; then
     echo ".transit/checks.sh appeared after Route: only Plan writes it"; bad=1
   fi
@@ -1012,7 +954,6 @@ rs_weakened() {
 }
 
 # Changed or removed lines of existing unit tests, listed for the reviewer, not refused.
-# Braces inside strings can end a test region early or late.
 rs_test_regions() { # stdin: a Rust file. Prints "<first line> <last line>" per region.
   awk '
     function count(s,   i, c) { for (i = 1; i <= length(s); i++) { c = substr(s, i, 1); if (c == "{") { depth++; seen = 1 } else if (c == "}") depth-- } }
@@ -1081,7 +1022,6 @@ rs_lock_check() {
   return $bad
 }
 
-# `lib.sh lock`, run last by Review, so no model ever copies a hash.
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = lock ]; then
   cd "$(git rev-parse --show-toplevel)" || exit 2
   mkdir -p .transit
@@ -1089,7 +1029,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = lock ]; then
   cat .transit/proof-lock.txt
 fi
 
-# `lib.sh contracts`, run first by Plan: copies the contracts of merged cards to .transit/earlier/.
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = contracts ]; then
   cd "$(git rev-parse --show-toplevel)" || exit 2
   shelf="$(rs_contract_shelf "$(dirname "$(pwd -P)")")"

@@ -1,13 +1,7 @@
 #!/bin/bash
 # board.sh <command> ...   What an owner runs that Nexus does not. (The stages' own scripts are route.sh, guard.sh, ship.sh,
 # observe.sh; gate.sh and regress.sh are the checks; lib.sh and stack.sh are shared; board.conf holds the settings.)
-# Not here, because Nexus does it: `nexus transit preset install` (install and settings), `nexus transit restart <card> Plan`
-# (trunk moved under a card), `nexus transit cost` (spend), `nexus transit needs` (who waits, with the commands).
-#   start [daemon|run|tick]      check what the board needs (preflight.sh), then start Transit with the environment the capsules need
-#   preflight                    only the check: the programs, here and inside the capsules, the GitHub token, Transit's fetch, and the trunk's tests
-#   operator setup|start|stop    the standing operator capsule
 board_env() {   # the board's settings and toolchain. Sets here, the board folder, and project
-  # Capsules get only the variables their manifest lists, so the daemon must hold them first.
   here="$(cd "$(dirname "$0")/.." && pwd)"
   project="$(cd "$here/../.." && pwd)"
   # shellcheck source=board.conf
@@ -37,7 +31,6 @@ cmd_start() (
 )
 
 cmd_operator() (
-  # The operator capsule runs on the subscription; its rules are in capsules/operator-rules.md.
   set -e
   here="$(cd "$(dirname "$0")/.." && pwd)"
   project="$(cd "$here/../.." && pwd)"

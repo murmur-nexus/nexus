@@ -5,6 +5,6 @@ members:
   - name: builder
     source: ../../capsules/{{ param.transport }}/builder
     entry: true
-    model: claude-sonnet-5-5
-    effort: high
+    model: "{{ param.build_model }}"
+    effort: "{{ param.build_effort }}"
     thinking: enabled

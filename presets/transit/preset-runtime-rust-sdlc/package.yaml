@@ -4,7 +4,7 @@
 # capsules' artifacts. Installing again keeps the values already given; --set <name>=<value> changes one.
 format: 1
 name: preset-runtime-rust-sdlc
-version: "0.32.0"
+version: "0.32.1"
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to merged code, and spends most of its effort proving the work is true."
 preset: preset.yaml
 requires:
@@ -24,6 +24,66 @@ parameters:
     type: boolean
     question: "Install the set2-http manifest set (capsules/set2-http/, murmur/driver-anthropic)? transport must name an installed set."
     default: true
+  - name: plan_model
+    type: text
+    pattern: '^[A-Za-z0-9._-]+$'
+    question: "Which model does the Plan capsule run? The driver must take it."
+    default: claude-opus-5-5
+  - name: plan_effort
+    type: text
+    pattern: '^[a-z]+$'
+    question: "Which effort does the Plan capsule run at? The driver must take it for that model."
+    default: medium
+  - name: build_model
+    type: text
+    pattern: '^[A-Za-z0-9._-]+$'
+    question: "Which model does the Build capsule run? The driver must take it."
+    default: claude-sonnet-5-5
+  - name: build_effort
+    type: text
+    pattern: '^[a-z]+$'
+    question: "Which effort does the Build capsule run at? The driver must take it for that model."
+    default: high
+  - name: review_model
+    type: text
+    pattern: '^[A-Za-z0-9._-]+$'
+    question: "Which model does the standard Review capsule run? The driver must take it."
+    default: claude-sonnet-5-5
+  - name: review_effort
+    type: text
+    pattern: '^[a-z]+$'
+    question: "Which effort does the standard Review capsule run at? The driver must take it for that model."
+    default: medium
+  - name: review_careful_model
+    type: text
+    pattern: '^[A-Za-z0-9._-]+$'
+    question: "Which model does the careful Review capsule run? The driver must take it."
+    default: claude-opus-5-5
+  - name: review_careful_effort
+    type: text
+    pattern: '^[a-z]+$'
+    question: "Which effort does the careful Review capsule run at? The driver must take it for that model."
+    default: medium
+  - name: verify_model
+    type: text
+    pattern: '^[A-Za-z0-9._-]+$'
+    question: "Which model does the Verify capsule run? The driver must take it."
+    default: claude-sonnet-5-5
+  - name: verify_effort
+    type: text
+    pattern: '^[a-z]+$'
+    question: "Which effort does the Verify capsule run at? The driver must take it for that model."
+    default: medium
+  - name: ship_model
+    type: text
+    pattern: '^[A-Za-z0-9._-]+$'
+    question: "Which model does the Ship rescue capsule run? The driver must take it."
+    default: claude-haiku-5-5
+  - name: ship_effort
+    type: text
+    pattern: '^[a-z]+$'
+    question: "Which effort does the Ship rescue capsule run at? The driver must take it for that model."
+    default: medium
   - name: plan_cpu_percent
     type: integer
     min: 50

@@ -5,6 +5,6 @@ members:
   - name: planner
     source: ../../capsules/{{ param.transport }}/planner
     entry: true
-    model: claude-opus-5-5
-    effort: medium
+    model: "{{ param.plan_model }}"
+    effort: "{{ param.plan_effort }}"
     thinking: enabled

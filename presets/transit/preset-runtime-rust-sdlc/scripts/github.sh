@@ -1,8 +1,6 @@
 #!/bin/bash
 # The scripts' only route to GitHub: murmur/tool-github calls, run by the script capsule in capsules/github. No model, no tokens.
 # lib.sh and preflight.sh source it; it only defines functions. mur holds the GitHub token and the capsule's gateway
-# attaches it, so no script sees it. RS_GH_CAPSULE is the capsule folder and RS_GH_ROOT holds the work folders; left unset
-# they are lib.sh's board folder and run data.
 
 rs_gh_capsule() { if [ -n "${RS_GH_CAPSULE:-}" ]; then printf '%s' "$RS_GH_CAPSULE"; else printf '%s/capsules/github' "$(rs_board)"; fi; }
 rs_gh_root() { # fails when there is no board to keep run data for
@@ -75,8 +73,6 @@ rs_gh_once() {
 }
 
 # rs_gh <work folder> <calls, a JSON array>   Runs the calls in order, stopping at the first that does not pass, and prints the
-# result file. Exit 0: every call passed. Exit 1: the reason is one line on stderr. A list of reads is tried once more when the
-# network or GitHub's server failed; a write never is.
 rs_gh() {
   local out rc
   rs_gh_ready || return 1

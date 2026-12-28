@@ -1,7 +1,6 @@
 #!/bin/bash
 # Checks what the board needs before it starts and names everything missing. Never reads or prints the token.
 # The push checks create rsdlc-preflight-* branches and delete them. The last two checks start the programs inside the
-# capsules and compile the trunk's tests in a clone of its own, under RSDLC_CACHE. Exit 0 ready, 1 missing, 2 usage.
 here="$(cd "$(dirname "$0")/.." && pwd)"   # .nexus/transit when installed
 cd "$here/../.." || exit 2                    # the project
 if [ -f "$here/scripts/board.conf" ]; then . "$here/scripts/board.conf" || exit 1; fi
@@ -83,7 +82,6 @@ check_github() {
   elif jq -e 'any(.missing[]?; .needs == "Commit statuses: read")' <<< "$out" >/dev/null; then need "token cannot read Commit statuses on $repo: give it Commit statuses: read"
   else ok "token can read Commit statuses"; fi
 
-  # Each write below asks for something that cannot succeed: no permission and no such thing are different answers.
   if ask '[{op: "run_rerun_failed", run_id: 1}]' || [ "$kind" = not_found ] || [ "$http" = 422 ]; then ok "token can write Actions (re-run)"
   elif [ "$kind" = upstream_forbidden ]; then need "token cannot write Actions on $repo: give it Actions: read and write (the CI check re-runs a run): $why"
   else note "could not tell whether the token can write Actions: $why"; fi
@@ -116,8 +114,6 @@ jobs:
 }
 
 # The trunk as origin has it, in a clone of its own: the project's checkout is not touched. Files that did not change keep
-# their times, so a later start compiles only what changed. .cargo/ holds the offline settings the last compile wrote
-# there, and with them cargo could not vendor a Cargo.lock that changed.
 trunk_clone() { # trunk_clone <dir>
   mkdir -p "$(dirname "$1")" &&
     GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags origin "+refs/heads/$trunk:refs/remotes/origin/$trunk" &&
@@ -133,7 +129,6 @@ check_programs() { # check_programs <program>...
   local role names said rows="" line probe
   names="$(IFS=,; echo "$*")"
   for role in builder reviewer verifier; do
-    # The exit code is not read: it also covers findings that are not about programs.
     said="$(cd "$here/capsules/${RSDLC_TRANSPORT:-set1-process}/$role" 2>/dev/null && timeout 300 mur doctor --json --programs "$names" 2>/dev/null)"
     rows+="$(jq -c --arg role "$role" '
       if (.programs.probed | type) == "array" then .programs.probed[] | select(.status != "runs")
@@ -141,9 +136,6 @@ check_programs() { # check_programs <program>...
       else {program: null, $role, cause: null, why: ([.findings[]? | select(.severity == "error") | .message][0] // "it named no program")} end' <<< "${said:-null}" 2>/dev/null ||
       jq -nc --arg role "$role" '{program: null, $role, cause: null, why: "it gave no result"}')"$'\n'
   done
-  # mur asks most programs for their --version, and some know no such argument. A probe that fails on this machine too does
-  # not show that the capsule is the reason. The probes of cargo and cc compile files that only mur has, so they cannot be
-  # repeated here; cargo-nextest knows --version.
   while IFS= read -r line; do
     mapfile -t probe < <(jq -r '.probe[]' <<< "$line")
     fails_here "${probe[@]}" || continue
@@ -163,7 +155,6 @@ check_programs() { # check_programs <program>...
            else "" end) end' <<< "$rows")
 }
 # The packages of RSDLC_APT_PACKAGES that dpkg-query says this machine lacks, as "; apt_packages names …", else
-# nothing. Nothing either without dpkg-query, and nothing of a package dpkg-query cannot answer for. Installs nothing.
 apt_missing() {
   local p said rc lacks="" pkgs=()
   read -ra pkgs <<< "${RSDLC_APT_PACKAGES:-}"
@@ -179,7 +170,6 @@ check_tests() { # check_tests <clone>
   [ -f "$1/Cargo.toml" ] || { note "$trunk has no Cargo.toml: there are no tests to compile"; return; }
   note "compiling the tests of $trunk (the first time can take as long as a full build)"
   said="$(mktemp)"
-  # In the background, so that stopping preflight stops the build too.
   timeout "$secs" bash "$here/scripts/trunk-tests.sh" "$1" "$log" > "$said" 2>/dev/null & build=$!
   wait "$build"; rc=$?; build=""
   case "$rc" in
@@ -227,7 +217,6 @@ if [ "$cloned" = 1 ] && command -v cargo >/dev/null && command -v timeout >/dev/
 
 [ "${#missing[@]}" != 0 ] || { echo "preflight: all present"; exit 0; }
 
-# One line on stderr with every reason: `nexus transit target provision` quotes only the last line a start command writes there.
 reasons=""
 for why in "${missing[@]}"; do
   line=""

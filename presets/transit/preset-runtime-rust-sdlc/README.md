@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.32.0
+# preset-runtime-rust-sdlc 0.32.1
 
 A Transit board that takes one change to a Rust command line project from request to merged code. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -341,4 +341,3 @@ Kept, because a later run uses it:
 - Every setting, with its default: `package.yaml`
 - Model, effort and thinking per stage: `rosters/<stage>/roster.yaml`; the defaults: each capsule's `murmur.yaml`
 - Everything specific to Rust, to adapt the board to another language: `scripts/stack.sh`
-- Design and decisions: `DESIGN.md`

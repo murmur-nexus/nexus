@@ -18,6 +18,7 @@ import { parse as parseYaml } from "yaml";
 import { runTransitCli } from "../src/transit/cli.js";
 import { loadPreset } from "../src/transit/preset/index.js";
 import { memberSettings, readRoster, readRosterText } from "../src/transit/preset/rosterMembers.js";
+import { fillParamDefaults } from "./support/paramDefaults.js";
 import type { Executor } from "../src/transit/preset/types.js";
 import { installMurStub } from "./support/murStub.js";
 
@@ -81,7 +82,7 @@ function tableProblems(rosterTexts: ReadonlyMap<string, string>): string[] {
 }
 
 function shippedRosters(): Map<string, string> {
-  return new Map(TABLE.map((row) => [row.roster, fs.readFileSync(path.join(PACKAGE, "rosters", row.roster, "roster.yaml"), "utf8")]));
+  return new Map(TABLE.map((row) => [row.roster, fillParamDefaults(fs.readFileSync(path.join(PACKAGE, "rosters", row.roster, "roster.yaml"), "utf8"), PACKAGE)]));
 }
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-rust-sdlc-effort-")));
@@ -205,7 +206,7 @@ test("each of the ten manifests holds its role's defaults under inference, and n
 test("DESIGN.md's section for 0.24.0, the version that set these values, holds the table, 0.9.12 is marked superseded, and no roster names an old value", () => {
   // The table came with 0.24.0 and holds in every later version, so its section keeps that name.
   const version = "0.24.0";
-  const design = fs.readFileSync(path.join(PACKAGE, "DESIGN.md"), "utf8");
+  const design = fs.readFileSync(path.resolve(PACKAGE, "..", "..", "..", "docs", "design", "preset-runtime-rust-sdlc-DESIGN.md"), "utf8");
   const sectionOf = (heading: string): string | undefined => {
     const start = design.indexOf(`\n${heading}\n`);
     if (start < 0) return undefined;
@@ -242,8 +243,8 @@ test("DESIGN.md's section for 0.24.0, the version that set these values, holds t
 
 test("S5 (planted): tableProblems names each changed value and its address", () => {
   const texts = shippedRosters();
-  texts.set("plan", texts.get("plan")!.replace("model: claude-opus-5-5", "model: claude-sonnet-5-5").replace("effort: medium", "effort: high"));
-  texts.set("ship-rescue", texts.get("ship-rescue")!.replace("effort: medium", "effort: low"));
+  texts.set("plan", texts.get("plan")!.replace('model: "claude-opus-5-5"', 'model: "claude-sonnet-5-5"').replace('effort: "medium"', 'effort: "high"'));
+  texts.set("ship-rescue", texts.get("ship-rescue")!.replace('effort: "medium"', 'effort: "low"'));
   assert.deepEqual(tableProblems(texts), [
     "Plan: model claude-sonnet-5-5, want claude-opus-5-5",
     "Plan: effort high, want medium",
