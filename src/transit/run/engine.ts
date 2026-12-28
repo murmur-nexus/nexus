@@ -12,6 +12,8 @@ import {
   checkRule,
   formatWait,
   isFinished,
+  inTouchSpan,
+  queuedOverlaps,
   holdingOf,
   skipRuleHolds,
   moveInFacts,
@@ -143,6 +145,8 @@ import {
   type LeftMerge,
   DEPENDENCY_CONFLICT_EVENT,
   shippingGate,
+  stacksDependencies,
+  TOUCH_STACKED_EVENT,
   unshippableReason,
   type HeldCommit,
 } from "../dependencyMerge.js";
@@ -159,6 +163,8 @@ import {
   prepareCandidate,
   QUEUE_CHECK_SCRIPT,
   QUEUE_TARGET_REF,
+  builtOnto,
+  isAncestor,
   removeRunDir,
   type Prepared,
 } from "./mergeQueue.js";
@@ -1217,7 +1223,7 @@ class Engine implements TickEngine {
     for (const stage of stages) {
       let chain = this.queueAt(stage);
       for (const [i, flight] of chain.entries()) {
-        const gone = await this.leftQueue(flight);
+        const gone = await this.leftQueue(flight, chain.slice(0, i));
         if (gone === null) continue;
         entries.push(...(await this.requeue([flight], gone, "left")));
         entries.push(...(await this.requeue(chain.slice(i + 1), `card ${flight.number} ahead of it left the queue`)));
@@ -1237,7 +1243,7 @@ class Engine implements TickEngine {
           slot.landed = false;
           if (passed && slot.prepared.kind === "ready") {
             // The pushes of the cards ahead took time: a person may have moved this one meanwhile.
-            const gone = await this.leftQueue(head);
+            const gone = await this.leftQueue(head, []);
             if (gone !== null) {
               slot.landed = null;
               entries.push(...(await this.requeue([head], gone, "left")));
@@ -1258,6 +1264,7 @@ class Engine implements TickEngine {
             slot.landed = await this.containedByQueue(head.cardId, slot.prepared);
           }
         }
+        if (slot.landed && stacksDependencies(head.stage)) await this.releaseLanded(head.cardId, slot.prepared);
         entries.push(...(await this.reapOne(head, head.end)));
         if (this.flights.has(head.key)) break;
         chain = chain.slice(1);
@@ -1307,10 +1314,12 @@ class Engine implements TickEngine {
   /**
    * Why `flight` no longer stands in its queue, or null while it does; renews its
    * lease. A card a person moved, stopped or parked, one whose lease is gone, and
-   * one given a dependency that has not landed has left. (Admission keeps a card
-   * out of a stage's runs until its dependencies are past the stage.)
+   * one given a dependency that has not landed has left, unless the stage
+   * stacks dependencies and that card is `ahead` of it. (Admission keeps a card
+   * out of a stage's runs until its dependencies are past the stage, or in a
+   * stacking queue with it.)
    */
-  private async leftQueue(flight: Flight): Promise<string | null> {
+  private async leftQueue(flight: Flight, ahead: readonly Flight[]): Promise<string | null> {
     const held = await this.board.heartbeat(flight.run, flight.deadlineSecs * 1000 + this.leaseGraceMs);
     if (!held.held) return "its run lost its lease";
     const stands = await this.board.write((tx) => {
@@ -1322,6 +1331,7 @@ class Engine implements TickEngine {
     for (const id of await this.board.listDependencies(flight.cardId)) {
       const dep = await this.board.findCard({ cardId: id });
       if (dep !== null && dep.archivedAt === null && !isPast(this.preset, flight.stage, dep)) {
+        if (stacksDependencies(flight.stage) && ahead.some((f) => f.cardId === id)) continue;
         return `it depends on card ${dep.number}, which has not landed`;
       }
     }
@@ -1339,6 +1349,21 @@ class Engine implements TickEngine {
       if (typeof candidate === "string" && (await landedBefore(prepared.repo, candidate, prepared.tip))) return true;
     }
     return false;
+  }
+
+  /**
+   * A card queued behind its dependency holds that card's commits until both
+   * have landed. They are released before the card's result is applied, which
+   * moves it past the shipping gate.
+   */
+  private async releaseLanded(cardId: string, prepared: Prepared): Promise<void> {
+    const commit = prepared.kind === "ready" ? prepared.candidate : prepared.tip;
+    for (const h of heldCommits(await this.board.listEvents({ cardId }))) {
+      if (!(await isAncestor(prepared.repo, h.commit, commit))) continue;
+      await this.board.write((tx) =>
+        tx.appendEvent({ cardId, kind: DEPENDENCY_RELEASED_EVENT, payload: { commit: h.commit, how: "landed", actor: this.daemonId }, needsHuman: false }),
+      );
+    }
   }
 
   /**
@@ -1409,6 +1434,13 @@ class Engine implements TickEngine {
     if (live.some((l) => l.track === stage.name && !chain.some((f) => f.cardId === l.cardId))) {
       return "waits for a run this driver did not launch to end";
     }
+    if (stacksDependencies(stage)) {
+      for (const id of candidate.card.dependsOn) {
+        const dep = await this.board.findCard({ cardId: id });
+        if (dep === null || dep.archivedAt !== null || isPast(this.preset, stage, dep) || chain.some((f) => f.cardId === id)) continue;
+        return `waits for card ${dep.number}, which it depends on, to join the queue`;
+      }
+    }
     return null;
   }
 
@@ -1454,7 +1486,7 @@ class Engine implements TickEngine {
         handle,
         target: executor.target,
         card,
-        ahead: built === undefined ? null : built.kind === "ready" ? built.candidate : built.base,
+        ahead: built === undefined ? null : builtOnto(built),
         fence: run.fence,
         identity: this.commitIdentity,
       });
@@ -1483,7 +1515,8 @@ class Engine implements TickEngine {
       TRANSIT_CONFLICT:
         prepared.kind === "conflict"
           ? `the card does not merge into ${executor.target} at ${prepared.tip}: conflicts in ${prepared.paths.join(", ")}. ` +
-            `That commit is in the card's clone as ${QUEUE_TARGET_REF}: merge it (git merge ${QUEUE_TARGET_REF}), resolve and commit.`
+            `That commit is in the card's clone as ${QUEUE_TARGET_REF}. Finish the merge in progress in the workspace, ` +
+            `or if there is none run git merge ${QUEUE_TARGET_REF}, then resolve and commit.`
           : "",
     };
     const entry = await this.launchScript({
@@ -3284,7 +3317,8 @@ class Engine implements TickEngine {
 
   /**
    * At the shipping gate or later: releases the held commits that landed or
-   * left the branch, and stalls the card while any is left. Null to go on.
+   * left the branch, and stalls the card while any is left that the queued card
+   * `ahead` of it does not carry. Null to go on.
    */
   private async shipCheck(
     run: RunToken,
@@ -3293,6 +3327,7 @@ class Engine implements TickEngine {
     candidate: Candidate,
     provider: GitCloneProvider,
     handle: WorkspaceHandle,
+    ahead: Prepared | undefined,
   ): Promise<TickEntry | null> {
     const held = heldCommits(await this.board.listEvents({ cardId: ref.cardId }));
     if (held.length === 0) return null;
@@ -3305,7 +3340,13 @@ class Engine implements TickEngine {
           tx.appendEvent({ cardId: ref.cardId, kind: DEPENDENCY_RELEASED_EVENT, payload: { commit, how, actor: this.daemonId }, needsHuman: false });
         }
       });
-      const left = held.filter((h) => state.get(h.commit) === "held");
+      const left: HeldCommit[] = [];
+      for (const h of held) {
+        if (state.get(h.commit) !== "held") continue;
+        // The card is tested on the card ahead of it, and lands only once that one has.
+        if (ahead !== undefined && (await isAncestor(ahead.repo, h.commit, builtOnto(ahead)))) continue;
+        left.push(h);
+      }
       if (left.length === 0) return null;
       if (this.preset.onDroppedDependency === "rebuild") {
         const dropped = await this.droppedCommits(candidate.card, left, provider, handle);
@@ -3336,6 +3377,9 @@ class Engine implements TickEngine {
    */
   private async droppedCommits(card: Card, held: readonly HeldCommit[], provider: GitCloneProvider, handle: WorkspaceHandle): Promise<HeldCommit[]> {
     const dropped: HeldCommit[] = [];
+    const stacked = new Set(
+      (await this.board.listEvents({ cardId: card.cardId, kinds: [TOUCH_STACKED_EVENT] })).map((e) => (e.payload as { cardId: string }).cardId),
+    );
     for (const h of held) {
       if (!card.dependsOn.includes(h.cardId)) {
         dropped.push(h);
@@ -3343,8 +3387,10 @@ class Engine implements TickEngine {
       }
       const dep = await this.board.findCard({ cardId: h.cardId });
       if (dep === null) dropped.push(h);
-      else if (dep.archivedAt !== null) return [];
-      else {
+      else if (dep.archivedAt !== null) {
+        if (!stacked.has(h.cardId)) return [];
+        dropped.push(h);
+      } else {
         const pushed = lastPush(await this.board.listEvents({ cardId: h.cardId }));
         if (pushed === null || pushed.commit === h.commit) continue;
         if (!(await provider.builtOn(handle, { branch: pushed.branch, latest: pushed.commit, commit: h.commit }))) dropped.push(h);
@@ -3382,7 +3428,7 @@ class Engine implements TickEngine {
         const dep = await this.board.findCard({ cardId: h.cardId });
         const pushed = dep === null ? null : lastPush(await this.board.listEvents({ cardId: h.cardId }));
         const named = card.dependsOn.includes(h.cardId);
-        suspect ||= !named || dep === null || (pushed !== null && pushed.commit !== h.commit);
+        suspect ||= !named || dep === null || dep.archivedAt !== null || (pushed !== null && pushed.commit !== h.commit);
         state.push(`${h.commit} ${named} ${dep?.archivedAt ?? ""} ${pushed?.commit ?? ""}`);
       }
       const key = state.join("\n");
@@ -4236,6 +4282,31 @@ class Engine implements TickEngine {
     return true;
   }
 
+  /**
+   * `touch_lock.stack`: a card starting a run in the lock, at or before the last
+   * merging stage, while an overlapping card is in the merge queue is made to
+   * depend on it. The card as it then is.
+   */
+  private async stackOnQueued(run: RunToken, preset: Preset, stage: Stage, card: Card): Promise<Card> {
+    const merging = preset.stages.filter((s) => s.mergeDependencies).at(-1);
+    if (preset.touchLock?.stack !== true || merging === undefined || stage.index > merging.index || !inTouchSpan(preset, stage.name)) return card;
+    const needsHuman = new Set((await this.board.needsHuman()).map((i) => i.cardId));
+    const ahead = queuedOverlaps(card, await this.board.listCards(), preset).filter((c) => !needsHuman.has(c.cardId));
+    if (ahead.length === 0) return card;
+    await this.board.writeFenced(run, (tx) => {
+      for (const other of ahead) {
+        tx.addDependency(card.cardId, other.cardId);
+        tx.appendEvent({
+          cardId: card.cardId,
+          kind: TOUCH_STACKED_EVENT,
+          payload: { cardId: other.cardId, number: other.number, stage: stage.name, actor: this.daemonId },
+          needsHuman: false,
+        });
+      }
+    });
+    return { ...card, dependsOn: [...card.dependsOn, ...ahead.map((c) => c.cardId)] };
+  }
+
   /** Where `roster`'s task report is; a store once found is kept for the engine's life. */
   private async locate(roster: RunnableRoster, projectDir: string | null): Promise<ReportLocation> {
     const key = rosterLocationKey(roster.dir, roster.file);
@@ -4259,7 +4330,8 @@ class Engine implements TickEngine {
     notes: TickEntry[],
     launchMemory: LaunchMemory | null = null,
   ): Promise<TickEntry | null> {
-    const { card, stage, executor, address } = candidate;
+    const { stage, executor, address } = candidate;
+    let { card } = candidate;
     // The stage the run is dispatched at is this preset's; a later usePreset does not change it.
     const preset = this.preset;
     const ref = { cardId: card.cardId, number: card.number, stage: stage.name };
@@ -4330,6 +4402,14 @@ class Engine implements TickEngine {
         for (const u of checked.unchecked) notes.push({ kind: "warning", stage: stage.name, message: `preflight ${u.probe} not checked: ${u.why}` });
       }
     }
+
+    try {
+      card = await this.stackOnQueued(run, preset, stage, card);
+    } catch (err) {
+      if (err instanceof BoardStaleFenceError) return { kind: "fenced-out", ...ref, address, runId: null, reason: err.reason };
+      throw err;
+    }
+    candidate = { ...candidate, card };
 
     let handle: WorkspaceHandle | null = null;
     let workspaceProvider: WorkspaceProvider | null = null;
@@ -4415,9 +4495,11 @@ class Engine implements TickEngine {
     const clone = gate !== null && workspaceProvider instanceof GitCloneProvider ? workspaceProvider : null;
     const events = clone === null ? [] : await this.board.listEvents({ cardId: card.cardId });
     // A queue merges the card's branch as it is, and a run sent back to resolve a conflict with its target merges that itself.
-    const resolving = owes || stage.rebaseOnStart ? lastQueueEvent(await this.board.listEvents({ cardId: card.cardId }))?.conflict === true : false;
+    const resolving = owes || stage.rebaseOnStart || stage.mergeDependencies ? lastQueueEvent(await this.board.listEvents({ cardId: card.cardId }))?.conflict === true : false;
     // From the gate on no more dependency work is taken in.
     const takeDeps = clone !== null && stage.index < gate!.index && card.dependsOn.length > 0 && (stage.mergeDependencies === true || owes);
+    // A capsule cannot run `git merge`, so on a merging stage the board starts that merge for a model.
+    const takeTarget = clone !== null && resolving && stage.mergeDependencies === true && executor.type === "roster";
     // A rebase would replay a dependency's commits as the card's own, so a card that ever took some merges instead.
     const mergeStart = (stage.rebaseOnStart || owes) && events.some((e) => e.kind === DEPENDENCY_MERGED_EVENT);
     // A rebuild resets the clone here, under the claim, before anything is merged or run in it.
@@ -4431,7 +4513,7 @@ class Engine implements TickEngine {
       if (failed !== null) return failed;
     }
 
-    if (handle !== null && clone !== null && executor.type !== "merge_queue" && (takeDeps || mergeStart)) {
+    if (handle !== null && clone !== null && executor.type !== "merge_queue" && (takeDeps || mergeStart || takeTarget)) {
       const onConflict = executor.type === "script" ? "stall" : "note";
       const merged = await this.mergeOnStart(run, ref, stallTrack, candidate, clone, handle, onConflict, takeDeps);
       if (typeof merged !== "string" && "kind" in merged) return merged;
@@ -4446,7 +4528,8 @@ class Engine implements TickEngine {
     }
 
     if (handle !== null && clone !== null && stage.index >= gate!.index) {
-      const refused = await this.shipCheck(run, ref, stallTrack, candidate, clone, handle);
+      const ahead = stacksDependencies(stage) ? this.queueAt(stage.name).at(-1)?.queue!.prepared : undefined;
+      const refused = await this.shipCheck(run, ref, stallTrack, candidate, clone, handle, ahead);
       if (refused !== null) return refused;
     }
 

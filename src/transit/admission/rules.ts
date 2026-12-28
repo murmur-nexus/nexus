@@ -1,4 +1,4 @@
-import { dependencyNames, shippingGate } from "../dependencyMerge.js";
+import { dependencyNames, shippingGate, stacksDependencies } from "../dependencyMerge.js";
 import type { Card, CardField, Deliverable, Lease } from "../board/index.js";
 import { providerKey, type Preset, type SkipRule, type Stage } from "../preset/index.js";
 import {
@@ -285,6 +285,8 @@ function dependencies(req: AdmissionRequest, facts: AdmissionFacts): AdmissionWa
     if (isFinished(preset, dep)) continue;
     const index = indexOf(preset, dep.stage);
     if (!terminal && dep.stage !== destination.name && index !== undefined && index > destIndex) continue;
+    // A stacking merge queue orders the two itself: the card is tested behind it and lands after it.
+    if (dep.stage === destination.name && stacksDependencies(destination)) continue;
     unsatisfied++;
     held.push(dep);
   }
@@ -425,6 +427,29 @@ export function touchLockHolders(
     holders.push(other);
   }
   return holders;
+}
+
+/**
+ * The cards `touch_lock.stack` puts `card` behind: those in the merge queue at
+ * `until`, not yet past it, whose paths overlap the card's and that are not
+ * already among its dependencies or its dependents.
+ */
+export function queuedOverlaps(card: Card, cards: readonly Card[], preset: Preset): Card[] {
+  const queue = preset.touchLock?.until ?? null;
+  if (queue === null || card.touches.length === 0) return [];
+  const dependents = dependentsOf(cards, card.cardId);
+  return cards
+    .filter(
+      (other) =>
+        other.cardId !== card.cardId &&
+        other.stage === queue &&
+        other.status === "idle" &&
+        other.archivedAt === null &&
+        !card.dependsOn.includes(other.cardId) &&
+        !dependents.has(other.cardId) &&
+        overlapOf(card.touches, other.touches).length > 0,
+    )
+    .sort((a, b) => a.number - b.number);
 }
 
 /** At most `max` names quoted, then `and N more`. */

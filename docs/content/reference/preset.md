@@ -1511,7 +1511,8 @@ overwrite uncommitted changes stalls the card and leaves them as they are.
 
 ### When the card may ship
 
-The shipping stage is the first stage with `deps_must_reach_terminal: true` after a merging stage.
+The shipping stage is the first stage with `deps_must_reach_terminal: true`, or a `merge_queue` with
+[`stack_dependencies`](#stacking), after a merging stage.
 Put every stage that lands code at or after it: earlier stages are not checked.
 
 While the card's branch holds a dependency's commit that `start_point` does not have:
@@ -1609,6 +1610,14 @@ stages:
 | `from` | Required. The first stage of the lock |
 | `until` | Optional. A later stage: the lock covers every stage from `from` up to, not including, this one. Absent: the lock runs to the last stage |
 | `pass_dependencies` | Optional. `true`: a card is not held back by the paths of a card it names in `depends_on`. Every other holder still holds it back, and it holds its own paths against other cards. Default `false` |
+| `stack` | Optional. `true`: a card that starts while an overlapping card is in the merge queue at `until` builds on it and queues behind it. Default `false` |
+
+With `stack`, `until` names a `merge_queue` stage with [`stack_dependencies`](#stacking). A card that
+starts a run in the lock, at or before the last `merge_dependencies` stage, gets a dependency on each
+overlapping card that is idle in that queue (a `touch-stacked` event). From then on it is an ordinary
+dependency: the card merges that card's pushed branch, queues behind it, and follows it when it is
+sent back. Under `on_dropped_dependency: rebuild`, a card stacked on a card that is then archived
+unfinished is built again without that card's commits.
 
 Set a card's paths with [`nexus transit touches`](cli.md#declaring-the-files-a-card-changes), or
 let a run declare them with [`touches_from`](#declaring-paths-from-a-run). A path names a file or a
@@ -2116,6 +2125,7 @@ git against the workspace's origin.
 | `check` | A shell command, run in a fresh checkout of the candidate. Exit 0 lets the card land. Required |
 | `precheck` | A shell command, run first in the card's own workspace. Any other exit than 0 sends the card back |
 | `timeout_secs` | How long `precheck` and `check` may take together; `300` when unset |
+| `stack_dependencies` | `true`: a card may queue behind a card it depends on that is still queued. See [Queueing behind a dependency](#stacking). Default `false` |
 
 The stage's [`concurrency`](#stage-keys) is the queue's depth, the number of cards tested at once;
 `2` when unset. The stage needs a `git-clone` [workspace](#workspace-providers) without
@@ -2137,7 +2147,8 @@ workspace in `$workspace`, and has the [script variables](#script-variables) and
 | `TRANSIT_TARGET_COMMIT` | The target's tip when the candidate was built |
 
 **Order.** Cards join by the time they entered the stage, then by number. A card with a dependency
-joins only once that one has landed. Admission rules such as `touch_lock`, `requires` and
+joins only once that one has landed, unless the stage sets [`stack_dependencies`](#stacking).
+Admission rules such as `touch_lock`, `requires` and
 `deps_must_reach_terminal` apply as at any stage. Results are applied from the head of the queue
 only: a card that has passed, or failed, waits until every card ahead has landed or left.
 
@@ -2164,7 +2175,8 @@ Moving a card back later does not take its commit off the target.
 
 A card sent back with a conflict is not rebased by any stage's
 [`rebase_on_start`](#starting-each-clone-from-origin) until it is in the queue again: the run it
-returns to merges the target itself. To stop a card going round for ever, set `max_rounds` on the
+returns to merges the target itself. On a stage with `merge_dependencies` that runs a model, nexus
+starts that merge for it. To stop a card going round for ever, set `max_rounds` on the
 `rejected` exit.
 
 **A driver that stops** waits for the checks in flight and lands what passes. One that is killed
@@ -2175,6 +2187,68 @@ A card whose lease expired while no driver ran is stalled for a person. Run one 
 `why <card>` says the same for one. `log` and `logs` show `merge-queue` events: `entered`, `tested`,
 `waiting`, `landed`, `left` and `requeued`. Each check is a script run, so `logs --output` prints its
 output.
+
+### Queueing behind a dependency: `stack_dependencies` { #stacking }
+
+With `stack_dependencies: true`, a card enters the stage while a card it depends on is still in it,
+and joins the queue behind that card. Both are checked at once, the dependent one on the other's
+candidate, and it lands only after its dependency.
+
+A preset that uses `stack_dependencies` or `touch_lock.stack` needs nexus 0.13.0 or later: an older
+nexus refuses the key.
+
+```yaml
+parent_reset:
+  max_resets: 5
+touch_lock:                  # optional: also stack cards that declare the same files
+  from: Build
+  until: Land
+  pass_dependencies: true
+  stack: true
+stages:
+  - name: Build
+    merge_dependencies: true
+    # ...
+  - name: Land
+    executor:
+      type: merge_queue
+      target: main
+      check: make test
+      stack_dependencies: true
+    concurrency: 4
+    on_outcome:
+      rejected: { return_to: Build, max_rounds: 4 }
+    # ...
+```
+
+The preset needs a stage with
+[`merge_dependencies: true`](#building-on-an-unmerged-dependency-merge_dependencies) before the
+queue, [`parent_reset`](#resetting-a-card-when-its-dependency-moves-back-parent_reset), and no
+`deps_must_reach_terminal` after that stage, the queue's included.
+
+| What happens to the card ahead | The card that depends on it |
+|---|---|
+| It lands | Lands next, as the commit that was checked, if its own check passed |
+| It is rejected or moved back | Leaves the queue. `parent_reset` sends it back to be brought up to date with the fix, and so on down the chain. That counts as one of its `max_resets`, not as a round of its own |
+| It is stopped, parked or needs a person | Leaves the queue and waits at the stage. It holds no place and does not count as running |
+
+Before you turn it on:
+
+- Each card that leaves sends every card behind it through the check again, so a queue with many
+  rejections runs more checks. `concurrency` is how many run at once: set it to what your CI takes.
+- One rejected card uses a reset of every card stacked on it. Keep `max_resets` at or above the
+  `max_rounds` of the queue's `rejected` exit, or a stacked card stalls while the card ahead of it
+  still has rounds left.
+- A card is planned before the code it builds on exists. Tell the planning stage that this is
+  expected, and tell the planning, building and reviewing stages that the card's own request decides
+  the names of commands, their arguments and their output. Otherwise a plan makes up a substitute for
+  what it does not find. For example, in each `stage_intent`:
+
+```text
+The card's request decides command names, arguments and output, exactly as written.
+Code from the cards it depends on may not be there yet. That is expected.
+Never plan or build a substitute because something is missing.
+```
 
 ### A team stage { #a-team-stage }
 

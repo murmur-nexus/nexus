@@ -13,6 +13,7 @@ import { parseGrantRules } from "../boardTool/grant.js";
 import { OPERATOR_VERBS } from "../operator/grant.js";
 import { unblockPlaceholderIssues } from "./unblock.js";
 import { providerKey } from "./providerKey.js";
+import { stacksDependencies } from "../dependencyMerge.js";
 import { BOARD_FILE_KEYS, BOARD_FILE_TO_SHAPE, boardFileToProblem, isFolderOf } from "./boardFiles.js";
 import {
   ADVANCE_ON,
@@ -204,7 +205,7 @@ const ROSTER_EXECUTOR_KEYS = ["type", "roster", "template", "stage_intent", "con
 /** The executor keys the roster change removed: a roster member sets them, over its manifest's `inference:`. */
 const INFERENCE_KEYS = ["model", "effort", "thinking"] as const;
 const SCRIPT_EXECUTOR_KEYS = ["type", "apply", "reverse", "timeout_secs", "purpose"];
-const MERGE_QUEUE_KEYS = ["type", "target", "check", "precheck", "timeout_secs"];
+const MERGE_QUEUE_KEYS = ["type", "target", "check", "precheck", "timeout_secs", "stack_dependencies"];
 const PROVIDER_KEYS = ["type", "budget", "config"];
 const CARD_FIELD_KEYS = ["name", "type", "options", "label"];
 const KIND_KEYS = ["name", "label"];
@@ -244,7 +245,7 @@ const NOTHING_RUNS_KEYS = [
 ];
 const CAPACITY_KEYS = ["memory_reserve", "cpu_factor"];
 const COMMIT_IDENTITY_KEYS = ["author", "co_author"];
-const TOUCH_LOCK_KEYS = ["from", "until", "pass_dependencies"];
+const TOUCH_LOCK_KEYS = ["from", "until", "pass_dependencies", "stack"];
 
 const V1_MESSAGE =
   "version 1 presets are not read. Rewrite as version 2: rename columns to stages; executor type capsule with manifest " +
@@ -665,6 +666,7 @@ class Validator {
     const parentReset = this.parentReset(top, raw.parent_reset);
 
     this.mergeDependencies(drafts);
+    this.stacking(top, drafts, parentReset, touchLock);
     const onDropped = this.onDroppedDependency(top, raw.on_dropped_dependency, drafts);
 
     const draft: Preset = {
@@ -964,7 +966,13 @@ class Validator {
       return null;
     }
     const pass = this.bool(top, ["touch_lock", "pass_dependencies"], value.pass_dependencies);
-    return { from: names[from], until: until === null ? null : names[until], ...(pass ? { passDependencies: true } : {}) };
+    const stack = this.bool(top, ["touch_lock", "stack"], value.stack);
+    return {
+      from: names[from],
+      until: until === null ? null : names[until],
+      ...(pass ? { passDependencies: true } : {}),
+      ...(stack ? { stack: true } : {}),
+    };
   }
 
   /** `max_concurrent_capsules`: a positive integer, or `auto` (as absent: no count ceiling). */
@@ -1762,7 +1770,7 @@ class Validator {
     const merging = drafts.filter((d) => d.stage.mergeDependencies);
     if (merging.length === 0) return;
     const rel = ["merge_dependencies"];
-    const gateAt = drafts.findIndex((d, i) => i > drafts.indexOf(merging[0]) && d.stage.depsMustReachTerminal);
+    const gateAt = drafts.findIndex((d, i) => i > drafts.indexOf(merging[0]) && (d.stage.depsMustReachTerminal || stacksDependencies(d.stage)));
     const providers = (d: StageDraft): WorkspaceProvider[] =>
       d.stage.work.kind === "tracks" ? d.tracks.map((t) => t.track.effectiveWorkspaceProvider) : [d.stage.effectiveWorkspaceProvider];
     const clone = providers(merging[0])[0];
@@ -1777,14 +1785,15 @@ class Validator {
     }
     const first = merging[0].scope;
     if (gateAt < 0) {
-      this.add(first, rel, "merge_dependencies needs a later stage with deps_must_reach_terminal: true, where a card ships after its dependencies");
+      this.add(first, rel, "merge_dependencies needs a later stage with deps_must_reach_terminal: true, or a merge_queue with stack_dependencies: true, where a card ships after its dependencies");
       return;
     }
     for (const d of merging) {
       if (drafts.indexOf(d) >= gateAt) this.add(d.scope, rel, "merge_dependencies is only for a stage before the first deps_must_reach_terminal stage after it");
     }
     const gate = drafts[gateAt];
-    if (gate.stage.work.kind === "none" || gate.stage.skipIf !== null) {
+    // A stacking queue may have skip_if: a card holding a dependency's commits is not let past it.
+    if (gate.stage.work.kind === "none" || (gate.stage.skipIf !== null && !stacksDependencies(gate.stage))) {
       this.add(gate.scope, ["deps_must_reach_terminal"], "with merge_dependencies, what a card holds is checked when this stage runs: it must run something and have no skip_if");
     }
     drafts.slice(gateAt).forEach((d) => {
@@ -1793,6 +1802,35 @@ class Validator {
       const bad = d === gate ? !all.every(same) : all.some((p) => p.type === "git-clone" && !same(p));
       if (bad) this.add(d.scope, ["workspace_provider"], "with merge_dependencies, this stage must work in the same git-clone as the merging stages");
     });
+  }
+
+  /**
+   * `stack_dependencies` and `touch_lock.stack`: a stacking queue is where a card that built on a
+   * dependency's branch ships, and a stacking lock ends at one.
+   */
+  private stacking(top: Scope, drafts: readonly StageDraft[], parentReset: Preset["parentReset"], lock: TouchLockConfig | null): void {
+    const merging = drafts.findIndex((d) => d.stage.mergeDependencies);
+    for (const [i, d] of drafts.entries()) {
+      if (!stacksDependencies(d.stage)) continue;
+      const rel = ["executor", "stack_dependencies"];
+      if (merging < 0 || merging > i) {
+        this.add(d.scope, rel, "stack_dependencies needs an earlier stage with merge_dependencies: true");
+        continue;
+      }
+      if (parentReset === null) this.add(d.scope, rel, "stack_dependencies needs parent_reset, which redoes a card whose dependency is sent back");
+      const gated = drafts.slice(merging + 1, i + 1).find((s) => s.stage.depsMustReachTerminal);
+      if (gated !== undefined) {
+        this.add(gated.scope, ["deps_must_reach_terminal"], "a card cannot queue behind its dependency with deps_must_reach_terminal before the stack_dependencies queue");
+      }
+    }
+    if (lock?.stack !== true) return;
+    const from = drafts.findIndex((d) => d.stage.name === lock.from);
+    const until = drafts.findIndex((d) => d.stage.name === lock.until);
+    if (until < 0 || !stacksDependencies(drafts[until].stage)) {
+      this.add(top, ["touch_lock", "stack"], "touch_lock.stack needs until: to name a merge_queue stage with stack_dependencies: true");
+    } else if (drafts.slice(from, until).some((d) => d.stage.depsMustReachTerminal)) {
+      this.add(top, ["touch_lock", "stack"], "touch_lock.stack cannot have a deps_must_reach_terminal stage inside the lock");
+    }
   }
 
   /** `remove_build_output`: a boolean, default false; true only on a stage that runs something and is not `fan_out`. */
@@ -2210,7 +2248,17 @@ class Validator {
       ok = false;
     }
     const timeoutSecs = this.positiveInt(scope, [...rel, "timeout_secs"], value.timeout_secs);
-    return ok ? { type: "merge_queue", target, check: value.check as string, precheck: precheck as string | null, timeoutSecs } : null;
+    const stack = this.bool(scope, [...rel, "stack_dependencies"], value.stack_dependencies);
+    return ok
+      ? {
+          type: "merge_queue",
+          target,
+          check: value.check as string,
+          precheck: precheck as string | null,
+          timeoutSecs,
+          ...(stack ? { stackDependencies: true } : {}),
+        }
+      : null;
   }
 
   /** What a merge_queue stage needs, and the keys it has no use for. */

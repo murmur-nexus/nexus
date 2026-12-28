@@ -1,5 +1,6 @@
 import { isFinished, isTerminalStage } from "../admission/index.js";
 import type { BoardEvent, ContentReader, StoredCard, Transition } from "../board/index.js";
+import { stacksDependencies } from "../dependencyMerge.js";
 import type { Preset, Stage } from "../preset/index.js";
 
 // `parent_reset`: a card's work from a stage on is stale once a card it depends
@@ -62,7 +63,9 @@ export function passageOf(
     const index = preset.stages.findIndex((s) => s.name === name);
     if (index < 0) return false;
     if (isTerminalStage(preset, name)) return true;
-    return done ? index === last : index > stage.index;
+    if (done) return index === last;
+    // A parent in a stacking merge queue has passed what its dependents' runs there wait for.
+    return stacksDependencies(stage) ? index >= stage.index : index > stage.index;
   };
   if (resetTo !== null && !past(resetTo.name)) return null;
   const finished = isFinished(preset, parent);

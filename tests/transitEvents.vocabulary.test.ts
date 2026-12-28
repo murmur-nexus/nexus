@@ -171,6 +171,7 @@ test("Transit's own kinds are exactly these, the intervention kinds included (fc
       "dependency-released",
       "dependency-rebuild",
       "dependency-rebuilt",
+      "touch-stacked",
       "card-retried",
       "card-parked",
       "card-notified",

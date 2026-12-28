@@ -123,6 +123,12 @@ export const TRANSIT_EVENT_KINDS = [
    * raises needs_human.
    */
   "dependency-rebuilt",
+  /**
+   * `touch_lock.stack` made the card depend on an overlapping card that was in
+   * the merge queue: payload { cardId, number, stage, actor }. Never raises
+   * needs_human.
+   */
+  "touch-stacked",
   "card-retried",
   "card-parked",
   /** A preset's notify command ran for a card: payload { state, key, reason, ok, exitCode, signal, timedOut, firstError }. */

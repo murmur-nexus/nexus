@@ -838,6 +838,12 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
       `${TS}  dependency-rebuild  Ship → Build · without 0123456789ab · rebuild 1 of 3  by ${DAEMON}`,
     ],
   ],
+  "touch-stacked": [
+    [
+      ev("touch-stacked", { cardId: "c", number: 4, stage: "Build", actor: DAEMON }),
+      `${TS}  touch-stacked  Build · behind card 4  by ${DAEMON}`,
+    ],
+  ],
   "dependency-rebuilt": [
     [
       ev("dependency-rebuilt", { stage: "Build", previous: "0123456789abcdef", base: "fedcba9876543210", actor: DAEMON }),
