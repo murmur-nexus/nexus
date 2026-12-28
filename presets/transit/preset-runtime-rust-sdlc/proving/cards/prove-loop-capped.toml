@@ -7,7 +7,7 @@ kind = { type = "select", value = "feature" }
 
 [canary]
 kind = "steered"
-about = "Review rejects every time with Track: Build: Build's max_visits (6) stops the card (0.8.1: to_chosen has no max_rounds)"
+about = "Review rejects every time: its max_rounds (3) stops the card at the fourth rejection"
 
 [canary.expect]
 stage = "Review"

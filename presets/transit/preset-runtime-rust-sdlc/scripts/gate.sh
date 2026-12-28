@@ -44,6 +44,12 @@ step() { # step <name> <command...>  a failure keeps every failing test's name a
   rm -f "$log"
 }
 
+# A rebuild dropped Plan's tests with the rest of the branch: put them back before anything is checked.
+if [ "${1:-capsule}" = capsule ]; then
+  if restored="$(rs_restore_plan)"; then [ -z "$restored" ] || say "NOTE  $restored"
+  else say "FAIL  $restored"; fail=1; fi
+fi
+
 problems="$(stack_orphans; stack_unclassified)"
 [ -z "$problems" ] || { say "FAIL  new test files"; printf '%s\n' "$problems" | sed 's/^/      /' >> "$out"; fail=1; }
 say "NOTE  tests added: $(rs_new_tests | grep -c .), removed: $(rs_removed_test_count)"

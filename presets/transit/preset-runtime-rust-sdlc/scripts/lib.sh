@@ -63,13 +63,31 @@ rs_no_signing
 # The card in a commit subject: the last 8 characters of its ID. The first ones are a timestamp, which cards share.
 rs_card_ref() { printf '%s' "${card_id:?}" | tail -c 8; }
 
-# Makes the branch's commits the trunk lacks again, unsigned (the board cannot answer a passphrase prompt) and, with
-# RSDLC_SIGNOFF=on, signed off for their own author. Trees, authors, dates and messages stay, so the working tree does not
-# change; a commit that needs none of this and whose parents stay keeps its ID.
+# Refs whose commits are not this card's own work: the trunk and every dependency commit Nexus merged.
+rs_base_refs() {
+  printf 'refs/remotes/origin/%s\n' "$STACK_TRUNK"
+  git for-each-ref --format='%(refname)' refs/remotes/nexus-transit/dependency/
+}
+# The files the card's own commits changed, those after <commit> only when one is given. A merge commit counts with what
+# was edited by hand in it (--remerge-diff, git 2.36), not with what the merge brought.
+rs_own_files() ( # rs_own_files [<commit>]
+  set -o pipefail
+  mapfile -t base < <(rs_base_refs)
+  git -c core.quotePath=false log --remerge-diff --no-renames --format= --name-only HEAD --not "${base[@]}" "$@" -- | sed '/^$/d' | sort -u
+)
+# The newest commit of HEAD's history with the tree Route sealed. A tree stays when Nexus or a script rewrites a commit.
+rs_sealed_commit() { # rs_sealed_commit <tree>
+  git log --topo-order --format='%H %T' HEAD | awk -v t="$1" '$2 == t && !found { print $1; found = 1 } END { exit !found }'
+}
+
+# Makes the card's own commits again, unsigned (the board cannot answer a passphrase prompt) and, with RSDLC_SIGNOFF=on,
+# signed off for their own author. Trees, authors, dates and messages stay, so the working tree does not change; a commit
+# that needs none of this and whose parents stay keeps its ID. A commit the trunk or a dependency holds is never made again.
 rs_sign_branch() (
-  base="$(git merge-base HEAD "origin/$STACK_TRUNK" 2>/dev/null)" || return 0
+  git merge-base HEAD "origin/$STACK_TRUNK" >/dev/null 2>&1 || return 0
   old="$(git rev-parse HEAD)" || return 1
-  commits="$(git rev-list --reverse --topo-order "$base..$old")" || return 1
+  mapfile -t base < <(rs_base_refs)
+  commits="$(git rev-list --reverse --topo-order "$old" --not "${base[@]}")" || return 1
   msg="$(mktemp)" || return 1; trap 'rm -f -- "$msg"' EXIT
   declare -A made=()
   for c in $commits; do
@@ -98,6 +116,26 @@ rs_sign_branch() (
   new="${made[$old]:-$old}"
   [ "$new" = "$old" ] || git update-ref -m "board: sign the branch's commits" HEAD "$new" "$old"
 )
+
+# With RSDLC_SIGNOFF=on, a commit made in this clone is signed off as it is made, so none has to be made again later.
+rs_signoff_hook() {
+  local hook mark='# rsdlc-signoff-hook'
+  hook="$(git rev-parse --git-common-dir)/hooks/prepare-commit-msg" || return 1
+  if [ -e "$hook" ] && ! grep -qxF -- "$mark" "$hook"; then
+    [ "${RSDLC_SIGNOFF:-off}" != on ] || rs_note "The clone has its own prepare-commit-msg hook, which is left alone: commits are not signed off as they are made."
+    return 0
+  fi
+  [ "${RSDLC_SIGNOFF:-off}" = on ] || { rm -f -- "$hook"; return 0; }
+  mkdir -p "$(dirname "$hook")" && cat > "$hook" <<HOOK && chmod +x "$hook"
+#!/bin/sh
+$mark
+who="\$(git var GIT_AUTHOR_IDENT)" || exit 1
+by="Signed-off-by: \${who% * *}"
+# git merge hands over a message with no newline at its end, where the line would join the subject instead of the trailers.
+[ -z "\$(tail -c 1 "\$1")" ] || echo >> "\$1"
+grep -qxF -- "\$by" "\$1" || git interpret-trailers --in-place --no-divider --trailer "\$by" "\$1"
+HOOK
+}
 
 # The reason in a file of error output: its first refusal, else its last line.
 rs_why() {
@@ -155,7 +193,8 @@ rs_changelog_attributes() { # rs_changelog_attributes [pattern...]
   file="$(git rev-parse --git-path info/attributes)"; mkdir -p "$(dirname "$file")"
   { [ ! -f "$file" ] || sed -e '/^# changelogs: begin$/,/^# changelogs: end$/d' -e '$a\' "$file"
     echo "# changelogs: begin"
-    for c in "$@"; do printf '%s merge=union\n' "$c"; done
+    # Two cards may each add a line to the last three.
+    for c in "$@" /.config/test-classes.tsv '/tests/*/main.rs' '/crates/*/tests/*/main.rs'; do printf '%s merge=union\n' "$c"; done
     echo "# changelogs: end"; } > "$file.new" && mv "$file.new" "$file"
 }
 # Prints <path> with what trunk and the card each added since <base>, trunk's first. Returns 1 when one side changed or
@@ -169,27 +208,61 @@ rs_changelog_merge() { # rs_changelog_merge <base> <path>
   [ $? -lt 128 ] || return 1   # below that it is the number of conflicts
   rs_changelog_join < "$d/merged"
 }
-# Rebases the card onto trunk and keeps both sides' changelog entries. Returns 1, with the rebase stopped, on any other
-rs_rebase() { # rs_rebase [git rebase option...]
-  local base f n=0 joined=()
-  mkdir -p .transit/changelog; rm -f -- .transit/changelog/*.path
-  base="$(git merge-base HEAD "origin/$STACK_TRUNK")"
+# Merges the trunk into the card's branch and keeps both sides' changelog entries. Returns 0 when it merged or there was
+# nothing to merge; 1 with the merge left in progress, its conflicted files printed; 2 when one of those is a file only Plan
+# may write, those printed and the merge aborted; 3 when git could not merge, with nothing in progress.
+rs_merge_trunk() { # rs_merge_trunk [git merge option...]
+  local trunk="origin/$STACK_TRUNK" tip before base f p n=0 joined=()
+  mkdir -p .transit/changelog
+  ! git rev-parse -q --verify MERGE_HEAD >/dev/null || { rs_merge_conflict; return; }
+  rm -f -- .transit/changelog/*.path
+  rs_changelog_attributes ${RSDLC_CHANGELOG_FILES:-}
+  tip="$(git rev-parse -q --verify "$trunk^{commit}")" && before="$(git rev-parse -q --verify HEAD)" || return 3
+  ! git merge-base --is-ancestor "$tip" HEAD || return 0
+  base="$(git merge-base HEAD "$trunk")" || return 3
   while IFS= read -r f; do
     rs_is_changelog "$f" || continue
     n=$((n + 1))
     rs_changelog_merge "$base" "$f" > ".transit/changelog/$n" || continue
     printf '%s\n' "$f" > ".transit/changelog/$n.path"; joined+=("\"/$f\"")
-  done < <(comm -12 <(git -c core.quotePath=false log --format= --no-renames --name-only "$base..HEAD" 2>/dev/null | sort -u) \
-                    <(git -c core.quotePath=false diff --no-renames --name-only "$base" "origin/$STACK_TRUNK" 2>/dev/null | sort -u))
+  done < <(comm -12 <(git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD | sort -u) \
+                    <(git -c core.quotePath=false diff --no-renames --name-only "$base" "$trunk" | sort -u))
   rs_changelog_attributes "${joined[@]}"
-  git rebase -q "$@" "origin/$STACK_TRUNK" >/dev/null 2>&1 || return 1
-  rs_changelog_keep
+  if git merge -q --ff --no-edit "$@" "$trunk" >.transit/merge.err 2>&1; then
+    # Only a merge commit made here is amended: after a fast-forward HEAD is someone else's commit.
+    [ "$(git rev-parse -q --verify 'HEAD^1')" != "$before" ] || [ "$(git rev-parse -q --verify 'HEAD^2')" != "$tip" ] || rs_changelog_keep
+    rs_changelog_attributes ${RSDLC_CHANGELOG_FILES:-}
+    return 0
+  fi
+  rs_changelog_attributes ${RSDLC_CHANGELOG_FILES:-}
+  git rev-parse -q --verify MERGE_HEAD >/dev/null || return 3
+  [ -n "$(git diff --name-only --diff-filter=U)" ] || { git merge --abort >/dev/null 2>&1; return 3; }
+  for p in .transit/changelog/*.path; do
+    [ -f "$p" ] || continue
+    f="$(cat "$p")"
+    [ -L "$f" ] || { cp -- "${p%.path}" "$f" && git --literal-pathspecs add -- "$f"; }
+  done
+  rs_merge_conflict
 }
-# After the rebase. Git replays commit by commit, so an entry the card reworded in a later commit would stand there twice:
+# Of the merge in progress: returns 2 and aborts it when a conflicted file is one only Plan may write, else returns 1.
+rs_merge_conflict() {
+  local f files=() protected=()
+  while IFS= read -r f; do
+    files+=("$f")
+    ! stack_protected "$f" || protected+=("$f")
+  done < <(git -c core.quotePath=false diff --name-only --diff-filter=U)
+  if [ "${#protected[@]}" -gt 0 ]; then
+    git merge --abort >/dev/null 2>&1
+    printf '%s\n' "${protected[*]}"
+    return 2
+  fi
+  printf '%s\n' "${files[*]}"
+  return 1
+}
+# Git's union driver keeps every line of both sides, so an entry one side reworded can stand twice: the merge commit just
+# made takes the joined file.
 rs_changelog_keep() {
   local p f files=()
-  rs_changelog_attributes ${RSDLC_CHANGELOG_FILES:-}
-  [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$STACK_TRUNK")" ] || return 0
   for p in .transit/changelog/*.path; do
     [ -f "$p" ] || continue
     f="$(cat "$p")"
@@ -247,29 +320,11 @@ rs_changelog_join() {
   '
 }
 
-# Plan's commit subjects start `plan(` or `plan:`.
-rs_rebase_keep_markers() {
-  local files="" f odd n=0
-  give_up() { git rebase --abort >/dev/null 2>&1; printf '%s' "$1"; return 1; }
-  while [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; do
-    n=$((n + 1)); [ "$n" -le 20 ] || { give_up "the rebase did not finish"; return 1; }
-    odd="$(git status --porcelain | grep -E '^(DD|AU|UD|UA|DU) ' | cut -c4- | tr '\n' ' ')"
-    [ -z "$odd" ] || { give_up "a file was deleted or renamed on one side and changed on the other: $odd"; return 1; }
-    for f in $(git diff --name-only --diff-filter=U); do
-      ! stack_protected "$f" || { give_up "the conflict is in $f, which only Plan may write"; return 1; }
-      grep -q '^<<<<<<< ' "$f" 2>/dev/null || { give_up "$f conflicts and holds no markers to resolve"; return 1; }
-      git add -- "$f" || { give_up "could not stage $f"; return 1; }
-      case " $files " in *" $f "*) ;; *) files="$files $f" ;; esac
-    done
-    GIT_EDITOR=true git rebase --continue >/dev/null 2>&1 || true
-  done
-  [ -n "$files" ] || { printf 'the rebase stopped without a conflicted file'; return 1; }
-  printf '%s' "${files# }"
-}
 rs_conflict_markers() {
   git diff --no-renames -U0 "origin/$STACK_TRUNK" 2>/dev/null |
     awk '/^\+\+\+ /{ f = substr($0, 7); next } /^\+(<<<<<<< |>>>>>>> )/{ print f }' | sort -u | tr '\n' ' ' | sed 's/ $//'
 }
+# Plan's commit subjects start `plan(` or `plan:`.
 rs_is_plan_commit() { case "$(git log -1 --format=%s "$1")" in [Pp]lan\(*|[Pp]lan:*) return 0 ;; esac; return 1; }
 
 # Files Plan changed but does not own. A later Route checks only Plan's own commits.
@@ -399,9 +454,10 @@ rs_contracts() { [ ! -f "$RS_CONTRACT" ] || echo "$RS_CONTRACT"; }
 
 # Contracts in the commits the board would push, as "<short sha> <path>": the card's contract under any name,
 rs_committed_contracts() {
-  local want="" c blob path
+  local want="" c blob path base
   [ ! -f "$RS_CONTRACT" ] || want="$(git hash-object -- "$RS_CONTRACT")"
-  for c in $(git rev-list --reverse "origin/$STACK_TRUNK..HEAD"); do
+  mapfile -t base < <(rs_base_refs)
+  for c in $(git rev-list --reverse HEAD --not "${base[@]}"); do
     git -c core.quotePath=false diff-tree -c --no-commit-id --no-renames --diff-filter=AM -r --root "$c" | while IFS=$'\t' read -r blob path; do
       blob="$(awk '{ print $(NF-1) }' <<< "$blob")"   # a merge commit's line names one blob per parent before its own
       if [ "$blob" != "$want" ]; then
@@ -470,32 +526,85 @@ rs_claims_table() { # rs_claims_table "<gate output>" "<mutation output>"
   done
 }
 
-# The manifest holds sha256 of every protected file the card added or changed, plus .transit/checks.sh.
-rs_manifest_now() { # prints "<sha256>  <path>" for protected files this card changed against main
-  local p
-  { git diff --name-only origin/$STACK_TRUNK 2>/dev/null; git ls-files -o --exclude-standard 2>/dev/null; } | sort -u | while read -r p; do
-    [ -f "$p" ] || continue
-    if stack_protected "$p"; then sha256sum "$p"; fi
-  done
+# The manifest holds sha256 of every protected file the card added or changed, plus .transit/checks.sh. Uncommitted and
+# untracked files count as the card's.
+rs_manifest_now() ( # prints "<sha256>  <path>"; fails when the card's files cannot be listed
+  own="$(rs_own_files)" || return 1
+  { printf '%s\n' "$own"; git -c core.quotePath=false diff --no-renames --name-only HEAD; git -c core.quotePath=false ls-files -o --exclude-standard; } 2>/dev/null |
+    sort -u | while IFS= read -r p; do
+      [ -f "$p" ] || continue
+      if stack_protected "$p"; then sha256sum "$p"; fi
+    done
   [ ! -f .transit/checks.sh ] || sha256sum .transit/checks.sh
-}
+)
 
-rs_verify_seal() {
-  local m="$1" bad=0 p want got lock
+# A sealed file that differs passes when a dependency or the trunk changed it: it is committed, and no commit of the card's
+# since the sealed tree (<manifest>.tree) lists it. .transit/ files must match exactly.
+rs_verify_seal() { # rs_verify_seal <manifest>
+  local m="$1" bad=0 p want got tree sealed="" later="" own
   [ -f "$m" ] || { echo "no seal manifest at $m"; return 1; }
+  own="$(rs_own_files)" || { echo "the card's own files could not be listed (git 2.36 or later is needed)"; return 1; }
+  tree="$(cat "${m%.manifest}.tree" 2>/dev/null)"
+  if [ -n "$tree" ] && sealed="$(rs_sealed_commit "$tree")"; then
+    later="$(rs_own_files "$sealed")" || sealed=""
+  fi
   while read -r want p; do
     got="$(sha256sum "$p" 2>/dev/null | cut -d' ' -f1)"
-    [ "$got" = "$want" ] || { echo "protected file $p changed since Plan sealed it"; bad=1; }
+    [ "$got" != "$want" ] || continue
+    case "$p" in
+      .transit/*) ;;
+      *) [ -n "$sealed" ] && [ -f "$p" ] && git --literal-pathspecs ls-files --error-unmatch -- "$p" >/dev/null 2>&1 \
+           && git --literal-pathspecs diff --quiet HEAD -- "$p" && ! grep -qxF -- "$p" <<< "$later" && continue ;;
+    esac
+    echo "protected file $p changed since Plan sealed it"; bad=1
   done < "$m"
   if [ -f .transit/checks.sh ] && ! grep -q '  .transit/checks.sh$' "$m"; then
     echo ".transit/checks.sh appeared after Route: only Plan writes it"; bad=1
   fi
-  while read -r p; do
+  while IFS= read -r p; do
     stack_protected "$p" || continue
     case "$p" in tests/*|crates/*/tests/*) continue ;; esac
     grep -q "  $p\$" "$m" || { echo "protected file $p changed but was never sealed"; bad=1; }
-  done < <({ git diff --name-only origin/$STACK_TRUNK; git ls-files -o --exclude-standard; } 2>/dev/null | sort -u)
+  done < <({ printf '%s\n' "$own"; git -c core.quotePath=false diff --no-renames --name-only HEAD; git -c core.quotePath=false ls-files -o --exclude-standard; } 2>/dev/null | sort -u)
   return $bad
+}
+
+# After a rebuild reset the branch to the trunk, commits Plan's sealed tests again from .transit/plan.patch. Prints one line
+# when it did. Returns 1, with the index and the files as they were, when it cannot; the line printed says why.
+rs_restore_plan() {
+  local sealed restored patch=.transit/plan.patch index keep f i files=() ok=1
+  sealed="$(cat .transit/sealed-tree 2>/dev/null)"
+  [ -n "$sealed" ] && [ -s "$patch" ] || return 0
+  ! rs_sealed_commit "$sealed" >/dev/null || return 0
+  restored="$(cat .transit/plan-restored 2>/dev/null)"
+  [ -z "$restored" ] || ! rs_sealed_commit "$restored" >/dev/null || return 0
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+    echo "Plan's tests are not back yet: finish the merge in progress first, then run the gate again"; return 1
+  fi
+  while IFS=$'\t' read -r -d '' _ _ f; do files+=("$f"); done < <(git apply --numstat -z "$patch")
+  [ "${#files[@]}" -gt 0 ] || { echo "Plan's patch $patch cannot be read"; return 1; }
+  # The index and each file the patch names, to put back when it does not apply.
+  index="$(git rev-parse --git-path index)"
+  keep="$(mktemp -d)" && cp -p -- "$index" "$keep/index" || { echo "Plan's tests are not back: no copy of the index could be made"; return 1; }
+  for i in "${!files[@]}"; do
+    [ ! -e "${files[$i]}" ] || cp -p -- "${files[$i]}" "$keep/$i" || { echo "Plan's tests are not back: ${files[$i]} could not be copied"; return 1; }
+  done
+  git apply --3way --index "$patch" >/dev/null 2>&1 || ok=0
+  if [ "$ok" = 1 ] && ! git --literal-pathspecs diff --cached --quiet -- "${files[@]}"; then
+    git --literal-pathspecs commit -q -m "plan($(git rev-parse --abbrev-ref HEAD | tail -c 9)): tests back after a rebuild" -- "${files[@]}" >/dev/null 2>&1 || ok=0
+  fi
+  if [ "$ok" = 0 ]; then
+    cp -p -- "$keep/index" "$index"
+    for i in "${!files[@]}"; do
+      f="${files[$i]}"
+      rm -f -- "$f"
+      [ ! -e "$keep/$i" ] || { mkdir -p "$(dirname "$f")"; cp -p -- "$keep/$i" "$f"; }
+    done
+  fi
+  rm -f -- "${keep:?}"/*; rmdir -- "${keep:?}"
+  [ "$ok" = 1 ] || { echo "Plan's tests do not apply to the rebuilt branch: ${files[*]}"; return 1; }
+  git rev-parse 'HEAD^{tree}' > .transit/plan-restored
+  echo "this card was built again without Plan's tests and they are back: ${files[*]}"
 }
 
 # A card may add to existing tests, not weaken them, unless its kind is contract-change.

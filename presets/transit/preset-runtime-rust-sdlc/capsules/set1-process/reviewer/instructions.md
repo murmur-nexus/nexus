@@ -12,12 +12,14 @@ Run `mkdir -p .transit && . .transit/env.sh` (it sets `RSDLC_TRUNK`, the branch 
 
 `git diff origin/$RSDLC_TRUNK...HEAD`, and `git log --format='%h %s' origin/$RSDLC_TRUNK..HEAD` for who changed what. Commits whose subject starts `plan(` are Plan's.
 
+When the workspace text names a base commit of another card, the branch holds that card's work too, which is not yours to review: diff against the base (`git diff <base>...HEAD`, and the same base in the commands below). With more than one base, read your card's commits with `git log -p origin/$RSDLC_TRUNK..HEAD --not <each base>`.
+
 Go through every point. Each one that holds is a finding. In the verdict, say for each what you looked at.
 
 1. **A test weakened or removed.** An existing assertion changed, loosened or deleted; a test deleted, renamed, marked `#[ignore]`, or made to return early; a golden file updated to match a wrong output. Allowed only on a card of `kind: contract-change`, and then only the lines the request names.
    `git diff origin/$RSDLC_TRUNK...HEAD -- '*tests*' '*golden*'`, and `grep -E '^-.*(assert|#\[(tokio::)?test)|^\+.*#\[ignore'` over the whole diff.
 2. **Names removed from `.config/nextest.toml`.** Names may be added, never removed.
-3. **Something that must stay true and that no test holds.** Read `.transit/contract.md` and `## Kept by tests` in `.transit/plan.md`. The contract is not merged, so each `keep` criterion needs a line there: a test that exists and would fail if the criterion broke, or a reason that holds. A missing line, a wrong test or a weak reason is Plan's to fix (`Track: Plan`).
+3. **Something that must stay true and that no test holds.** Read `.transit/contract.md` and `## Kept by tests` in `.transit/plan.md`. The contract is not merged, so each `keep` criterion needs a line there: a test that exists and would fail if the criterion broke, or a reason that holds. A missing line, a wrong test or a weak reason is the contract's fault: report `blocked`.
 4. **A new test the project does not class.** In a project with test classes (`scripts/test-classes.py`): a new test file with no class in `.config/nextest.toml`, or a new test with no row in `.config/test-classes.tsv`; a changed or removed row for a test that still exists.
 5. **A file the stage should not own.** Plan commits only tests, with their class and row. Nobody commits a contract. Build never touches `AGENTS.md`, `rust-toolchain*`, a test Plan committed, or CI workflows the request does not name.
 6. **Lint and format** (the gate runs them), and `#[allow(…)]` added to silence one.
@@ -38,11 +40,11 @@ A criterion of kind `host` needs a person. Write `.transit/handover.md`: the exa
 
 - `Track: Guard` on success
 - `Track: Host` when a host criterion is handed over
-- `Track: Build` on rejected, when the change is at fault
-- `Track: Plan` on rejected, when the contract is at fault
+
+A rejection or `blocked` needs no `Track:` line.
 
 ## 6. Report
 
 - `success`: no finding is open. Deliverables: `verdict` = `.transit/verdict.md`, `gate-result` = `.transit/gate.md` (the gate writes it; never edit it), and `handover` if you wrote one. A success is refused unless your last gate run passed.
-- `rejected`: someone can fix it. One note per finding for the stage that must act, written so it can act on it alone.
-- `blocked`: only a person can decide. Say what.
+- `rejected`: the change is at fault, and the card goes back to Build. One note per finding, written so Build can act on it alone.
+- `blocked`: the contract is at fault, or only a person can decide. Say why; a person restarts the card at Plan when the contract must change.

@@ -26,7 +26,7 @@ STACK_SKIP_MARK='\[SKIP[A-Za-z -]*\]'
 stack_large() { [ -f "${1:-.}/Cargo.lock" ] && [ "$(grep -c '^name = ' "${1:-.}/Cargo.lock")" -gt "${RSDLC_SEED_MIN_PACKAGES:-300}" ]; }   # stack_large [folder]
 # A large workspace builds without debug info, or it outgrows the work folder of a capsule. board.sh calls this for the capsules' own cargo.
 stack_debuginfo() { if stack_large "${1:-.}"; then export CARGO_PROFILE_DEV_DEBUG="${RSDLC_DEBUGINFO:-0}" CARGO_PROFILE_TEST_DEBUG="${RSDLC_DEBUGINFO:-0}"; fi; }   # stack_debuginfo [folder]
-# Follow Nexus's rebase_on_start: it moves the branch but not the clone's origin/<trunk>.
+# Follow Nexus's rebase after a parent reset: it moves the branch but not the clone's origin/<trunk>.
 stack_follow_start_point() {
   local sp; sp="$(git rev-parse -q --verify refs/remotes/nexus-transit/start-point 2>/dev/null)" || return 0
   git merge-base --is-ancestor "origin/$STACK_TRUNK" "$sp" 2>/dev/null && git merge-base --is-ancestor "$sp" HEAD 2>/dev/null \

@@ -1,7 +1,6 @@
-// c4598692: two preset-runtime-rust-sdlc cards that both add a changelog entry run Build at once, and the trunk holds both
-// entries. The real Route and Guard scripts run on the boards of rustSdlcBoard.ts, with a `cargo` that does nothing.
-// The rebase alone is in transitPresets.rustSdlc.changelogRebase.test.ts, and Nexus's own before Build (S7) in
-// transitRun.rebaseOnStart.test.ts.
+// c4598692: two preset-runtime-rust-sdlc cards that both add a changelog entry pass the touch lock at once, and the trunk
+// holds both entries. The real Route and Guard scripts run on the boards of rustSdlcBoard.ts, with a `cargo` that does nothing.
+// The merge alone is in transitPresets.rustSdlc.changelogMerge.test.ts.
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -82,8 +81,9 @@ async function routed(w: World, cards: Card[], shared: string[]): Promise<string
 async function tickFromRoute(w: World, declared: string[][]) {
   const installed = parseYaml(fs.readFileSync(path.join(w.board, "preset.yaml"), "utf8")) as { touch_lock: { from: string; until?: string } };
   const project = makeRunProject({
-    stages: [{ name: "Route" }, { name: "Build" }, { name: "Observe", script: true }, { name: "Done", roster: null }],
-    touchLock: installed.touch_lock,
+    stages: [{ name: "Route" }, { name: "Sync" }, { name: "Build" }, { name: "Ship", script: true }, { name: "Done", roster: null }],
+    // Without pass_dependencies and stack, which need a merging stage and a queue.
+    touchLock: { from: installed.touch_lock.from, until: installed.touch_lock.until },
   });
   const board = await openBoard({ projectDir: project.dir });
   try {
@@ -103,14 +103,14 @@ async function tickFromRoute(w: World, declared: string[][]) {
 }
 
 describe("preset-runtime-rust-sdlc changelogs", { concurrency: 8 }, () => {
-test("S1: two cards that both add a changelog entry run Build at once, and the trunk holds both entries", async () => {
+test("S1: two cards that both add a changelog entry pass the lock at once, and the trunk holds both entries", async () => {
   const w = world("changelog-s1");
   startFrom(w, { [LOG]: OLD });
   const cards = twoCards(w);
   const declared = await routed(w, cards, []);
   assert.deepEqual(declared, [["src/mine.txt"], ["src/yours.txt"]]);
   const b = await tickFromRoute(w, declared);
-  assert.deepEqual(b.stages, ["Build", "Build"]);
+  assert.deepEqual(b.stages, ["Sync", "Sync"]);
   assert.equal(b.running, 2);
   assert.deepEqual(b.waits, []);
 
@@ -118,7 +118,7 @@ test("S1: two cards that both add a changelog entry run Build at once, and the t
     setVerifyDir(w, path.join(VERIFY, "s1"), c.clone);
     commit(c.clone, LOG, OLD.replace("- Old", `- Entry of card ${i + 1}.\n- Old`), `feat(c${i + 1}): entry`);
   }
-  // Card 1 is on the trunk before card 2 reaches Guard, which rebases it and keeps both entries.
+  // Card 1 is on the trunk before card 2 reaches Guard, which merges the trunk in and keeps both entries.
   for (const c of cards) {
     const r = await c.run("guard.sh");
     assert.equal(r.code, 0, r.err);
@@ -133,7 +133,7 @@ test("S2: two cards that share another file still wait for each other, on that f
   startFrom(w, { [LOG]: OLD });
   const declared = await routed(w, twoCards(w), ["src/shared.rs"]);
   const b = await tickFromRoute(w, declared);
-  assert.deepEqual(b.stages, ["Build", "Route"]);
+  assert.deepEqual(b.stages, ["Sync", "Route"]);
   assert.equal(b.running, 1);
   assert.ok(b.waits.length > 0);
   for (const e of b.waits) {
@@ -179,10 +179,11 @@ test("S5: a changelog line that trunk and the card both reworded is a conflict G
   const r = await bash([path.join(w.clone, ".transit", "guard.sh")], w.clone, { ...w.env, RSDLC_BOARD: w.board });
   assert.equal(r.code, 99, r.err);
   assert.match(w.notes().at(-1)!, /in: CHANGELOG\.md\. /);
-  assert.match(git(w.clone, ["show", `HEAD:${LOG}`]), /^<{7} [\s\S]*as trunk has it[\s\S]*^={7}$[\s\S]*as the card has it[\s\S]*^>{7} /m);
+  assert.equal(git(w.clone, ["rev-parse", "MERGE_HEAD"]), git(w.clone, ["rev-parse", "origin/main"]));
+  assert.match(inClone(w), /^<{7} [\s\S]*as the card has it[\s\S]*^={7}$[\s\S]*as trunk has it[\s\S]*^>{7} /m);
 });
 
-test("S6: Guard keeps both entries, the card's in its final wording, while a conflict in another file goes back to Build", async () => {
+test("S6: Guard stages both entries, the card's in its final wording, while a conflict in another file goes back to Build", async () => {
   const w = world("changelog-s6");
   startFrom(w, { [LOG]: OLD });
   planned(w, w.clone, null);
@@ -199,12 +200,11 @@ test("S6: Guard keeps both entries, the card's in its final wording, while a con
   const note = w.notes().at(-1)!;
   assert.match(note, /in: src\/shared\.txt\. /);
   assert.doesNotMatch(note, /CHANGELOG/);
-  const shared = git(w.clone, ["show", "HEAD:src/shared.txt"]);
-  assert.match(shared, /^<{7} [\s\S]*^trunk$[\s\S]*^={7}$[\s\S]*^card$[\s\S]*^>{7} /m);
-  const log = `${git(w.clone, ["show", `HEAD:${LOG}`])}\n`;
+  assert.match(inClone(w, "src/shared.txt"), /^<{7} [\s\S]*^card$[\s\S]*^={7}$[\s\S]*^trunk$[\s\S]*^>{7} /m);
+  const log = `${git(w.clone, ["show", `:${LOG}`])}\n`;
   assert.equal(log, OLD.replace("- Old", "- Trunk.\n- Card, final wording.\n- Old"));
   assert.equal(times(log, "first wording"), 0);
-  assert.equal(git(w.clone, ["status", "--porcelain"]), "");
-  assert.equal(inClone(w, ".git/info/attributes"), "# changelogs: begin\nCHANGELOG.md merge=union\n# changelogs: end\n");
+  assert.equal(git(w.clone, ["diff", "--name-only", "--diff-filter=U"]), "src/shared.txt");
+  assert.match(inClone(w, ".git/info/attributes"), /^# changelogs: begin\nCHANGELOG\.md merge=union\n\/\.config\/test-classes\.tsv merge=union\n/);
 });
 });

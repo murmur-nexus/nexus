@@ -31,7 +31,7 @@ A stage exists only where work truly changes hands. The skill's boundary reasons
 |---|---|---|---|
 | Intake | person | gate (3) | A person approves a card by moving it to Plan |
 | Plan | capsule `planner` | independence (2), loop target (4) | The contract, and a test for each lasting `keep` criterion that has none (section 0.16.0). Splits or asks. Light design only: at most 10 lines |
-| Route | script, confirm_check (`route.sh check`) | authority (1): trusted host code; gate (3): a split parent waits, a card is HELD behind another that expects to touch the same files | Rebase on trunk; lint the contract; red check; vendor the dependencies for the capsules; note when trunk changed files Plan read; create the children of a split; refuse a missing contract or one in a commit; seal the contract, the plan and Plan's tests; keep Plan's touch list on the host. The check holds the card while another running card expects to touch the same files and, when the hold ends, rebases it onto the trunk that now has that card. 0 tokens |
+| Route | script, confirm_check (`route.sh check`) | authority (1): trusted host code; gate (3): a split parent waits, a card is HELD behind another that expects to touch the same files | Merge the trunk in (rebase, before 0.33.0); lint the contract; red check; vendor the dependencies for the capsules; note when trunk changed files Plan read; create the children of a split; refuse a missing contract or one in a commit; seal the contract, the plan and Plan's tests; keep Plan's touch list on the host. The check holds the card while another running card expects to touch the same files and, when the hold ends, rebases it onto the trunk that now has that card. 0 tokens |
 | Build | capsule `builder` | authority (1): the only stage that writes code and cannot touch proofs; loop target (4) | Smallest change that makes the proofs pass; records what it ran |
 | Review | capsule `reviewer` | independence (2) | One step that reads the change and runs the contract. Deterministic checks first, then the real program on inputs the proofs miss, then the diff |
 | Host | person | gate (3) | Resting place for a card with a handed-over proof. Holds the command |
@@ -79,7 +79,7 @@ A rejected card carries one note per finding to Build. A card that comes back mu
 
 ## 7. Stale files
 
-Work rests on current main at three points. Clones start from origin's trunk on every card (`fetch: true`). Route rebases on main before sealing. Ship rebases before it re-verifies, and its confirm_check rebases and re-proves every two minutes while the change waits. `Plan` is a waiting stage (`deps_must_reach_terminal`) so a child is planned only after the card it depends on has merged. Evidence is kept short and out of git, so it cannot go stale in the repo. The only long-lived files in the repo are the tests, which run on every card. The contracts of merged cards are kept on the board (section 0.16.0).
+Work rests on current main at three points. Clones start from origin's trunk on every card (`fetch: true`). Route merges main in before sealing. Before 0.33.0, Ship rebased before it re-verified, its confirm_check rebased and re-proved every two minutes while the change waited, and `Plan` waited (`deps_must_reach_terminal`) for the card it depends on to merge. Since 0.33.0 neither holds. Evidence is kept short and out of git, so it cannot go stale in the repo. The only long-lived files in the repo are the tests, which run on every card. The contracts of merged cards are kept on the board (section 0.16.0).
 
 ## 8. Decisions taken where the brief was silent
 
@@ -140,7 +140,7 @@ Found while testing round 2, all fixed: a post-condition that demanded a `Split`
 | # | Gap or finding | Effect | What the board does |
 |---|---|---|---|
 | G29 | Every card in a small project edits the same two files (`src/cli.rs`, `src/main.rs`) | File-level overlap holds serialise the whole backlog | Accepted: serial is safe. A finer hold needs hunk-level knowledge, or Transit-level path locks (proposal P3) |
-| G30 | A clone is created when a card enters its first stage, not when it is dispatched | A card that waited (dependency, hold) plans and builds on old code, and the capsule cannot fetch | Route rebases and re-checks, notes the stale files, and re-plans only if the rebase conflicts or a proof stops failing; a hold ends with a rebase onto the new trunk |
+| G30 | A clone is created when a card enters its first stage, not when it is dispatched | A card that waited (dependency, hold) plans and builds on old code, and the capsule cannot fetch | Route rebases and re-checks, notes the stale files, and re-plans only if the rebase conflicts or a proof stops failing; a hold ends with a rebase onto the new trunk. Since 0.33.0 Route and Sync merge the trunk instead |
 | G31 | Transit tears down a clone only when git sees nothing untracked; coverage runs left `*.profraw` in the clone root | Five cards stalled at Done, each needing a person (found by the operator) | Route git-excludes `*.profraw`; the coverage run deletes strays |
 | G32 | A contained capsule cannot run `curl` (a snap wrapper) or create namespaces | A proof needing them cannot pass in a capsule | Plan tries any external program in its own shell and names such a proof `ns_`; the host runs it at Verify |
 | G33 | Coverage measured in a capsule leaves out the `ns_` proofs | A host floor would reject cards a capsule can do nothing about | Two floors: full (Verify) and capsule (Review); Observe raises both |
@@ -159,7 +159,7 @@ Version 0.3.0. Evidence and verdicts: `runtime-rust-sdlc-proof/test/REPORT.md`.
 | G14, G15, G17, G18 (re-plan a card after trunk moved: two commands, private-repo fetch, PR left open) | Closed by `nexus transit restart <card> Plan`, the private-repo fetch fix and Ship's `reverse` (it closes the PR). `board.sh replan` is gone |
 | G16, G31 (squash merge leaves unpushed commits and `.profraw`: a clone is kept at Done) | The platform now releases the clone at Done (seen: `workspace-released`) |
 | G27, G28 (no install form, no commit identity or co-author) | Closed by preset packages and the default `commit_identity`. `board.sh install`, `configure`, `board.conf` identity and the e-mail parameter are gone |
-| G29, G30 (file-level hold, a clone made when the card enters, not when it starts) | `touch_lock` and `touches_from` replace Route's hold; `rebase_on_start` replaces its release rebase. Seen on real cards: the lock held two of three overlapping cards and released when the first was sent back |
+| G29, G30 (file-level hold, a clone made when the card enters, not when it starts) | `touch_lock` and `touches_from` replace Route's hold; `rebase_on_start` replaces its release rebase (dropped in 0.33.0, where Sync merges the trunk). Seen on real cards: the lock held two of three overlapping cards and released when the first was sent back |
 | G24, G25, G26 (tool-github: `pr_view` 403, no identity, an abbreviated body) | `body_file` and `pr_edit` in 0.11.0 close G26; the pin is 0.11.0 and the rescue instructions use them |
 | Review's judge model | New: `model:` per executor and a branch stage. `Review.careful` runs opus; Plan chooses, Route may raise, Nexus routes (`to_chosen`), and Verify's seal hash covers plan.md so the builder cannot pick its judge |
 
@@ -677,16 +677,27 @@ A pull request waited for a person, or for GitHub and its CI, and Ship carried a
 | The check is the whole suite, offline | No CI stands behind it, so it cannot test only what the diff reaches |
 | The check takes a build slot, `land-<n>`, under a lock, and touches the checkout's files | Candidates run side by side, and a slot's build folder holds another candidate's build. Cargo rebuilds by modification time |
 | The check drops the board's git login and unsets the token's variable | It runs the project's tests, which have no business with either |
-| Guard signs off the branch, with `git commit-tree` | Signing before Verify keeps the commit that was verified the commit that lands. A rebase would drop a merge Build resolved |
-| Guard merges the trunk in when the branch holds a merge | The same reason: a rebase would drop the resolution |
+| Guard signs off the branch, with `git commit-tree`; with `signoff=true` a `prepare-commit-msg` hook also signs commits as they are made | Signing before Verify keeps the commit that was verified the commit that lands. A commit a dependency or origin holds is never rewritten |
+| Guard merges a trunk that moved | A rebase would drop a merge Build resolved, and rewrite commits another card may hold |
 | git's login is a credential helper in the board's environment, for origin's host only | The daemon's fetches and the queue's push need it, and no git config and no URL holds the token |
 | The environment comes before mur's config file | The person who starts the board can give it another token without editing a file. This is the reverse of mur's own order |
 | The preflight makes a dry-run push | It shows write access without creating a branch. It does not show branch rules, and the preflight says so |
 | No setting keeps the pull request | Two ways to land would need two sets of proofs and of documents. A project whose trunk requires a pull request cannot use the preset |
-| Plan still waits for a dependency to be Done | `stack_dependencies` and `merge_dependencies` are set, and stacking has no effect until that hold goes |
+| Plan does not wait for a dependency to be Done | It plans against the other card's request. Build starts from the other's pushed branch, so a chain of cards moves before its first one lands |
+| The touch lock runs from Sync to Ship, and stacks | Cards on the same files take turns while one is being written. Once it waits in the queue, the next builds on it instead of waiting for it to land |
+| No script rebases | A commit another card holds must keep its hash, or that card holds commits that can no longer land. A merge also keeps a resolved conflict resolved |
+| Sync is a script stage of its own | It brings the trunk in right before Build, after the card may have waited for the lock. It is the lock's first stage, so a plan never waits for one |
+| Build does not set `rebase_on_start` | It refuses a merge in progress, which Sync and Guard leave for Build, and it replays conflicts that were already resolved |
+| The seal is judged from the card's own commits, `git log --remerge-diff` without the trunk and the dependencies | A sealed file that the trunk or a dependency changed is not this card's change. A change the card hides in a merge commit is. `--remerge-diff` needs git 2.36 |
+| Route keeps Plan's changes to sealed files as a patch | A rebuild starts from the trunk without them. The gate applies the patch, so Build does not rewrite Plan's tests |
+| A contract at fault at Review is `blocked` | Going back to Plan takes every card stacked behind back to Plan, so a person decides |
+| `max_capsules` sets every stage's limit | One number to size against the host's memory |
+| `queue_order` is `longest_chain` | Among cards equally far along, the one that the most work waits behind goes first |
 
 Known limits:
 
+- Throughput and memory use are not measured on a real Rust project.
+- The limits of stacking are in the preset's `README.md`, under "Throughput".
 - A dry run does not show a rule that requires a pull request. The first landing then stops at Ship.
 - The merge commit the queue makes carries no sign-off.
 - The queue reads no `.git/info/attributes`, so two changelog entries at the same place conflict unless the project's committed `.gitattributes` says `merge=union`.

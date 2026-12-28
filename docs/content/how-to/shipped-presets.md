@@ -8,7 +8,7 @@ team of one: its `roster.yaml` has one member, the stage's capsule.
 | Preset | Stages | A card carries |
 |---|---|---|
 | `research` | Requests, Gather, Synthesize, Edit, Approve, Publish, Done. Ends with a published document | `question` |
-| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Guard, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to code on its trunk | `request`, `kind` and `commit_type` |
+| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Sync, Build, Review, Host, Guard, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to code on its trunk | `request`, `kind` and `commit_type` |
 
 preset-runtime-rust-sdlc's `README.md`, in its folder, says what each stage does.
 
@@ -97,6 +97,19 @@ A card that fails, or conflicts, goes back to Build. Two cards that add a change
 place conflict when the second one lands; a committed `.gitattributes` with `CHANGELOG.md merge=union`
 keeps both entries. The trunk must accept direct pushes: a project
 whose trunk requires a pull request cannot use this preset.
+
+### How cards run side by side
+
+Route and Sync are scripts that merge the trunk into the card's branch; neither rebases. A card builds
+on what the cards it depends on last pushed, without waiting for them to land. Cards that declare the
+same files take turns from Sync until Ship, and each builds on the one ahead of it.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `max_capsules` | 3 (1 to 64) | How many capsules run at once. With memory on `auto`, a larger number gives each one a smaller limit |
+| `queue_order` | `longest_chain` (or `furthest`) | [Which waiting card goes first](../reference/preset.md#which-waiting-card-goes-first-queue_order) |
+
+The preset's `README.md`, under "Throughput", lists what this costs and where it stops.
 
 ### The operator
 
@@ -194,7 +207,7 @@ written.
 ### Changelog files
 
 Several cards can add an entry to the same changelog at once. They do not wait for each other, and a
-rebase keeps every card's entry. `changelog_files` names the files this holds for, separated by
+merge in the card's clone keeps every card's entry. `changelog_files` names the files this holds for, separated by
 spaces:
 
 | `changelog_files` | Files |
@@ -207,8 +220,8 @@ spaces:
 nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set "changelog_files=CHANGES.md docs/NEWS.md"
 ```
 
-When two cards edit the same changelog line, that is a conflict as in any other file. Only the rebase
-right before Build keeps both wordings, and Build then checks its card's entry.
+When two cards edit the same changelog line, that is a conflict as in any other file. The merges in the
+card's clone keep both wordings, and Build then checks its card's entry.
 
 ### Extra programs
 

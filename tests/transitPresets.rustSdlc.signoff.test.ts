@@ -147,3 +147,54 @@ test("S8: signed commits become unsigned with the same trees, authors, dates and
   const body = `bash -c '. "$0"; echo "$GIT_CONFIG_COUNT $GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1 $(git config user.name) $(git config commit.gpgsign)"' "${LIB}"`;
   assert.equal(sh(clone, body, env).out, "2 commit.gpgsign=false Kept false\n");
 });
+
+/** The hook as installed, with what rs_note would write on the card printed instead. */
+const hooked = (cwd: string, signoff = "on") => sh(cwd, "rs_note() { echo \"NOTE $*\"; }; rs_signoff_hook", { SIGNOFF: signoff });
+const hookFile = (clone: string): string => path.join(clone, ".git", "hooks", "prepare-commit-msg");
+const body = (clone: string): string => git(clone, ["log", "-1", "--format=%B"]);
+
+test("the hook signs a commit and a merge off as they are made, once, so rs_sign_branch makes none again", () => {
+  const { origin, clone, dir } = setup("hook");
+  assert.equal(hooked(clone).code, 0);
+  assert.equal(hooked(clone).code, 0);
+  const env = { ...ENV, GIT_AUTHOR_NAME: "A", GIT_AUTHOR_EMAIL: "a@x" };
+  fs.writeFileSync(path.join(clone, "f1.txt"), "1\n");
+  git(clone, ["add", "f1.txt"]);
+  git(clone, ["commit", "-q", "-m", "one"], env);
+  moveTrunk(origin, dir, "other.txt");
+  git(clone, ["fetch", "-q"]);
+  git(clone, ["merge", "-q", "--no-edit", "--no-verify", "origin/main"], env);
+  assert.deepEqual(signoffs(clone).map((c) => c.by), [["A <a@x>"], ["A <a@x>"]]);
+  git(clone, ["commit", "-q", "--amend", "--no-edit"], env);
+  assert.equal(body(clone).split("Signed-off-by").length, 2);
+
+  const head = git(clone, ["rev-parse", "HEAD"]);
+  assert.equal(sh(clone, "rs_sign_branch").code, 0);
+  assert.equal(git(clone, ["rev-parse", "HEAD"]), head);
+});
+
+test("with signoff off the hook is removed, and a hook that is not the board's is left alone with a note", () => {
+  const { clone } = setup("hook-other");
+  assert.equal(hooked(clone).code, 0);
+  assert.ok(fs.existsSync(hookFile(clone)));
+  assert.deepEqual(hooked(clone, "off"), { code: 0, out: "" });
+  assert.equal(fs.existsSync(hookFile(clone)), false);
+
+  fs.writeFileSync(hookFile(clone), "#!/bin/sh\n# the project's own\n", { mode: 0o755 });
+  for (const signoff of ["on", "off"]) {
+    const r = hooked(clone, signoff);
+    assert.equal(r.code, 0);
+    assert.equal(/NOTE .*left alone/.test(r.out), signoff === "on", r.out);
+    assert.match(fs.readFileSync(hookFile(clone), "utf8"), /the project's own/);
+  }
+});
+
+test("rs_sign_branch never makes a dependency's commit again", () => {
+  const { clone } = setup("dependency");
+  const theirs = commit(clone, B, "dep.txt", "dep\n");
+  git(clone, ["update-ref", `refs/remotes/nexus-transit/dependency/${theirs}`, theirs]);
+  commit(clone, A, "mine.txt", "mine\n");
+  assert.equal(sh(clone, "rs_sign_branch").code, 0);
+  assert.equal(git(clone, ["rev-parse", "HEAD^"]), theirs);
+  assert.deepEqual(signoffs(clone).map((c) => c.by), [[], ["A <a@x>"]]);
+});

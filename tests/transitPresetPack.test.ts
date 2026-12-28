@@ -307,7 +307,7 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   assert.deepEqual(stages.map((s) => s.name), preset.stages.map((s) => s.name));
   assert.deepEqual(
     stages.map((s) => s.kind),
-    ["person", "roster", "script", "roster", "roster", "person", "script", "roster", "merge_queue", "script", "resting"],
+    ["person", "roster", "script", "script", "roster", "roster", "person", "script", "roster", "merge_queue", "script", "resting"],
   );
   const refs = stages.flatMap((s) => [s, ...s.tracks]);
   assert.deepEqual([...new Set(refs.flatMap((r) => (r.roster === null ? [] : [r.roster])))].sort(), doc.rosters.map((r: { path: string }) => r.path));

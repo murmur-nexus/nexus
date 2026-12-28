@@ -1,8 +1,15 @@
-diff --git a/tests/e2e_demo.rs b/tests/e2e_demo.rs
---- a/tests/e2e_demo.rs
-+++ b/tests/e2e_demo.rs
-@@ -8,3 +8,4 @@ fn prints_demo() {
-     assert!(o.status.success());
-     assert_eq!(stdout(&o), "demo\n");
- }
-+// tightened after Review's rejection
+diff --git a/tests/e2e_demo_strict.rs b/tests/e2e_demo_strict.rs
+new file mode 100644
+--- /dev/null
++++ b/tests/e2e_demo_strict.rs
+@@ -0,0 +1,10 @@
++// The tighter proof, in a file of its own: nothing else lands it on the trunk first.
++mod common;
++use common::*;
++
++#[test]
++fn demo_writes_no_error() {
++    let o = run(&["--demo"], None);
++    assert!(o.status.success());
++    assert!(o.stderr.is_empty());
++}

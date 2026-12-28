@@ -83,7 +83,7 @@ test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders 
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
   assert.equal(fs.existsSync(path.join(transit, "capsules", "set1-process")), false);
   assert.equal(fs.existsSync(path.join(transit, "proving")), false);
-  assert.match(r.out, /^ {2}not placed proving\/ \(153 files\): placed only when proving is true$/m);
+  assert.match(r.out, /^ {2}not placed proving\/ \(154 files\): placed only when proving is true$/m);
   assert.match(r.out, /^ {2}not placed capsules\/set1-process\/ \(12 files\): placed only when install_set1_process is true$/m);
   assert.doesNotMatch(r.out, /not placed capsules\/set2-http/);
 
@@ -262,14 +262,14 @@ test("S7: the package declares every parameter with a question, and carries no i
   assert.doesNotMatch(board, /cmd_install|cmd_configure/);
 });
 
-test("1d394d04: --set proving=true places the 153 files of the proving kit", async () => {
+test("1d394d04: --set proving=true places the 154 files of the proving kit", async () => {
   const project = path.join(TMP, "with-kit");
   fs.mkdirSync(project);
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, proving: "true" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
   const transit = path.join(project, ".nexus", "transit");
-  assert.equal(walk(path.join(transit, "proving")).length, 153);
+  assert.equal(walk(path.join(transit, "proving")).length, 154);
   assert.doesNotMatch(r.out, /not placed proving/);
   // ec4ba9a4: both manifest sets are placed by default.
   assert.doesNotMatch(r.out, /not placed capsules\//);
