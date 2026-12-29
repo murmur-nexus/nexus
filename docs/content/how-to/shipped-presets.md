@@ -110,7 +110,7 @@ same files take turns from Sync until Ship, and each builds on the one ahead of 
 |---|---|---|
 | `max_capsules` | 3 (1 to 64) | How many capsules run at once. With memory on `auto`, a larger number gives each one a smaller limit |
 | `queue_order` | `longest_chain` (or `furthest`) | [Which waiting card goes first](../reference/preset.md#which-waiting-card-goes-first-queue_order) |
-| `max_resets` | 5 (1 to 20) | How many times a card may be sent back because a card it depends on moved back, before it waits for a person. Rebuilds have the same limit, counted apart |
+| `max_resets` | 5 (1 to 20) | How many times a card may be sent back because a card it depends on moved back, before it waits for a person. It also limits, counted apart, how often a card is built again when a dependency's commits can no longer land |
 
 The preset's `README.md`, under "Throughput", lists what this costs and where it stops.
 

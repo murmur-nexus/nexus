@@ -79,7 +79,7 @@ builds on what the other last pushed, without waiting for it to land.
 |---|---|---|
 | `max_capsules` | 3 (1 to 64) | How many capsules run at once. Build, Review and Verify may each use all of them |
 | `queue_order` | `longest_chain` | Which waiting card goes first. Both values take the card furthest along; `longest_chain` then takes the one with the longest line of cards depending on it |
-| `max_resets` | 5 (1 to 20) | How many times a card may be sent back because a card it depends on moved back. The next time, it waits for a person |
+| `max_resets` | 5 (1 to 20) | How many times a card may be sent back because a card it depends on moved back, counted over its whole life. The next time, it waits for a person |
 
 `--set queue_order=furthest` gives back the order by stage, position and number alone, which pays no
 attention to the cards waiting behind a card.
@@ -108,8 +108,8 @@ Limits:
   stop while the card ahead still has a try left.
 - A card that stops with `this is reset 6 and max_resets is 5` was sent back because a card it depends
   on changed again and again. Look at that card first.
-- `max_visits` still applies (Plan 5, Build 6, Verify 6), so with `max_resets` above 5 one of these can
-  stop the card first.
+- `max_visits` still applies (Plan 5, Build 6, Verify 6). Resets and the queue's rejections both count
+  toward it, so it can stop a card before `max_resets` does, above all with `max_resets` above 5.
 - The queue runs the whole suite for each candidate: `queue_depth` cards cost that many builds at once.
 - A card sent back to Plan takes the cards behind it back to Plan.
 - A rebuilt card stalls at Guard when a dependency or the trunk changed the same sealed test file.

@@ -3,7 +3,7 @@
 ## 0.34.2
 
 - **A new setting, `max_resets`** (5, 1 to 20): how many times a card may be sent back because a card it depends on moved back, before it waits for a person. It was fixed at 3. The same number limits how often a card is built again when that card's commits can no longer land; rebuilds are counted apart.
-- **5 comes from one proving round.** Its 12 cards had 17 resets. Three went past the limit of 3, on two cards: one at its 4th reset, the other at its 4th and 5th. Each time a person sent the card on with nothing wrong in the card itself, and both cards finished.
+- **5 comes from one proving round.** Its 12 cards had 17 resets. Three went past the limit of 3, on two cards: one at its 4th reset, the other at its 4th and 5th. Each time the board stopped and asked for a person, the operator capsule sent the card on with nothing wrong in the card itself, and both cards finished.
 - **A card stopped by a reset past the limit** was sent back because a card it depends on changed again and again. Look at that card first.
 - **Upgrading:**
   - Install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
