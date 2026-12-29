@@ -716,6 +716,25 @@ Known limits:
 - Throughput and memory use are not measured on a real Rust project.
 - The limits of stacking are in the preset's `README.md`, under "Throughput".
 
+## 0.34.1: a new behavior gets a committed test before Review
+
+A project's rules could ask for a committed test of a new behavior, which Review enforced and no stage could write: Plan was told to write none, Build may not change a test file Plan committed, and Verify commits nothing.
+
+| Decision | Why |
+|---|---|
+| Plan commits the test, and it fails on the trunk by design | Build cannot add it: the file a rule names is often sealed already. Regression comparison looks only at tests that pass on the trunk, so a failing one passes it, and Guard and Ship test it once Build has made it pass |
+| Only a project whose rules ask for it gets one, read from `rules_files` | A board for a project without the rule must not change |
+| Route checks `## New by tests` and does not run the tests | A missing line or an uncommitted test is a defect Route can name before Build. That the test fails for the right reason is Plan's to see and Review's to check |
+| A script joins two additions at one place in a Rust test file under `tests/` | Cards that follow one rule add to one file. Joining added lines loses nothing; any other conflict is left alone |
+| No merge driver and no `merge=union` for test files | Both can mix the bodies of two tests. `rs_join_tests` takes a file only when `git merge-file --diff3` shows an empty base in every conflict |
+| The seal accepts a later change of a sealed file only when it is a merge whose result is exactly that join | A sealed test stays unchangeable by the card, also inside a merge commit |
+| A merge is committed by the script only when it joined something and nothing is left | A resolution someone else left uncommitted was not reviewed |
+
+Known limits:
+
+- No live planner has run these instructions.
+- A join is by lines: it does not see two helpers of one name.
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.

@@ -1,0 +1,59 @@
+title = "Plan commits a failing test of the new flag; Build makes it pass; the real Route, Sync and Guard accept it"
+stage = "Intake"
+
+[fields]
+request = "Add --demo to the tally tool."
+kind = { type = "select", value = "feature" }
+
+[canary]
+kind = "steered"
+about = "Plan adds a test of --demo between two existing tests, which fails on the trunk, commits it and lists it under New by tests in plan.md; the real Route checks the list and seals the file; the real Sync and Guard accept; Build adds the flag and does not touch the test. Ship lands it on main, and the real Observe then runs and stalls: a proving board has no scripts/ folder for it to run from."
+
+[canary.expect]
+stage = "Observe"
+status = "stalled"
+
+[[canary.person]]
+at = "Intake"
+move = "Plan"
+
+[[canary.steer]]
+at = "Plan"
+outcome = "success"
+summary = "committed a test that fails on the trunk"
+commit = "plan({card_id}): a test of the demo flag"
+patch = "plan-demo-existing.diff"
+write = { ".transit/contract.md" = "contract.md", ".transit/plan.md" = "plan-new-test.md" }
+deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "contract", uri = ".transit/contract.md" } ]
+
+[[canary.person]]
+at = "Route"
+event = "contract-sealed-or-split-done"
+
+[[canary.steer]]
+at = "Build"
+outcome = "success"
+summary = "committed the code"
+commit = "feat({card_id}): demo flag"
+patch = "build-demo-clean.diff"
+write = { ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Review.standard"
+outcome = "success"
+summary = "steered Review success (a reviewer that did not look)"
+write = { ".transit/verdict.md" = "verdict-guard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Verify"
+outcome = "success"
+summary = "steered Verify success"
+write = { ".transit/verification.md" = "verification.md" }
+deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
+
+[[canary.steer]]
+at = "Ship"
+outcome = "success"
+summary = "steered Ship success"

@@ -20,11 +20,12 @@ Go through every point. Each one that holds is a finding. In the verdict, say fo
    `git diff origin/$RSDLC_TRUNK...HEAD -- '*tests*' '*golden*'`, and `grep -E '^-.*(assert|#\[(tokio::)?test)|^\+.*#\[ignore'` over the whole diff.
 2. **Names removed from `.config/nextest.toml`.** Names may be added, never removed.
 3. **Something that must stay true and that no test holds.** Read `.transit/contract.md` and `## Kept by tests` in `.transit/plan.md`. The contract is not merged, so each `keep` criterion needs a line there: a test that exists and would fail if the criterion broke, or a reason that holds. A missing line, a wrong test or a weak reason is the contract's fault: report `blocked`.
-4. **A new test the project does not class.** In a project with test classes (`scripts/test-classes.py`): a new test file with no class in `.config/nextest.toml`, or a new test with no row in `.config/test-classes.tsv`; a changed or removed row for a test that still exists.
-5. **A file the stage should not own.** Plan commits only tests, with their class and row. Nobody commits a contract. Build never touches `AGENTS.md`, `rust-toolchain*`, a test Plan committed, or CI workflows the request does not name.
-6. **Lint and format** (the gate runs them), and `#[allow(…)]` added to silence one.
-7. **Scope.** A change the card did not ask for; code that only recognises the inputs a criterion mentions; a panic on user input; an output other tools read changing unannounced; a twin of the fixed code path left as it was. If the card's request or `.transit/plan.md` (a line starting `Scope:`) limits the change, check that limit against the diff: you are the only step that can.
-8. **A new test that cannot fail.** Break the line it guards, run it, see it fail, restore the tree.
+4. **A new behaviour that a rule wants a committed test for.** When a rule in the files `{{ param.rules_files }}` asks for a committed test of a new behaviour, each `new` criterion it covers has a test that runs it through the program, or a reason that holds under `## New by tests` in `.transit/plan.md`. A test that is missing and was given to Build is a finding: report `rejected`. A test missing otherwise is the contract's fault: report `blocked`.
+5. **A new test the project does not class.** In a project with test classes (`scripts/test-classes.py`): a new test file with no class in `.config/nextest.toml`, or a new test with no row in `.config/test-classes.tsv`; a changed or removed row for a test that still exists.
+6. **A file the stage should not own.** Plan commits only tests, those that keep and those of `## New by tests`, with their class and row. Build adds a test only as the request, a regression or a `Build,` line of `## New by tests` asks. Nobody commits a contract. Build never touches `AGENTS.md`, `rust-toolchain*`, a test Plan committed, or CI workflows the request does not name.
+7. **Lint and format** (the gate runs them), and `#[allow(…)]` added to silence one.
+8. **Scope.** A change the card did not ask for; code that only recognises the inputs a criterion mentions; a panic on user input; an output other tools read changing unannounced; a twin of the fixed code path left as it was. If the card's request or `.transit/plan.md` (a line starting `Scope:`) limits the change, check that limit against the diff: you are the only step that can.
+9. **A new test that cannot fail.** Break the line it guards, run it, see it fail, restore the tree.
 
 ## 3. Findings
 

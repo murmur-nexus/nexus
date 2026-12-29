@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.34.0
+# preset-runtime-rust-sdlc 0.34.1
 
 A Transit board that takes one change to a Rust command line project from request to code on the trunk. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -50,6 +50,25 @@ them. When one needs a program no capsule has, such as `node` or `npm`, Plan giv
 a person runs it at Host and records the output, and Verify judges that record. The board reads no CI,
 so Route sends a criterion of the kind `ci` back to Plan.
 
+## Tests of new behavior
+
+A project's rules can ask for a committed test of each new behavior, such as "A command line behavior
+needs a test in `tests/cli.rs`". Plan reads the files `rules_files` names, those that exist. When a
+rule there asks for such a test, a card reaches Review with it on its branch:
+
+- Plan writes a test for each `new` criterion the rule covers, sees it fail on the trunk, commits it
+  and lists it in `plan.md` under `## New by tests`.
+- Route checks the list and seals the files. A listed test no commit holds, or a criterion with no
+  line, sends the card back to Plan.
+- Build makes the test pass and cannot change it. A test the rule wants inside `src/` is Build's to
+  write.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `rules_files` | `AGENTS.md CONTRIBUTING.md` | The files that hold the project's rules for contributors, separated by spaces |
+
+A project whose rules ask for no such test sees no change.
+
 ## Throughput
 
 Cards that declare the same files take turns from Sync until Ship. Once the card ahead waits in Ship's
@@ -76,8 +95,9 @@ merge the trunk, and Build's merge also takes what each dependency last pushed.
 | Found by Sync | The merge is left in progress, and Build finishes it. A `proof-gap` card skips Build, so Sync drops the merge and the card goes back to Plan |
 | Found by Guard | The merge is left in progress and the card goes back to Build |
 | Found by Route | Route drops the merge and goes on without the trunk's new commits |
-| In a file only Plan writes, found by Sync or Route | The card goes back to Plan |
-| In a file only Plan writes, found by Guard | The card stalls at Guard |
+| Tests both sides added at one place in a Rust test file under `tests/` | Both are kept, and the merge goes on |
+| Any other, in a file only Plan writes, found by Sync or Route | The card goes back to Plan |
+| Any other, in a file only Plan writes, found by Guard | The card stalls at Guard |
 
 Limits:
 
@@ -92,6 +112,9 @@ Limits:
 - A `proof-gap` card should not depend on a card that has not landed.
 - When Sync or Route sends a card to Plan for a conflict and the new plan edits the same lines, the
   conflict comes back. After three times from Sync, the card waits for a person.
+- Only added lines are joined. A test file both cards created, or a line both changed, still sends the
+  card back to Plan or stalls it at Guard.
+- A join is by lines: two helpers of one name in one file do not compile, and Build reports `blocked`.
 
 ## Publishing straight to main
 

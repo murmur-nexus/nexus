@@ -68,7 +68,7 @@ sets are installed (`install_set1_process` and `install_set2_http`, both by defa
 capsule's CPU and memory, the rustup, cargo, vendor and verify folders, how many cards the merge queue
 tests at once (`queue_depth`) and how long one test may run (`land_timeout_secs`), how many capsules run
 at once (`max_capsules`), which waiting card goes first (`queue_order`), the trunk branch, the
-changelog files (`changelog_files`), coverage, and the extra programs the project's tests run
+changelog files (`changelog_files`), the files that hold the project's rules (`rules_files`), coverage, and the extra programs the project's tests run
 (`extra_programs`). At a
 terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
 every default. The trunk defaults to the head branch of the project's `origin`:
@@ -139,8 +139,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.34.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.34.0 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.34.1.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.34.1 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
@@ -223,6 +223,17 @@ nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <proje
 
 When two cards edit the same changelog line, that is a conflict as in any other file. The merges in the
 card's clone keep both wordings, and Build then checks its card's entry.
+
+### Tests of new behavior
+
+`rules_files` names the files that hold the project's rules for contributors, separated by spaces. The
+default is `AGENTS.md CONTRIBUTING.md`, and a file that does not exist is skipped. When a rule there asks
+for a committed test of a new behavior, Plan commits one that fails on the trunk, and Build makes it
+pass without changing it. A project whose rules ask for no such test sees no change.
+
+```bash
+nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set "rules_files=AGENTS.md docs/TESTING.md"
+```
 
 ### Extra programs
 

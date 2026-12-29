@@ -126,6 +126,8 @@ dead="$(printf '%s\n' "$guards" | sed -n 's/^none //p' | tr '\n' ';')"
 [ -z "$dead" ] || refuse "These test (guard) commands run no test on $STACK_TRUNK: $dead Name tests that exist; cargo nextest list shows which binary holds a module."
 ref="$(rs_rows "$RS_CONTRACT" | awk -F'|' '$2 == "ci" { printf "%s is a ci criterion: this board reads no CI, make the criterion host or find another way to run it. ", $1 }')"
 [ -z "$ref" ] || refuse "$ref"
+wrong="$(rs_new_by_tests .transit/plan.md "$RS_CONTRACT")"
+[ -z "$wrong" ] || refuse "$(tr '\n' ' ' <<< "$wrong")The section ## New by tests of .transit/plan.md holds 'Rule: <file>: \"<the rule>\"' and one line for each new criterion: '- C1: <file>::<test> (fails on trunk)' for a test you committed, '- C1: Build, <file>::<test>' for a test inside src/, or '- C1: no test, because <why>'."
 
 seeded="$(stack_seed_build_cache)"; [ -n "$seeded" ] && rs_note "Route: capsule build cache: $seeded"
 

@@ -1,0 +1,18 @@
+diff --git a/tests/e2e_baseline.rs b/tests/e2e_baseline.rs
+index d5721ee..4e99df9 100644
+--- a/tests/e2e_baseline.rs
++++ b/tests/e2e_baseline.rs
+@@ -9,6 +9,13 @@ fn version_output_matches_golden() {
+     assert_eq!(stdout(&o), golden("version.txt"));
+ }
+ 
++#[test]
++fn demo_prints_demo() {
++    let o = run(&["--demo"], None);
++    assert!(o.status.success());
++    assert_eq!(stdout(&o), "demo\n");
++}
++
+ #[test]
+ fn counts_stdin_lines_words_bytes() {
+     let o = run(&[], Some("one two\nthree\n"));
