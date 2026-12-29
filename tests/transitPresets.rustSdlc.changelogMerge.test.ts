@@ -1,4 +1,4 @@
-// c4598692: rs_rebase of preset-runtime-rust-sdlc's lib.sh, run alone on a card's clone: a changelog both sides added to holds every
+// c4598692: rs_merge_trunk of preset-runtime-rust-sdlc's lib.sh, run alone on a card's clone: a changelog both sides added to holds every
 // entry under its own heading, and any other change to it conflicts. transitPresets.rustSdlc.changelog.test.ts runs the scripts
 // that call it.
 import { after, test } from "node:test";
@@ -20,14 +20,14 @@ interface Ran {
   err: string;
 }
 interface Clone extends Repos {
-  /** Runs `body` in the clone with the package's lib.sh sourced, as Route and Guard source it. */
+  /** Runs `body` in the clone with the package's lib.sh sourced, as Route, Sync and Guard source it. */
   lib(body: string): Promise<Ran>;
   head(): string;
 }
 
 /**
  * A bare origin and the card's clone one commit ahead of it, with the package's lib.sh and the file
- * it sources in .transit/. There is no board.conf, which lib.sh then does without: the one setting rs_rebase reads comes from
+ * it sources in .transit/. There is no board.conf, which lib.sh then does without: the one setting rs_merge_trunk reads comes from
  * the environment. transitPresets.rustSdlc.test.ts checks the line the install writes for it.
  */
 function repos(): Clone {
@@ -62,19 +62,19 @@ function repos(): Clone {
   };
 }
 
-/** rs_rebase onto origin's main as it is now. */
-const rebase = (w: Clone, options = ""): Promise<Ran> => w.lib(`rs_fetch_trunk && rs_rebase ${options}`);
+/** rs_merge_trunk of origin's main as it is now. */
+const merge = (w: Clone, options = ""): Promise<Ran> => w.lib(`rs_fetch_trunk && rs_merge_trunk ${options}`);
 
 let shared: { w: Clone; main: string; head: string } | undefined;
 /** The one clone of these tests, set back to its start. They run one after another. */
-function rebaseWorld(): Clone {
+function mergeWorld(): Clone {
   if (shared === undefined) {
     const w = repos();
     shared = { w, main: git(w.origin, ["rev-parse", "main"]), head: w.head() };
   }
   const { w, main, head } = shared;
   git(w.origin, ["update-ref", "refs/heads/main", main]);
-  if (fs.existsSync(path.join(w.clone, ".git", "rebase-merge"))) git(w.clone, ["rebase", "--abort"]);
+  if (fs.existsSync(path.join(w.clone, ".git", "MERGE_HEAD"))) git(w.clone, ["merge", "--abort"]);
   git(w.clone, ["reset", "-q", "--hard", head]);
   fs.rmSync(path.join(w.clone, ".git", "info", "attributes"), { force: true });
   return w;
@@ -168,48 +168,51 @@ const SHAPES: { name: string; base: string | null; trunk: string; card: string[]
 
 for (const s of SHAPES) {
   test(`S4: both sides' entries stand under their own headings: ${s.name}`, async () => {
-    const w = rebaseWorld();
+    const w = mergeWorld();
     if (s.base !== null) startFrom(w, { [LOG]: s.base });
     s.card.forEach((text, n) => commit(w.clone, LOG, text, `card ${n}`));
     pushTrunk(w, { [LOG]: s.trunk });
-    const r = await rebase(w);
+    const card = w.head();
+    const r = await merge(w);
     assert.equal(r.code, 0, r.err);
     assert.equal(inClone(w), s.want);
     assert.equal(git(w.clone, ["show", `HEAD:${LOG}`]), s.want.trimEnd());
     assert.equal(git(w.clone, ["status", "--porcelain"]), "");
     assert.doesNotMatch(inClone(w), MARKER);
     git(w.clone, ["merge-base", "--is-ancestor", "origin/main", "HEAD"]);
+    git(w.clone, ["merge-base", "--is-ancestor", card, "HEAD"]);   // merged, never replayed
     assert.equal(inClone(w, "src/mine.txt"), "mine\n");
   });
 }
 
 test("S5: an entry added where the other side removed one, a renamed changelog and one that is not text are conflicts too", async () => {
-  const removed = rebaseWorld();
+  const removed = mergeWorld();
   startFrom(removed, { [LOG]: OLD });
   commit(removed.clone, LOG, OLD.replace("- Old", "- Card.\n- Old"));
   pushTrunk(removed, { [LOG]: OLD.replace("- Old entry.\n", "") });
-  assert.equal((await rebase(removed)).code, 1);
+  assert.equal((await merge(removed)).code, 1);
 
-  const renamed = rebaseWorld();
+  const renamed = mergeWorld();
   startFrom(renamed, { [LOG]: OLD });
   fs.mkdirSync(path.join(renamed.clone, "docs"));
   git(renamed.clone, ["mv", LOG, "docs/CHANGELOG.md"]);
   commit(renamed.clone, "docs/CHANGELOG.md", OLD.replace("Old entry", "Old entry, as the card has it"));
   pushTrunk(renamed, { [LOG]: OLD.replace("Old entry", "Old entry, as trunk has it") });
-  assert.equal((await rebase(renamed)).code, 1);
+  assert.equal((await merge(renamed)).code, 1);
 
-  const binary = rebaseWorld();
+  const binary = mergeWorld();
   startFrom(binary, { [LOG]: Buffer.from("a\0\n") });
   commit(binary.clone, LOG, "a\0\ncard\n");
   pushTrunk(binary, { [LOG]: Buffer.from("a\0\ntrunk\n") });
-  assert.equal((await rebase(binary)).code, 1);
+  assert.equal((await merge(binary)).code, 1);
 });
 
 test("S3: the attributes step gives the same file each time and keeps the lines it did not write", async () => {
-  const w = rebaseWorld();
+  const w = mergeWorld();
   const file = path.join(w.clone, ".git", "info", "attributes");
   fs.writeFileSync(file, "*.lock -diff");   // no newline at the end
-  const want = "*.lock -diff\n# changelogs: begin\nCHANGES.md merge=union\ndocs/NEWS.md merge=union\n# changelogs: end\n";
+  const always = "/.config/test-classes.tsv merge=union\n/tests/*/main.rs merge=union\n/crates/*/tests/*/main.rs merge=union\n";
+  const want = `*.lock -diff\n# changelogs: begin\nCHANGES.md merge=union\ndocs/NEWS.md merge=union\n${always}# changelogs: end\n`;
   for (let i = 0; i < 2; i++) {
     const r = await w.lib("rs_changelog_attributes CHANGES.md docs/NEWS.md");
     assert.equal(r.code, 0, r.err);
@@ -217,8 +220,8 @@ test("S3: the attributes step gives the same file each time and keeps the lines 
   }
 });
 
-test("S4: uncommitted work comes through Route's rebase uncommitted, and a card with no commits stays on trunk's own tip", async () => {
-  const w = rebaseWorld();
+test("S4: uncommitted work comes through Route's merge uncommitted, and a card with no commits is fast-forwarded to trunk's own tip", async () => {
+  const w = mergeWorld();
   startFrom(w, { [LOG]: OLD });
   commit(w.clone, LOG, OLD.replace("- Old", "- First.\n- Old"));
   commit(w.clone, LOG, OLD.replace("- Old", "- Final.\n- Old"));
@@ -226,14 +229,14 @@ test("S4: uncommitted work comes through Route's rebase uncommitted, and a card 
   git(w.clone, ["add", "src/staged.txt"]);
   fs.writeFileSync(path.join(w.clone, "src/mine.txt"), "edited\n");
   pushTrunk(w, { [LOG]: OLD.replace("- Old", "- Trunk.\n- Old") });
-  const r = await rebase(w, "--autostash");
+  const before = git(w.clone, ["rev-parse", "origin/main"]);
+  const r = await merge(w, "--autostash");
   assert.equal(r.code, 0, r.err);
   assert.equal(inClone(w), OLD.replace("- Old", "- Trunk.\n- Final.\n- Old"));
   assert.deepEqual(git(w.clone, ["diff", "--name-only", "HEAD"]).split("\n").sort(), ["src/mine.txt", "src/staged.txt"]);
   assert.equal(inClone(w, "src/mine.txt"), "edited\n");
 
-  git(w.clone, ["reset", "-q", "--hard", "origin/main"]);
-  const tip = w.head();
-  assert.equal((await w.lib("rs_changelog_keep")).code, 0);
-  assert.equal(w.head(), tip);
+  git(w.clone, ["reset", "-q", "--hard", before]);
+  assert.equal((await merge(w)).code, 0);
+  assert.equal(w.head(), git(w.clone, ["rev-parse", "origin/main"]));
 });

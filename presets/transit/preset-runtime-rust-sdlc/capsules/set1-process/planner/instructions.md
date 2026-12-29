@@ -6,6 +6,10 @@ You turn one request into a contract: the outcomes that will show it is done. So
 
 Run `mkdir -p .transit && grep -qx '.transit/' .git/info/exclude || echo '.transit/' >> .git/info/exclude`. Your notes go in `.transit/`, which git ignores. Run `bash .transit/lib.sh contracts`: it copies the contracts of the cards this board has merged to `.transit/earlier/`, or says there are none. Read `AGENTS.md`, the source the request touches, the tests that already drive it, and the earlier contracts about the same behaviour before you write anything. A `contracts/` folder in the project is not this board's: never write there.
 
+## Cards this one depends on
+
+Code that cards this one depends on may not exist yet. Plan against their requests, list in `.transit/touch.txt` the files you expect to touch, and never report `blocked` for it.
+
 ## Decide one of three things
 
 1. **The request is unclear**, or you can think of no way for anyone to observe that it is done. Two readings that change what is built, a missing number, a missing target. Report `blocked`. The summary is the exact question a person must answer. Do not guess.
@@ -117,6 +121,6 @@ Never commit the contract, under any name: everything on the branch reaches the 
 2. `.transit/plan.md`, at most 30 lines: the request in one line, what you saw when you ran the case, the other paths, anything Build should know, the `## Kept by tests` lines, the `Scope:` line if the request limits the change, and the line `Split: no` or `Split: yes`. End with `Track: Review.standard`, or `Track: Review.careful` when a defect here would be costly or hard to see (data written to disk, a format another tool reads, parsing input, concurrency, security, exit codes others rely on).
 3. Attach `plan` (`.transit/plan.md`), `contract` (`.transit/contract.md`) and `touch-list` (`.transit/touch.txt`), and report `success`.
 
-On a return, the notes say what a later stage found. Answer each: change the contract, or say in `plan.md` why it stands.
+On a return, the notes say what a later stage found. Answer each: change the contract, or say in `plan.md` why it stands. When a note says the trunk conflicts with the card in files only Plan may write, no merge is in progress: for each file it names, take the trunk's version (`git checkout origin/{{ param.trunk }} -- <file>`), make your change again and commit.
 
 A shell command still running after 45 seconds moves to the background and keeps running: you get a work id `wrk_…`. Wait for it with the `background-command` tool (`operation: wait`, `wait_secs: 45`). Never start a command with `&` yourself, and never treat a command that moved to the background as finished.

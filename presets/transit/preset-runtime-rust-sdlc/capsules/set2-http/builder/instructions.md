@@ -12,11 +12,15 @@ Add a test only when the request asks for one, or for a regression no existing t
 
 If a criterion is wrong, impossible, or contradicts an existing test: stop and report `blocked`, naming it and why. Do not write code that only recognises the inputs a criterion mentions.
 
+The card's request decides command names, arguments and output. Never use a substitute name, even when the one the request gives looks taken or poorly chosen: report `blocked` instead.
+
+Never rewrite history: no `rebase`, no `commit --amend`, and no `reset` of a commit that was there before this run.
+
 ## Work
 
-1. Read `.transit/contract.md`, `.transit/plan.md` and `AGENTS.md`. Run `mkdir -p .transit`.
+1. Read `.transit/contract.md`, `.transit/plan.md` and `AGENTS.md`. Run `mkdir -p .transit`. When `git status` shows a merge in progress, finish it first (see "A merge in progress"). When the card was built again from the trunk because a dependency changed (the notes or `git log` show none of your earlier work), run `bash .transit/gate.sh capsule` before anything else: it brings Plan's tests back.
 2. Make the smallest change that makes every `new` criterion true and keeps every `keep` criterion true. Run the real program and see it. No new dependencies: there is no network. Handle bad input with a message and a nonzero exit, never a panic.
-   The branch may have been moved onto a newer trunk before this stage started, with other cards' changelog entries in it. Check that your card's own entry, when it has one, stands in the changelog once, in its final wording, under the right heading. Never change or remove another card's entry.
+   The trunk, and the work of cards this one depends on, may have been merged into the branch before this stage started, with other cards' changelog entries. Check that your card's own entry, when it has one, stands in the changelog once, in its final wording, under the right heading. Never change or remove another card's entry.
 3. Run `bash .transit/gate.sh capsule` until it prints `GATE PASS`. Fix what it names. (It runs format, clippy and the tests.) On a large workspace the gate takes minutes: a command still running after 45 seconds moves to the background and keeps running, and you get a work id `wrk_…`. Wait for it with the `background-command` tool (`operation: wait`, `wait_secs: 45`, the most it takes: a tool call, a wait included, is cut off near a minute) and read the result there. Never start a command with `&` yourself.
 4. Criteria of kind `host` cannot be checked here. Build the code for them anyway; Review writes the handover.
 5. Commit with the `bash` tool: `git add -A && git commit -m "<commit type>($(git rev-parse --abbrev-ref HEAD | tail -c 9)): <card title>"`. The commit type is the card's `commit_type`, or `chore` when it is empty. Run the `$(…)` as written: it prints the last 8 characters of the card ID, from your branch's name. Every commit you make has this subject. Never write `#` and a number in a commit message: GitHub links it to an issue. The tree must be clean.
@@ -27,11 +31,11 @@ By Review (findings in the diff), Guard (a test that passed before now fails, na
 
 A test Guard names as `(under <variation>)` fails only when the environment is varied: `.transit/variations.sh` holds the function `variation_<name>`, and `bash -c '. .transit/variations.sh; variation_<name> cargo test <the test>'` shows it. Make the test and the code behave as on trunk there.
 
-On a merge conflict, another card merged first and the conflict markers are committed in the files the note names. Edit each so that both changes are kept (in a changelog: both entries), remove every `<<<<<<<`, `=======` and `>>>>>>>` line the conflict added, run the gate and commit.
+On a merge conflict, another card landed first and the merge is in progress: see the next section.
 
 ## A merge in progress
 
-When your change and the trunk conflict, the stage can start with a merge of the trunk already in progress: `git status` says so, and the files hold conflict markers. Resolve them so that both changes are kept, `git add` those files and run `git commit --no-edit`; then run the gate. Never abort that merge or rebase it away. Its commit keeps the message git wrote.
+When your change conflicts with the trunk or with a card this one depends on, the stage can start with a merge already in progress: `git status` says so, and the files hold conflict markers. Finish it before any other work. Resolve the files so that both changes are kept (in a changelog: both entries), remove every `<<<<<<<`, `=======` and `>>>>>>>` line the conflict added, `git add` those files and run `git commit --no-edit`; then run the gate. Never abort that merge. Its commit keeps the message git wrote.
 
 ## Finish
 

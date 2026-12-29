@@ -13,22 +13,16 @@ mkdir -p "$D/evidence/$number" .transit
 fail() { rs_note "Guard refused: $(printf '%s' "$*" | tr '\n' ' ' | cut -c1-900)"; printf 'Guard refused: %s\n' "$*" >&2; exit 99; }
 broke() { rs_note "Guard could not finish: $(printf '%s' "$*" | tr '\n' ' ' | cut -c1-900)"; printf 'Guard could not finish: %s\n' "$*" >&2; exit 1; }
 
-reviewed="$(git rev-parse HEAD)"   # before any rebase: the commit Review read and a person ran at Host
+reviewed="$(git rev-parse HEAD)"   # before any merge: the commit Review read and a person ran at Host
 rs_fetch_trunk 2>.transit/fetch.err || broke "cannot fetch $STACK_TRUNK: $(rs_why .transit/fetch.err)"
 if [ -n "$(git rev-list HEAD..origin/$STACK_TRUNK 2>/dev/null | head -n 1)" ]; then
-  if [ -n "$(git rev-list --merges "origin/$STACK_TRUNK..HEAD" 2>/dev/null | head -n 1)" ]; then
-    # A merge Build resolved: a rebase would drop it, so the trunk is merged in.
-    if ! git merge -q --no-edit "origin/$STACK_TRUNK" >.transit/merge.err 2>&1; then
-      conflicted="$(git diff --name-only --diff-filter=U | tr '\n' ' ' | sed 's/ $//')"
-      git merge --abort >/dev/null 2>&1
-      [ -n "$conflicted" ] || broke "cannot merge $STACK_TRUNK into the branch: $(rs_why .transit/merge.err)"
-      fail "merge conflict with $STACK_TRUNK, which moved under this card, in: $conflicted. Run git merge origin/$STACK_TRUNK, edit those files so both changes are kept, git add them, git commit --no-edit and run the gate."
-    fi
-  elif ! rs_rebase; then
-    conflicted="$(rs_rebase_keep_markers)" || broke "the branch does not rebase onto $STACK_TRUNK and Build cannot resolve it: $conflicted. Re-plan it on the new trunk: nexus transit restart $number Plan"
-    rs_changelog_keep
-    fail "merge conflict with $STACK_TRUNK, which moved under this card, in: $conflicted. The branch is now on the new $STACK_TRUNK with the conflict markers committed. Edit those files so both changes are kept, remove every marker, run the gate and commit."
-  fi
+  conflicted="$(rs_merge_trunk)"
+  case $? in
+    0) ;;
+    1) fail "merge conflict with $STACK_TRUNK, which moved under this card, in: $conflicted. The merge is in progress: edit the files so both changes are kept, git add them, git commit --no-edit, run the gate." ;;
+    2) broke "$STACK_TRUNK conflicts with the card in files only Plan may write, so Build cannot resolve it: $conflicted. Re-plan it on the new trunk: nexus transit restart $number Plan" ;;
+    *) broke "cannot merge $STACK_TRUNK into the branch: $(rs_why .transit/merge.err)" ;;
+  esac
 fi
 [ -z "$(git status --porcelain)" ] || fail "uncommitted files in the clone: the change is not what was reviewed. Commit or remove them."
 marked="$(rs_conflict_markers)"

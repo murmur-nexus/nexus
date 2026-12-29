@@ -8,7 +8,7 @@ team of one: its `roster.yaml` has one member, the stage's capsule.
 | Preset | Stages | A card carries |
 |---|---|---|
 | `research` | Requests, Gather, Synthesize, Edit, Approve, Publish, Done. Ends with a published document | `question` |
-| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Build, Review, Host, Guard, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to code on its trunk | `request`, `kind` and `commit_type` |
+| `preset-runtime-rust-sdlc` | Intake, Plan, Route, Sync, Build, Review, Host, Guard, Verify, Ship, Observe, Done. Takes a change to a Rust command line project to code on its trunk | `request`, `kind` and `commit_type` |
 
 preset-runtime-rust-sdlc's `README.md`, in its folder, says what each stage does.
 
@@ -66,7 +66,8 @@ nexus transit preset install <presets>/research --project <project>
 preset-runtime-rust-sdlc declares parameters: which manifest set runs the capsules (`transport`), which
 sets are installed (`install_set1_process` and `install_set2_http`, both by default), each
 capsule's CPU and memory, the rustup, cargo, vendor and verify folders, how many cards the merge queue
-tests at once (`queue_depth`) and how long one test may run (`land_timeout_secs`), the trunk branch, the
+tests at once (`queue_depth`) and how long one test may run (`land_timeout_secs`), how many capsules run
+at once (`max_capsules`), which waiting card goes first (`queue_order`), the trunk branch, the
 changelog files (`changelog_files`), coverage, and the extra programs the project's tests run
 (`extra_programs`). At a
 terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
@@ -98,6 +99,19 @@ place conflict when the second one lands; a committed `.gitattributes` with `CHA
 keeps both entries. The trunk must accept direct pushes: a project
 whose trunk requires a pull request cannot use this preset.
 
+### How cards run side by side
+
+Route and Sync are scripts that merge the trunk into the card's branch; neither rebases. A card builds
+on what the cards it depends on last pushed, without waiting for them to land. Cards that declare the
+same files take turns from Sync until Ship, and each builds on the one ahead of it.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `max_capsules` | 3 (1 to 64) | How many capsules run at once. With memory on `auto`, a larger number gives each one a smaller limit |
+| `queue_order` | `longest_chain` (or `furthest`) | [Which waiting card goes first](../reference/preset.md#which-waiting-card-goes-first-queue_order) |
+
+The preset's `README.md`, under "Throughput", lists what this costs and where it stops.
+
 ### The operator
 
 An [operator capsule](run-an-operator-capsule.md) can repair the cards that stop on this board. The
@@ -125,8 +139,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.33.1.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.33.1 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.34.0.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.34.0 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
@@ -155,7 +169,7 @@ by default, sized from the host on each machine at install:
 | Setting | On `auto` |
 |---|---|
 | CPU (`<stage>_cpu_percent`) | No CPU limit: the kernel shares the cores among the capsules running |
-| Memory (`<stage>_memory_bytes`) | The host's total memory less 1 GiB, divided by the 3 capsules the board runs at once, rounded down to 512 MiB |
+| Memory (`<stage>_memory_bytes`) | The host's total memory less 1 GiB, divided by `max_capsules` (3 by default), rounded down to 512 MiB |
 
 Give a number with `--set` when the host is shared with other work, or a stage is known to need more,
 such as `--set build_memory_bytes=10737418240`. The board never changes a number you give, and
@@ -194,7 +208,7 @@ written.
 ### Changelog files
 
 Several cards can add an entry to the same changelog at once. They do not wait for each other, and a
-rebase keeps every card's entry. `changelog_files` names the files this holds for, separated by
+merge in the card's clone keeps every card's entry. `changelog_files` names the files this holds for, separated by
 spaces:
 
 | `changelog_files` | Files |
@@ -207,8 +221,8 @@ spaces:
 nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set "changelog_files=CHANGES.md docs/NEWS.md"
 ```
 
-When two cards edit the same changelog line, that is a conflict as in any other file. Only the rebase
-right before Build keeps both wordings, and Build then checks its card's entry.
+When two cards edit the same changelog line, that is a conflict as in any other file. The merges in the
+card's clone keep both wordings, and Build then checks its card's entry.
 
 ### Extra programs
 

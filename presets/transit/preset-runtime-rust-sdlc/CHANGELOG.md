@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.34.0
+
+- **A card builds on the unmerged work of its dependencies.** Plan no longer waits for a dependency to be Done, and Build starts from what each dependency last pushed. A card whose dependency's commits can no longer land is built again (`on_dropped_dependency: rebuild`), and Plan's tests are put back on it.
+- **Cards that share files stack.** The touch lock runs from Sync until Ship (was from Build until Observe), with `pass_dependencies` and `stack`.
+- **A new stage, Sync,** merges the trunk into the branch before Build and leaves a conflict for Build. Route and Guard merge too: no script of the board rebases.
+- **Two new settings:** `max_capsules` (3, 1 to 64), how many capsules run at once, and `queue_order` (`longest_chain`, or `furthest`), which waiting card goes first. `git` must be 2.36 or later.
+- **Changed defaults:** Build runs up to 3 cards at once (was 2), Review and Verify up to 3 (was 1). Verify's `max_visits` is 6 (was 3).
+- **Review's exit changed.** A rejection goes back to Build, at most 3 times. A contract at fault is `blocked`: the card waits for a person, who restarts it at Plan.
+- **Upgrading:**
+  - A card already past Route has no sealed tree: `nexus transit restart <n> Plan` it, or let it finish before you upgrade.
+  - Install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
+
 ## 0.33.1
 
 - **The operator's grant and rules are in `preset.yaml`,** under `operator:`, and `nexus transit operator init` writes them into the operator capsule. `board.sh operator setup` only runs that command. `capsules/operator-rules.md` is gone. The grant holds `mv` and no longer `add`.

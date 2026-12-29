@@ -40,7 +40,7 @@ test("the installed preset loads: Ship is a merge queue on the trunk, between Ve
     stages: Record<string, unknown>[];
   };
   const stage = (name: string) => doc.stages.find((s) => s.name === name)!;
-  assert.deepEqual(preset.stages.map((s) => s.name), ["Intake", "Plan", "Route", "Build", "Review", "Host", "Guard", "Verify", "Ship", "Observe", "Done"]);
+  assert.deepEqual(preset.stages.map((s) => s.name), ["Intake", "Plan", "Route", "Sync", "Build", "Review", "Host", "Guard", "Verify", "Ship", "Observe", "Done"]);
   const ship = stage("Ship");
   assert.deepEqual(ship.executor, {
     type: "merge_queue",
@@ -54,8 +54,8 @@ test("the installed preset loads: Ship is a merge queue on the trunk, between Ve
   assert.equal(doc.workspace_provider.config.push, "stage");
   assert.deepEqual(doc.parent_reset, { max_resets: 3 });
   assert.equal(stage("Build").merge_dependencies, true);
-  // Plan still waits for a dependency to be Done, so no card is stacked on one that has not landed.
-  assert.equal(stage("Plan").deps_must_reach_terminal, true);
+  // Only the queue waits for a dependency to land: every earlier stage builds on its pushed branch.
+  assert.deepEqual(doc.stages.filter((s) => s.deps_must_reach_terminal !== undefined), []);
   assert.deepEqual(stage("Observe").requires, ["verification"]);
   const files = doc.board_files.map((f) => f.from);
   for (const f of ["scripts/land-precheck.sh", "scripts/land-check.sh"]) assert.ok(files.includes(f), f);

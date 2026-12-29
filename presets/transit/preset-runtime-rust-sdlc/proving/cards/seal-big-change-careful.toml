@@ -36,8 +36,8 @@ outcome = "success"
 summary = "committed the code"
 commit = "feat({card_id}): demo"
 files = { "docs/{card_id}.md" = "x" }
-write = { ".transit/gate.md" = "gate-pass.md" }
-deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+write = { ".transit/build.md" = "build.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = "plan", uri = ".transit/plan.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
 
 [[canary.steer]]
 at = "Review.careful"

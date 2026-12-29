@@ -1,6 +1,6 @@
 #!/bin/bash
-# Route: rebases onto main; creates child cards on a split; otherwise picks the Review track and hashes the
-# contract and Plan's tests. Exit 99 (the branch does not rebase) goes back to Plan.
+# Route: merges the trunk in; creates child cards on a split; otherwise picks the Review track and hashes the
+# contract and Plan's tests. Exit 99 (a file only Plan may write conflicts with the trunk) goes back to Plan.
 route_check() (
   # shellcheck source=lib.sh
   . "$(dirname "$0")/lib.sh"
@@ -46,9 +46,13 @@ grep -qx '.transit/' .git/info/exclude 2>/dev/null || echo '.transit/' >> .git/i
 grep -qx '*.profraw' .git/info/exclude 2>/dev/null || echo '*.profraw' >> .git/info/exclude   # coverage output must never make a clone "dirty"
 
 rs_fetch_trunk 2>.transit/fetch.err || broke "cannot fetch $STACK_TRUNK: $(rs_why .transit/fetch.err)"
-if [ -n "$(git rev-list HEAD..origin/$STACK_TRUNK 2>/dev/null | head -n 1)" ]; then
-  rs_rebase --autostash || { git rebase --abort >/dev/null 2>&1; refuse "The card's branch does not rebase onto $STACK_TRUNK: it changed files Plan changed. Plan again from the current $STACK_TRUNK."; }
-fi
+conflicted="$(rs_merge_trunk --autostash)"
+case $? in
+  0) ;;
+  1) git merge --abort >/dev/null 2>&1 ;;   # Sync meets the same conflict and leaves it for Build
+  2) refuse "$STACK_TRUNK conflicts with the card in files only Plan may write: $conflicted. For each, take the trunk's version (git checkout origin/$STACK_TRUNK -- <file>), make Plan's change again and commit." ;;
+  *) broke "cannot merge $STACK_TRUNK into the branch: $(rs_why .transit/merge.err)" ;;
+esac
 echo "export RSDLC_TRUNK=$STACK_TRUNK" > .transit/env.sh
 
 vend="$(rs_vendor_prepare)" || broke "$vend"
@@ -125,9 +129,24 @@ ref="$(rs_rows "$RS_CONTRACT" | awk -F'|' '$2 == "ci" { printf "%s is a ci crite
 
 seeded="$(stack_seed_build_cache)"; [ -n "$seeded" ] && rs_note "Route: capsule build cache: $seeded"
 
-rs_manifest_now > "$D/seals/$card_id.manifest"
+rs_manifest_now > "$D/seals/$card_id.manifest" || broke "could not list the files this card changed (git 2.36 or later is needed)"
 sha256sum "$RS_CONTRACT" .transit/plan.md >> "$D/seals/$card_id.manifest"   # Build re-attaches plan.md to pick the track; Guard refuses a changed one
 sum="$(sha256sum "$D/seals/$card_id.manifest" | cut -c1-16)"
+# The sealed tree says where the card's later commits start; the patch brings Plan's tests back after a rebuild.
+tree="$(git rev-parse 'HEAD^{tree}')" && printf '%s\n' "$tree" > "$D/seals/$card_id.tree" && cp "$D/seals/$card_id.tree" .transit/sealed-tree ||
+  broke "could not record the sealed tree"
+plan_files=()
+while IFS= read -r f; do
+  ! printf '%s' "$f" | grep -Eq "$STACK_PROTECTED_RE|$STACK_REGISTRY_RE|$STACK_APPEND_RE" || plan_files+=("$f")
+done < <(rs_own_files)
+: > .transit/plan.patch
+# Against rs_base_tree, so that what a merged dependency or the trunk did to these files is not in the patch.
+if [ "${#plan_files[@]}" -gt 0 ]; then
+  from="$(rs_base_tree "${plan_files[@]}")" &&
+    git --literal-pathspecs diff --binary --no-renames --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \
+      "$from" HEAD -- "${plan_files[@]}" > .transit/plan.patch || broke "could not save Plan's tests as a patch"
+fi
+rm -f .transit/plan-restored
 [ -s .transit/touch.txt ] || [ -n "$left" ] || rs_note "Route: Plan wrote no .transit/touch.txt, so this card declares no paths and Nexus cannot hold it back for overlapping another."
 [ -f "$(rs_floor_file capsule)" ] && cp "$(rs_floor_file capsule)" .transit/coverage-floor
 rs_deliver seal "seal:$sum"

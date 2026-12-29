@@ -1,4 +1,4 @@
-title = "Review rejects to Plan"
+title = "Review finds the contract at fault"
 stage = "Intake"
 
 [fields]
@@ -7,11 +7,11 @@ kind = { type = "select", value = "feature" }
 
 [canary]
 kind = "steered"
-about = "Review finds the contract at fault (Track: Plan) and the card goes to Plan, not Build, then through Plan and Route again (0.8.1, to_chosen on rejected). It ends there: the harness cannot record a second Route confirmation."
+about = "Review finds the contract at fault and reports blocked: the card waits at Review for a person, who restarts it at Plan"
 
 [canary.expect]
-stage = "Route"
-status = "awaiting"
+stage = "Review"
+status = "stalled"
 
 [[canary.person]]
 at = "Intake"
@@ -21,7 +21,7 @@ move = "Plan"
 at = "Plan"
 outcome = "success"
 summary = "steered Plan success"
-write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-prove-rejects-once.txt", ".transit/contract.md" = "contract.md" }
+write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-contract-at-fault.txt", ".transit/contract.md" = "contract.md" }
 deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "touch-list", uri = ".transit/touch.txt" }, { kind = "contract", uri = ".transit/contract.md" } ]
 
 [[canary.steer]]
@@ -44,21 +44,7 @@ deliverables = [ { kind = "build-record", uri = ".transit/build.md" }, { kind = 
 
 [[canary.steer]]
 at = "Review.standard"
-outcome = "rejected"
-summary = "steered Review.standard rejected: the contract is at fault"
+outcome = "blocked"
+summary = "steered Review.standard blocked: the contract is at fault"
 write = { ".transit/verdict.md" = "verdict-rejected-plan.md" }
 deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" } ]
-
-[[canary.steer]]
-at = "Plan"
-outcome = "success"
-summary = "steered Plan success, again"
-write = { ".transit/plan.md" = "plan-standard.md", ".transit/touch.txt" = "touch-prove-rejects-once.txt", ".transit/contract.md" = "contract.md" }
-deliverables = [ { kind = "plan", uri = ".transit/plan.md" }, { kind = "touch-list", uri = ".transit/touch.txt" }, { kind = "contract", uri = ".transit/contract.md" } ]
-
-[[canary.steer]]
-at = "Route"
-outcome = "success"
-summary = "steered Route success, again"
-write = { ".transit/seal.txt" = "seal.txt" }
-deliverables = [ { kind = "seal", uri = ".transit/seal.txt" } ]

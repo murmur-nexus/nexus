@@ -269,7 +269,7 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   const r = await cli(["preset", "pack", pkg, "--out", out]);
   assert.equal(r.code, 0, r.err);
   const version = fs.readFileSync(path.join(pkg, "VERSION"), "utf8").trim();
-  assert.equal(version, "0.33.1");
+  assert.equal(version, "0.34.0");
   const zip = path.join(out, `preset-runtime-rust-sdlc-${version}.mur.zip`);
   assert.match(r.out, new RegExp(zip.replaceAll(".", "\\.")));
   const read = readZip(fs.readFileSync(zip));
@@ -307,7 +307,7 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   assert.deepEqual(stages.map((s) => s.name), preset.stages.map((s) => s.name));
   assert.deepEqual(
     stages.map((s) => s.kind),
-    ["person", "roster", "script", "roster", "roster", "person", "script", "roster", "merge_queue", "script", "resting"],
+    ["person", "roster", "script", "script", "roster", "roster", "person", "script", "roster", "merge_queue", "script", "resting"],
   );
   const refs = stages.flatMap((s) => [s, ...s.tracks]);
   assert.deepEqual([...new Set(refs.flatMap((r) => (r.roster === null ? [] : [r.roster])))].sort(), doc.rosters.map((r: { path: string }) => r.path));

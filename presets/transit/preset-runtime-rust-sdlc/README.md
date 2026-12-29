@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.33.1
+# preset-runtime-rust-sdlc 0.34.0
 
 A Transit board that takes one change to a Rust command line project from request to code on the trunk. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -10,7 +10,8 @@ from the change, and looks for the difference the card asked for.
 |---|---|
 | Intake | A person approves the card by moving it to Plan |
 | Plan | A capsule writes what must be true when the change is done, and tests for what must stay true |
-| Route | A script rebases the branch and picks how carefully to review |
+| Route | A script merges the trunk into the branch and picks how carefully to review |
+| Sync | A script merges the trunk into the branch again, right before Build. It pushes nothing |
 | Build | A capsule writes the code |
 | Review | A capsule reviews the diff |
 | Host | A person runs the checks no capsule can |
@@ -48,6 +49,49 @@ A criterion about what a program or test does passes only when something ran it.
 them. When one needs a program no capsule has, such as `node` or `npm`, Plan gives it the kind `host`:
 a person runs it at Host and records the output, and Verify judges that record. The board reads no CI,
 so Route sends a criterion of the kind `ci` back to Plan.
+
+## Throughput
+
+Cards that declare the same files take turns from Sync until Ship. Once the card ahead waits in Ship's
+queue, the next one depends on it, builds on it and queues behind it. A card that depends on another
+builds on what the other last pushed, without waiting for it to land.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `max_capsules` | 3 (1 to 64) | How many capsules run at once. Build, Review and Verify may each use all of them |
+| `queue_order` | `longest_chain` | Which waiting card goes first. Both values take the card furthest along; `longest_chain` then takes the one with the longest line of cards depending on it |
+
+`--set queue_order=furthest` gives back the order by stage, position and number alone, which pays no
+attention to the cards waiting behind a card.
+
+A larger `max_capsules` costs memory. With the memory settings on `auto`, each capsule gets the host's
+memory less `capacity.memory_reserve`, divided by `max_capsules`, and a card of a Rust workspace can use
+about 20 GB. `nexus transit capacity --project <project>` shows what each stage used at its peak.
+
+Scripts merge and never rebase: a commit another card may hold keeps its hash. Sync, Route and Guard
+merge the trunk, and Build's merge also takes what each dependency last pushed.
+
+| A conflict with the trunk | What happens |
+|---|---|
+| Found by Sync | The merge is left in progress, and Build finishes it. A `proof-gap` card skips Build, so Sync drops the merge and the card goes back to Plan |
+| Found by Guard | The merge is left in progress and the card goes back to Build |
+| Found by Route | Route drops the merge and goes on without the trunk's new commits |
+| In a file only Plan writes, found by Sync or Route | The card goes back to Plan |
+| In a file only Plan writes, found by Guard | The card stalls at Guard |
+
+Limits:
+
+- A card whose dependency's commits can no longer land is built again up to three times, then waits for
+  a person. Resets have their own count of three.
+- `max_resets` is 3 and the queue allows 4 rejections, so a card behind one that is rejected a fourth
+  time stalls.
+- The queue runs the whole suite for each candidate: `queue_depth` cards cost that many builds at once.
+- A card sent back to Plan takes the cards behind it back to Plan.
+- A rebuilt card stalls at Guard when a dependency or the trunk changed the same sealed test file.
+  `nexus transit restart <n> Plan` clears it.
+- A `proof-gap` card should not depend on a card that has not landed.
+- When Sync or Route sends a card to Plan for a conflict and the new plan edits the same lines, the
+  conflict comes back. After three times from Sync, the card waits for a person.
 
 ## Publishing straight to main
 
@@ -102,7 +146,7 @@ stops at Ship.
 ## What you need
 
 - `mur` from murmur v0.18.0 or later, and nexus 0.14.0 or later
-- rustup with `rustfmt` and `clippy`, `git`, `jq`, `flock` and a C compiler
+- rustup with `rustfmt` and `clippy`, `git` 2.36 or later, `jq`, `flock` and a C compiler
 - The system libraries the project links, such as `libseccomp-dev`. Name them in `apt_packages`
   ("System packages")
 - A Claude Code login, or an Anthropic API key
@@ -180,12 +224,12 @@ The defaults fit the host. Every CPU and memory setting is `auto`:
 | Setting | On `auto` |
 |---|---|
 | `<stage>_cpu_percent` | No CPU limit: the kernel shares the cores among the capsules running |
-| `<stage>_memory_bytes` | The host's total memory less `capacity.memory_reserve`, divided by `max_concurrent_capsules`, rounded down to 512 MiB |
+| `<stage>_memory_bytes` | The host's total memory less `capacity.memory_reserve`, divided by `max_capsules`, rounded down to 512 MiB |
 
 Each machine works `auto` out when it installs, so the capsule manifests are files of each machine.
 On a 32 vCPU host with 128 GiB, each capsule may use 42 GiB. Where the host gives no memory figure,
 a memory setting on `auto` is 2 GiB. Each capsule runs cargo with as many jobs as the smaller of
-Build's and Review's CPU in cores; on `auto`, the host's vCPUs divided by `max_concurrent_capsules`.
+Build's and Review's CPU in cores; on `auto`, the host's vCPUs divided by `max_capsules`.
 
 Set a number when:
 

@@ -4,7 +4,7 @@
 # capsules' artifacts. Installing again keeps the values already given; --set <name>=<value> changes one.
 format: 1
 name: preset-runtime-rust-sdlc
-version: "0.33.1"
+version: "0.34.0"
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to code on the trunk, and spends most of its effort proving the work is true."
 preset: preset.yaml
 requires:
@@ -100,22 +100,33 @@ parameters:
     min: 536870912
     max: 68719476736
     auto: memory
-    question: "Memory limit of the Plan capsule in bytes? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
+    question: "Memory limit of the Plan capsule in bytes? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_capsules, worked out on each machine at install."
     default: 2147483648
   - name: build_memory_bytes
     type: integer
     min: 536870912
     max: 68719476736
     auto: memory
-    question: "Memory limit of the Build capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
+    question: "Memory limit of the Build capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_capsules, worked out on each machine at install."
     default: 2147483648
   - name: review_memory_bytes
     type: integer
     min: 536870912
     max: 68719476736
     auto: memory
-    question: "Memory limit of the Review capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
+    question: "Memory limit of the Review capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_capsules, worked out on each machine at install."
     default: 2147483648
+  - name: max_capsules
+    type: integer
+    min: 1
+    max: 64
+    question: "How many capsules run at once? A card of a Rust workspace can use about 20 GB; on auto, a larger number gives each capsule a smaller memory limit."
+    default: 3
+  - name: queue_order
+    type: select
+    options: [furthest, longest_chain]
+    question: "Which waiting card goes first: furthest takes the card furthest along; longest_chain takes, among those, the one with the longest line of cards depending on it."
+    default: longest_chain
   - name: route_timeout_secs
     type: integer
     min: 300
@@ -170,7 +181,7 @@ parameters:
     min: 536870912
     max: 68719476736
     auto: memory
-    question: "Memory limit of the Verify capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_concurrent_capsules, worked out on each machine at install."
+    question: "Memory limit of the Verify capsule in bytes (Murmur needs 10737418240)? auto, the default, gives it the host's memory less capacity.memory_reserve, divided by max_capsules, worked out on each machine at install."
     default: 2147483648
   - name: extra_programs
     type: list

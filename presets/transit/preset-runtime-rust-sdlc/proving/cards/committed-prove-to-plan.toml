@@ -1,4 +1,4 @@
-title = "Review sends the card back to Plan after Build committed code: the real Route takes the second plan"
+title = "Verify sends the card back to Plan after Build committed code: the real Route takes the second plan"
 stage = "Intake"
 
 [fields]
@@ -7,7 +7,7 @@ kind = { type = "select", value = "feature" }
 
 [canary]
 kind = "steered"
-about = "Round 11 P1: Plan commits a contract, Route seals, Build commits code, Review rejects with Track: Plan, Plan commits a tighter proof, and the real Route runs again. Until 0.8.2 it refused because the code Build had committed counted as Plan's; since 0.9.0 Route does not ask who wrote what. It ends at Route awaiting: the harness cannot record a second Route confirmation."
+about = "Round 11 P1: Plan commits a contract, Route seals, Build commits code, Verify rejects with Track: Plan, Plan commits a tighter proof, and the real Route runs again. Until 0.8.2 it refused because the code Build had committed counted as Plan's; since 0.9.0 Route does not ask who wrote what. It ends at Route awaiting: the harness cannot record a second Route confirmation."
 
 [canary.expect]
 stage = "Route"
@@ -41,10 +41,24 @@ deliverables = [ { kind = "build-record", uri = "docs/build-demo.md" }, { kind =
 
 [[canary.steer]]
 at = "Review.standard"
+outcome = "success"
+summary = "steered Review.standard success"
+write = { ".transit/verdict.md" = "verdict-guard.md", ".transit/gate.md" = "gate-pass.md" }
+deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" }, { kind = "gate-result", uri = ".transit/gate.md" } ]
+
+[[canary.steer]]
+at = "Guard"
+outcome = "success"
+summary = "steered Guard success"
+write = { ".transit/guard.txt" = "guard.txt" }
+deliverables = [ { kind = "guard", uri = ".transit/guard.txt" } ]
+
+[[canary.steer]]
+at = "Verify"
 outcome = "rejected"
-summary = "steered Review.standard rejected: the contract is at fault"
-write = { ".transit/verdict.md" = "verdict-rejected-plan.md" }
-deliverables = [ { kind = "verdict", uri = ".transit/verdict.md" } ]
+summary = "steered Verify rejected: the criterion cannot be observed"
+write = { ".transit/verification.md" = "verification-rejected-plan.md" }
+deliverables = [ { kind = "verification", uri = ".transit/verification.md" } ]
 
 [[canary.steer]]
 at = "Plan"

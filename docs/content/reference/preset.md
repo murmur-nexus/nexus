@@ -248,8 +248,7 @@ already carries the identity.
 | When origin cannot be read | Nothing is rewritten. The tick prints a `warning` line, once while the same reason repeats. The run's outcome and push are unchanged |
 
 A board that tells its stages apart by commit author, or compares commit hashes made inside a run
-with the branch afterwards, sets `commit_identity: false`. The shipped `preset-runtime-rust-sdlc` preset
-does.
+with the branch afterwards, sets `commit_identity: false`.
 
 ### Script variables
 
@@ -606,7 +605,7 @@ clone made from origin. A user name or password in a URL, and a GitHub token, pr
   [`commit_deliverables`](#committing-a-stages-deliverables) on a stage whose capsule or script
   does not commit what it attaches.
 
-The shipped presets do not set `push`.
+Of the shipped presets, `preset-runtime-rust-sdlc` sets `push: stage`.
 
 ### Committing a stage's deliverables
 
@@ -2839,7 +2838,7 @@ executable once installed.
 
 ```yaml
 name: preset-runtime-rust-sdlc
-version: 0.33.1
+version: 0.34.0
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to code on the trunk, and spends most of its effort proving the work is true."
 runtime: preset
 requires:

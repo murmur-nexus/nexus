@@ -1,7 +1,7 @@
-# preset-runtime-rust-sdlc 0.33.1. Overview: README.md. Settings: package.yaml.
+# preset-runtime-rust-sdlc 0.34.0. Overview: README.md. Settings: package.yaml.
 version: 2
 name: "Rust SDLC: plan, build, review, verify, ship"
-description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship tests it on the trunk and pushes it there; Observe checks main."
+description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Sync merges the trunk in; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship tests it on the trunk and pushes it there; Observe checks main."
 mode: transit
 start_command: bash .nexus/transit/scripts/board.sh start
 
@@ -14,8 +14,11 @@ workspace_provider:
     fetch: true
     push: stage
 
-max_concurrent_capsules: 3
+max_concurrent_capsules: "{{ param.max_capsules }}"
+queue_order: "{{ param.queue_order }}"
 parent_reset: { max_resets: 3 }
+# A card holding commits of a dependency that can no longer land is built again from the trunk.
+on_dropped_dependency: rebuild
 
 # Copied into every card's clone before every stage run. Never committed.
 board_files:
@@ -27,6 +30,7 @@ board_files:
   - { from: scripts/board.conf, to: .transit/board.conf }
   - { from: scripts/machine.conf, to: .transit/machine.conf }
   - { from: scripts/route.sh,   to: .transit/route.sh }
+  - { from: scripts/sync.sh,    to: .transit/sync.sh }
   - { from: scripts/guard.sh,  to: .transit/guard.sh }
   - { from: scripts/land-precheck.sh, to: .transit/land-precheck.sh }
   - { from: scripts/land-check.sh, to: .transit/land-check.sh }
@@ -80,10 +84,13 @@ effect:
     e2e-proofs: 'bash "$(cat "$workspace/board-dir")/scripts/measure-effect.sh" e2e-proofs "$effect_expected"'
   timeout_secs: 120
 
-# Cards that declare the same files wait for each other from Build until the change is on the trunk.
+# Cards that declare the same files take turns from Sync until Ship. Once the card ahead waits in Ship's queue, the next one
+# depends on it, builds on it and queues behind it. A card is not held back by a card it depends on.
 touch_lock:
-  from: Build
-  until: Observe
+  from: Sync
+  until: Ship
+  pass_dependencies: true
+  stack: true
 
 # What the operator capsule may do on this board, and its rules: `nexus transit operator init` writes both into it.
 operator:
@@ -101,6 +108,7 @@ operator:
 
     When code must change:
     - Changed code always goes through Build, so that it is reviewed and verified again. Never `retry` a later stage to get changed code through.
+    - A card that Review stopped because its contract is at fault goes back to Plan: `log add` what is wrong with the contract, then `restart <card> Plan`.
     - First `log add` on the card what must change, file by file, and why. Build reads your notes.
     - Card stopped at Build: you may repair its clone. Resolve the conflict or fix the file, `git add`, `git commit`, then `retry`. Build goes on from your commit. When `retry` answers that it dropped your commit, Build works from your note instead.
     - Card stopped after Build: do not commit in its clone, because sending the card back resets the clone and drops your commit. Run `restart <card> Build`. It starts Build again from the current trunk and drops the card's old code.
@@ -110,7 +118,7 @@ operator:
 
     When nothing in the code is wrong, such as a full disk that is free again or a network failure that is over, `retry` is right.
 
-    A request that needs what another card adds: `dep` the waiting card on that card, `log add` why, then `rerun` the waiting card.
+    A request that needs what another card adds: `dep` the waiting card on that card, `log add` why, then `rerun` the waiting card. It plans without the other card's code, and Build starts on the other's pushed branch once that card has passed Build.
 
     Cards that conflict:
     1. Find them with `ls` and `show`. In each clone, `git diff --stat origin/<trunk>...HEAD` lists the files.
@@ -144,7 +152,9 @@ stages:
         Report blocked, with the exact question, when the request is unclear. Split a request that is too big:
         write the children under .transit/split/ and say Split: yes in plan.md (Route creates the cards).
         List the source files you expect to touch in .transit/touch.txt and attach it as touch-list: Nexus holds the card
-        before Build while another card declares the same ones. End plan.md with Track: Review.standard or Review.careful.
+        before Sync while another card declares the same ones.
+        Code that cards this one depends on may not exist yet: plan against their requests, list the files you expect to
+        touch, and never report blocked for it. End plan.md with Track: Review.standard or Review.careful.
         Otherwise write .transit/contract.md with the outcome criteria (what to run or observe, and the pass condition
         with its threshold) and never commit it. Every new and keep criterion must be one the Verify stage can run, as
         your instructions list; run each keep criterion on trunk first. A behaviour that needs a program no capsule has
@@ -153,7 +163,6 @@ stages:
         Notes below, if any, are findings from a later stage: answer each.
       timeout_secs: 1800
     advance_on: executor_success
-    deps_must_reach_terminal: true
     requires_fields: [request]
     produces: [plan, contract, touch-list]
     touches_from: touch-list
@@ -167,17 +176,17 @@ stages:
     on_outcome:
       blocked: { stall: true }
 
-  # A script: rebases, splits, picks the Review track and hashes. It does not judge the plan.
+  # A script: merges the trunk in, splits, picks the Review track and hashes. It does not judge the plan.
   - name: Route
     executor:
       type: script
-      purpose: Rebases the branch, seals the plan's contract and picks how carefully to review
+      purpose: Merges the trunk into the branch, seals the plan's contract and picks how carefully to review
       apply: |
         export RSDLC_BOARD="$(cd "$(dirname "$TRANSIT_DELIVERABLES")/../.." && pwd)"
         exec bash "$workspace/.transit/route.sh"
       reverse: |
         P="${workspace%-clones/*}"
-        rm -f "$P/.nexus/transit-run/seals/$card_id.manifest"
+        rm -f "$P/.nexus/transit-run/seals/$card_id.manifest" "$P/.nexus/transit-run/seals/$card_id.tree"
       timeout_secs: "{{ param.route_timeout_secs }}"
     advance_on: external_confirmation
     confirmed_by: contract-sealed-or-split-done
@@ -195,6 +204,24 @@ stages:
       commands: ["nexus transit restart {{ card.number }} Plan"]
       hide: [event, mv]
 
+  # A script: merges the trunk into the card's branch, so Build starts from both. It never rebases.
+  - name: Sync
+    executor:
+      type: script
+      purpose: Merges the trunk into the card's branch before Build, and leaves a conflict for Build to resolve
+      apply: |
+        export RSDLC_BOARD="$(cd "$(dirname "$TRANSIT_DELIVERABLES")/../.." && pwd)"
+        exec bash "$workspace/.transit/sync.sh"
+      reverse: |
+        true
+      timeout_secs: 600
+    advance_on: executor_success
+    requires: [seal]
+    expected_memory: 1GiB
+    reverse_unattended: true
+    on_outcome:
+      rejected: { return_to: Plan, max_rounds: 3 }
+
   # The only stage that writes code, and it cannot touch the proofs.
   - name: Build
     executor:
@@ -203,17 +230,19 @@ stages:
       template: templates/briefing.md
       stage_intent: |
         Make the contract true with the smallest change. Never touch the contract or anything under tests/, and
-        write no test plan.md does not ask for. If a merge is in progress, resolve it, git add the files and run
+        write no test plan.md does not ask for. The card's request decides command names, arguments and output: never a
+        substitute name. Never rewrite history. If a merge is in progress, resolve it, git add the files and run
         git commit --no-edit. Run .transit/gate.sh capsule until it passes, commit, and write
         .transit/build.md (Summary, Commands, and after a return Findings answered). Report blocked, with the
         claim, when a proof is wrong or impossible. Never edit it to fit the code.
       timeout_secs: 14400
     advance_on: executor_success
-    concurrency: 2
+    concurrency: "{{ param.max_capsules }}"
     # A proof-gap card only adds proofs for behaviour main already has, so Build is skipped.
     skip_if: { fields: { kind: [proof-gap] }, track: standard }
     max_visits: 6
-    rebase_on_start: true
+    # Nexus merges what each dependency last pushed, then the trunk. The stage does not set rebase_on_start, which refuses
+    # a merge in progress, which Sync and Guard leave here, and replays conflicts that were already resolved.
     merge_dependencies: true
     requires: [seal]
     produces: [build-record, plan, gate-result]
@@ -240,11 +269,11 @@ stages:
             Review the diff. Run .transit/gate.sh review, then read the whole diff against trunk and go through every
             review point in your instructions. Do not judge whether the contract's criteria hold: a later stage tests
             the outcome without seeing the diff. A finding is a rejection with the file, line and why.
-            Write .transit/verdict.md with the headings Findings and Verdict, ending in one line Track: Guard, or
-            Track: Host when a criterion of kind host must be run by a person. Report rejected when a finding is open:
-            end the verdict with the line Track: Build when the change is at fault (one note per finding for Build), or
-            Track: Plan when the contract is at fault (one note per finding for Plan). Report blocked only when a person
-            must decide.
+            When the workspace text names a base commit of another card, diff against it (git diff <base>...HEAD).
+            Write .transit/verdict.md with the headings Findings and Verdict. On success end it with one line
+            Track: Guard, or Track: Host when a criterion of kind host must be run by a person. Report rejected when the
+            change is at fault (one note per finding for Build). Report blocked, with the reason, when the contract is at
+            fault (a person restarts the card at Plan) or a person must decide.
           timeout_secs: 14400
       - name: careful
         executor:
@@ -254,7 +283,7 @@ stages:
           stage_intent: *review_intent
           timeout_secs: 14400
     advance_on: executor_success
-    concurrency: 1
+    concurrency: "{{ param.max_capsules }}"
     requires: [seal]
     produces: [verdict, handover, gate-result]
     require_report: true
@@ -264,7 +293,7 @@ stages:
       - { deliverable_kind: gate-result, sections: [Passed] }   # a success only; a rejection may rest on a failed gate
     on_outcome:
       success: { to_chosen: { by: verdict, allowed: [Guard, Host] } }
-      rejected: { to_chosen: { by: verdict, allowed: [Build, Plan] } }
+      rejected: { return_to: Build, max_rounds: 3 }
       blocked: { stall: true }
 
   # A person runs the commands in handover.md and writes the output to .transit/host-result.md.
@@ -319,12 +348,12 @@ stages:
         record. Never pass a criterion you have no output for. You commit nothing.
       timeout_secs: 7200
     advance_on: executor_success
-    concurrency: 1
+    concurrency: "{{ param.max_capsules }}"
     requires: [guard]
     produces: [verification]
     require_report: true
     expected_memory: 2GiB
-    max_visits: 3
+    max_visits: 6
     remove_build_output: true   # its cargo target folders, in the session and in the work folder, go when the run ends
     post_conditions:
       - { deliverable_kind: verification, non_empty: true, sections: [Criteria, Evidence, Verdict] }
