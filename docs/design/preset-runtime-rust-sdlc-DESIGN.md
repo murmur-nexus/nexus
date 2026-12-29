@@ -735,6 +735,15 @@ Known limits:
 - No live planner has run these instructions.
 - A join is by lines: it does not see two helpers of one name.
 
+## 0.34.2: the reset limit is a setting
+
+| Decision | Why |
+|---|---|
+| `max_resets` is a setting (1 to 20), with 5 as its default | It was fixed at 3. In one proving round, three resets on two cards went past 3 with nothing wrong in those cards |
+| One number limits resets and rebuilds, counted apart | `parent_reset` has one key, `max_resets` |
+
+Known limit: a card that moves back resets every card that depends on it, also one built on files it does not touch.
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.

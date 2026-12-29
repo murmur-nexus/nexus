@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.34.1. Overview: README.md. Settings: package.yaml.
+# preset-runtime-rust-sdlc 0.34.2. Overview: README.md. Settings: package.yaml.
 version: 2
 name: "Rust SDLC: plan, build, review, verify, ship"
 description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Sync merges the trunk in; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship tests it on the trunk and pushes it there; Observe checks main."
@@ -16,7 +16,7 @@ workspace_provider:
 
 max_concurrent_capsules: "{{ param.max_capsules }}"
 queue_order: "{{ param.queue_order }}"
-parent_reset: { max_resets: 3 }
+parent_reset: { max_resets: "{{ param.max_resets }}" }
 # A card holding commits of a dependency that can no longer land is built again from the trunk.
 on_dropped_dependency: rebuild
 

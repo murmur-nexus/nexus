@@ -4,7 +4,7 @@
 # capsules' artifacts. Installing again keeps the values already given; --set <name>=<value> changes one.
 format: 1
 name: preset-runtime-rust-sdlc
-version: "0.34.1"
+version: "0.34.2"
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to code on the trunk, and spends most of its effort proving the work is true."
 preset: preset.yaml
 requires:
@@ -127,6 +127,12 @@ parameters:
     options: [furthest, longest_chain]
     question: "Which waiting card goes first: furthest takes the card furthest along; longest_chain takes, among those, the one with the longest line of cards depending on it."
     default: longest_chain
+  - name: max_resets
+    type: integer
+    min: 1
+    max: 20
+    question: "How many times may a card be sent back because a card it depends on moved back, before it waits for a person? The same number limits how often it is built again when that card's commits can no longer land."
+    default: 5
   - name: route_timeout_secs
     type: integer
     min: 300

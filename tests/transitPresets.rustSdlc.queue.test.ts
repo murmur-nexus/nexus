@@ -52,7 +52,7 @@ test("the installed preset loads: Ship is a merge queue on the trunk, between Ve
   });
   assert.deepEqual([ship.concurrency, ship.requires, ship.on_outcome], [4, ["verification"], { rejected: { return_to: "Build", max_rounds: 4 } }]);
   assert.equal(doc.workspace_provider.config.push, "stage");
-  assert.deepEqual(doc.parent_reset, { max_resets: 3 });
+  assert.deepEqual(doc.parent_reset, { max_resets: 5 });
   assert.equal(stage("Build").merge_dependencies, true);
   // Only the queue waits for a dependency to land: every earlier stage builds on its pushed branch.
   assert.deepEqual(doc.stages.filter((s) => s.deps_must_reach_terminal !== undefined), []);
