@@ -125,8 +125,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.33.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.33.0 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.33.1.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.33.1 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no

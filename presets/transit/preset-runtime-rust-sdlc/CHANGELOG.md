@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.1
+
+- **The operator's grant and rules are in `preset.yaml`,** under `operator:`, and `nexus transit operator init` writes them into the operator capsule. `board.sh operator setup` only runs that command. `capsules/operator-rules.md` is gone. The grant holds `mv` and no longer `add`.
+- **Upgrading:**
+  - Install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
+  - An operator written by an older `board.sh operator setup` keeps its old rules, because that script changed `instructions.md` after init wrote it. Move `.nexus/transit/operators/operator/instructions.md` away, run `board.sh operator setup`, and restart the operator. The project's old `.nexus/transit/capsules/operator-rules.md` can be deleted.
+
 ## 0.33.0
 
 - **Ship is a merge queue and opens no pull request.** The card is merged, with `--no-ff`, onto the trunk plus the cards ahead of it, the whole test suite runs on that commit offline, and Nexus pushes the commit that passed to the trunk. A card that fails, or conflicts, goes back to Build, at most 4 times. Ship runs no model: its rescue capsule, the `shipper` manifests, the script capsule `capsules/github`, `ship.sh` and `github.sh` are gone, and the board calls no GitHub API.
@@ -11,14 +18,12 @@
 - **git gets the token from `scripts/git-credential.sh`,** for origin's host only, from the environment or else mur's config file. `board.sh preflight` checks with a dry-run push, which shows write access and not branch rules.
 - **The changelog rule, and `signoff`:** signing moved to Guard. The merge commit the queue makes carries no sign-off.
 - **`requires.nexus` is `">=0.14.0"`** (was `>=0.12.0`).
-- **The operator's grant and rules are in `preset.yaml`,** under `operator:`, and `nexus transit operator init` writes them into the operator capsule. `board.sh operator setup` only runs that command. `capsules/operator-rules.md` is gone. The grant holds `mv` and no longer `add`.
 - **Upgrading:**
   - Finish or close every open pull request of the board before you upgrade: a card on a `Ship` track has no such track any more.
   - Take `--set github_repo`, `allow_merge`, `release_note`, `full_suite`, `ship_cpu_percent`, `ship_memory_bytes`, `ship_model` and `ship_effort` out of your scripts.
   - The token now needs Contents write only.
   - The trunk must accept direct pushes. A project whose trunk requires a pull request cannot use this preset.
   - Then install nexus 0.14.0 or later, install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
-  - An operator written by an older `board.sh operator setup` keeps its old rules, because that script changed `instructions.md` after init wrote it. Move `.nexus/transit/operators/operator/instructions.md` away, run `board.sh operator setup`, and restart the operator. The project's old `.nexus/transit/capsules/operator-rules.md` can be deleted.
 
 ## 0.32.3
 
