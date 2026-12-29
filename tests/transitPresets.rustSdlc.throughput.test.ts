@@ -1,5 +1,5 @@
 // preset-runtime-rust-sdlc 0.34.0 builds a card on the unmerged work of its dependencies and orders its queue for throughput:
-// the installed preset's keys and stages, its two settings, the packed summary, and no script or stage left that rebases.
+// the installed preset's keys and stages, its settings, the packed summary, and no script or stage left that rebases.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -75,7 +75,7 @@ test("the installed preset has each key and default, and Sync between Route and 
   assert.equal(doc.max_concurrent_capsules, 3);
   assert.equal(doc.queue_order, "longest_chain");
   assert.equal(doc.on_dropped_dependency, "rebuild");
-  assert.deepEqual(doc.parent_reset, { max_resets: 3 });
+  assert.deepEqual(doc.parent_reset, { max_resets: 5 });
   assert.deepEqual(doc.touch_lock, { from: "Sync", until: "Ship", pass_dependencies: true, stack: true });
   assert.deepEqual(doc.board_files.find((f) => f.from === "scripts/sync.sh"), { from: "scripts/sync.sh", to: ".transit/sync.sh" });
   assert.equal(stage(doc, "Plan").deps_must_reach_terminal, undefined);
@@ -113,6 +113,27 @@ test("max_capsules and queue_order are settings: valid values reach the preset, 
   }
 });
 
+test("max_resets is a setting from 1 to 20 with a default of 5", async () => {
+  const max = readPackage(PACKAGE).parameters.find((p) => p.name === "max_resets")!;
+  assert.deepEqual([max.type, max.min, max.max, max.default], ["integer", 1, 20, 5]);
+  const template = parseYaml(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8")) as { parent_reset: { max_resets: unknown } };
+  assert.equal(template.parent_reset.max_resets, "{{ param.max_resets }}");
+
+  for (const n of [0, 21]) {
+    const r = await install(`resets-refused-${n}`, `max_resets=${n}`);
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /max_resets/);
+    assert.equal(fs.existsSync(path.join(r.project, ".nexus")), false, String(n));
+  }
+  for (const n of [1, 20]) {
+    const r = await install(`resets-set-${n}`, `max_resets=${n}`);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(read(r.project).parent_reset, { max_resets: n });
+    const { preset } = await loadPreset(path.join(r.project, ".nexus", "transit", "preset.yaml"));
+    assert.equal(preset.parentReset!.maxResets, n);
+  }
+});
+
 test("the packed summary lists Sync among the scripts and one merge queue, at Ship", async () => {
   const out = path.join(TMP, "packed");
   fs.mkdirSync(out);
@@ -120,9 +141,11 @@ test("the packed summary lists Sync among the scripts and one merge queue, at Sh
   assert.equal(r.code, 0, r.out);
   const zip = readZip(fs.readFileSync(path.join(out, fs.readdirSync(out)[0]!)));
   assert.ok(zip.ok);
-  const summary = JSON.parse(zip.entries.find((e) => e.name === "murmur-summary.json")!.bytes.toString("utf8")) as { scripts: { stage: string }[]; merge_queues: { stage: string }[] };
+  const summary = JSON.parse(zip.entries.find((e) => e.name === "murmur-summary.json")!.bytes.toString("utf8")) as { scripts: { stage: string }[]; merge_queues: { stage: string }[]; settings: { name: string; type: string; default?: unknown; min?: number; max?: number }[] };
   assert.equal(summary.scripts.filter((s) => s.stage === "Sync").length, 1);
   assert.deepEqual(summary.merge_queues.map((q) => q.stage), ["Ship"]);
+  const resets = summary.settings.filter((s) => s.name === "max_resets");
+  assert.deepEqual(resets.map((s) => [s.type, s.default, s.min, s.max]), [["integer", 5, 1, 20]]);
 });
 
 test("no script and no stage of the package rebases", () => {

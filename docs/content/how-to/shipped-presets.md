@@ -67,7 +67,8 @@ preset-runtime-rust-sdlc declares parameters: which manifest set runs the capsul
 sets are installed (`install_set1_process` and `install_set2_http`, both by default), each
 capsule's CPU and memory, the rustup, cargo, vendor and verify folders, how many cards the merge queue
 tests at once (`queue_depth`) and how long one test may run (`land_timeout_secs`), how many capsules run
-at once (`max_capsules`), which waiting card goes first (`queue_order`), the trunk branch, the
+at once (`max_capsules`), which waiting card goes first (`queue_order`), how often a card may be sent back
+for its dependencies (`max_resets`), the trunk branch, the
 changelog files (`changelog_files`), the files that hold the project's rules (`rules_files`), coverage,
 and the extra programs the project's tests run (`extra_programs`). At a
 terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
@@ -109,6 +110,7 @@ same files take turns from Sync until Ship, and each builds on the one ahead of 
 |---|---|---|
 | `max_capsules` | 3 (1 to 64) | How many capsules run at once. With memory on `auto`, a larger number gives each one a smaller limit |
 | `queue_order` | `longest_chain` (or `furthest`) | [Which waiting card goes first](../reference/preset.md#which-waiting-card-goes-first-queue_order) |
+| `max_resets` | 5 (1 to 20) | How many times a card may be sent back because a card it depends on moved back, before it waits for a person. Rebuilds have the same limit, counted apart |
 
 The preset's `README.md`, under "Throughput", lists what this costs and where it stops.
 
@@ -139,8 +141,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.34.1.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.34.1 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.34.2.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.34.2 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
