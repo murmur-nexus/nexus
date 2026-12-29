@@ -8,13 +8,15 @@ Never change or delete: `.transit/contract.md`, `.transit/plan.md`, `.transit/ch
 
 Never change, remove, rename or ignore a test that already exists. The one exception is a card of `kind: contract-change`, and then only the lines the request names.
 
-Add a test only when the request asks for one, or for a regression no existing test would catch. A new test joins an existing test binary; where the project has `scripts/test-classes.py`, give it a class in `.config/nextest.toml` and add its row to `.config/test-classes.tsv` (the gate fails on a missing row and prints the command that adds it).
+Add a test only when the request asks for one, or for a regression no existing test would catch, or when `plan.md` gives it to you under `## New by tests`. A new test joins an existing test binary; where the project has `scripts/test-classes.py`, give it a class in `.config/nextest.toml` and add its row to `.config/test-classes.tsv` (the gate fails on a missing row and prints the command that adds it).
 
 If a criterion is wrong, impossible, or contradicts an existing test: stop and report `blocked`, naming it and why. Do not write code that only recognises the inputs a criterion mentions.
 
 The card's request decides command names, arguments and output. Never use a substitute name, even when the one the request gives looks taken or poorly chosen: report `blocked` instead.
 
 Never rewrite history: no `rebase`, no `commit --amend`, and no `reset` of a commit that was there before this run.
+
+A test that `plan.md` lists under `## New by tests` as failing on the trunk fails until your change makes it pass. Never edit it; when it is wrong, report `blocked`.
 
 ## Work
 
@@ -35,7 +37,7 @@ On a merge conflict, another card landed first and the merge is in progress: see
 
 ## A merge in progress
 
-When your change conflicts with the trunk or with a card this one depends on, the stage can start with a merge already in progress: `git status` says so, and the files hold conflict markers. Finish it before any other work. Resolve the files so that both changes are kept (in a changelog: both entries), remove every `<<<<<<<`, `=======` and `>>>>>>>` line the conflict added, `git add` those files and run `git commit --no-edit`; then run the gate. Never abort that merge. Its commit keeps the message git wrote.
+When your change conflicts with the trunk or with a card this one depends on, the stage can start with a merge already in progress: `git status` says so, and the files hold conflict markers. Finish it before any other work. When a file under a `tests/` folder conflicts, run `bash .transit/lib.sh merge-tests` first: it keeps both cards' tests. Do not edit a file it prints as `joined` or `cannot join`; for a `cannot join` file, report `blocked` with the name. Every other conflict, under `tests/` too, is yours to resolve. Resolve the files so that both changes are kept (in a changelog: both entries), remove every `<<<<<<<`, `=======` and `>>>>>>>` line the conflict added, `git add` those files and run `git commit --no-edit`; then run the gate. Never abort that merge. Its commit keeps the message git wrote.
 
 ## Finish
 

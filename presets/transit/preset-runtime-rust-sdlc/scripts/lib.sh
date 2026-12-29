@@ -275,9 +275,12 @@ rs_merge_trunk() { # rs_merge_trunk [git merge option...]
   done
   rs_merge_conflict
 }
-# Of the merge in progress: returns 2 and aborts it when a conflicted file is one only Plan may write, else returns 1.
+# Of the merge in progress: joins the tests both sides added, and commits and returns 0 when that leaves no conflict. Returns
+# 2 and aborts it when a conflicted file is one only Plan may write, else returns 1. A merge it joined nothing in is never
+# committed here: a resolution someone left uncommitted was not reviewed.
 rs_merge_conflict() {
   local f files=() protected=()
+  if [ -n "$(rs_join_tests)" ] && [ -z "$(git diff --name-only --diff-filter=U)" ] && git commit -q --no-edit >>.transit/merge.err 2>&1; then return 0; fi
   while IFS= read -r f; do
     files+=("$f")
     ! stack_protected "$f" || protected+=("$f")
@@ -290,6 +293,57 @@ rs_merge_conflict() {
   printf '%s\n' "${files[*]}"
   return 1
 }
+# Joins two versions of a file whose conflicts are all lines that both sides only added at one place: ours, then theirs.
+# A file that holds a line like one of the conflict markers is not joined: that line could not be told from a marker.
+rs_both_added() { # rs_both_added <ours> <base> <theirs>   prints the file; 1 when it is not joined
+  local out rc
+  ! grep -qE '^(<{40} ours|\|{40} base|>{40} theirs|={40}$)' "$1" "$2" "$3" || return 1
+  out="$(git merge-file -p --diff3 --marker-size=40 -L ours -L base -L theirs "$1" "$2" "$3" 2>/dev/null; rc=$?; printf 'x'; exit $rc)"; rc=$?
+  [ "$rc" -lt 128 ] || return 1
+  printf '%s' "${out%x}" | awk '
+    index($0, "<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<< ours") == 1 { next }
+    index($0, "|||||||||||||||||||||||||||||||||||||||| base") == 1 { base = 1; next }
+    $0 == "========================================" { base = 0; next }
+    index($0, ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> theirs") == 1 { next }
+    base { bad = 1; exit }
+    { print }
+    END { exit bad }'
+}
+# The same for a file of three commits. A capsule may run neither rmdir nor cmp, so the three copies stay in .transit/.
+rs_both_of() ( # rs_both_of <ours rev> <base rev> <theirs rev> <file>
+  w=.transit/join; mkdir -p "$w" || exit 1
+  trap 'rm -f -- "${w:?}/1" "${w:?}/2" "${w:?}/3"' EXIT
+  for i in 1 2 3; do git cat-file blob "${!i}:$4" > "$w/$i" 2>/dev/null || exit 1; done
+  rs_both_added "$w/1" "$w/2" "$w/3"
+)
+# A test file of Plan's in Rust: what rs_join_tests may join.
+rs_test_file() { # rs_test_file <path>
+  case "$1" in tests/*.rs|crates/*/tests/*.rs) stack_protected "$1" ;; *) return 1 ;; esac
+}
+# Of the merge in progress: writes and adds each conflicted test file in which both sides only added lines, and prints its
+# name. Every other file is left as it is. Run from the repository root.
+rs_join_tests() {
+  local f fork out
+  fork="$(git merge-base --all HEAD MERGE_HEAD 2>/dev/null)" && [ "$(wc -l <<< "$fork")" = 1 ] || return 0
+  while IFS= read -r -d '' f; do
+    rs_test_file "$f" && [ -f "$f" ] && [ ! -L "$f" ] || continue
+    out="$(rs_both_of HEAD "$fork" MERGE_HEAD "$f" && printf 'x')" || continue
+    printf '%s' "${out%x}" > "$f" && git --literal-pathspecs add -- "$f" && printf '%s\n' "$f"
+  done < <(git diff -z --name-only --diff-filter=U)
+}
+# Is every later change of the card to <file> a merge that kept both sides' added lines and nothing else?
+rs_only_joined() { # rs_only_joined <sealed commit> <file>
+  local c p fork base n=0; mapfile -t base < <(rs_base_refs)
+  while read -r c; do
+    [ -n "$c" ] || continue
+    read -r -a p <<< "$(git log -1 --format=%P "$c")"
+    [ "${#p[@]}" = 2 ] && fork="$(git merge-base --all "${p[0]}" "${p[1]}")" && [ "$(wc -l <<< "$fork")" = 1 ] || return 1
+    cmp -s <(rs_both_of "${p[0]}" "$fork" "${p[1]}" "$2" || echo "no$c") <(git cat-file blob "$c:$2") || return 1
+    n=$((n + 1))
+  done < <(git --literal-pathspecs log --remerge-diff --no-renames --format=%H HEAD --not "${base[@]}" "$1" -- "$2" | grep -E '^[0-9a-f]{40}$')
+  [ "$n" -gt 0 ]
+}
+
 # Git's union driver keeps every line of both sides, so an entry one side reworded can stand twice: the merge commit just
 # made takes the joined file.
 rs_changelog_keep() {
@@ -424,6 +478,33 @@ rs_rows() {
       print trim($2) "|" trim($3) "|" trim($(NF-2)) "|" trim($(NF-1)) "|" trim(claim)
     }
   ' "$1"
+}
+
+# What is wrong with the section "New by tests" of plan.md, one line each. No section: nothing to check.
+rs_new_by_tests() { # rs_new_by_tests <plan> <contract>
+  local lines id line named file fn
+  lines="$(awk '/^## /{on=($0 ~ /^## New by tests[ \t]*$/); if (on) print "on"; next} on' "$1" 2>/dev/null)"
+  [ -n "$lines" ] || return 0
+  while IFS= read -r id; do
+    grep -qE "^- $id:" <<< "$lines" || echo "$id is new and has no line."
+  done < <(rs_rows "$2" | awk -F'|' '$2 == "new" { print $1 }')
+  while IFS= read -r line; do
+    id="${line#- }"; id="${id%%:*}"
+    named="$(grep -oE '[A-Za-z0-9_./-]+\.rs(::[A-Za-z0-9_]+)*' <<< "${line#*:}" | head -n 1)"
+    file="${named%%::*}"; fn="${named##*::}"
+    case "$line" in
+      *": no test, because "?*) ;;
+      *": Build, "*)
+        if [ -z "$file" ]; then echo "$id names no file for Build."
+        elif stack_protected "$file"; then echo "$id leaves $file to Build, which may not change it: write that test yourself."
+        fi ;;
+      *)
+        if [ -z "$file" ] || [ "$fn" = "$file" ]; then echo "$id names no <file>::<test>."
+        elif ! stack_protected "$file"; then echo "$id names $file, which is not a test file of Plan's: write 'Build, $named', or move the test."
+        elif ! git show "HEAD:$file" 2>/dev/null | grep -qE "^[[:space:]]*(pub )?(async )?fn $fn[[:space:]]*[(<]"; then echo "$id names $file::$fn, which no commit of the branch holds."
+        fi ;;
+    esac
+  done < <(grep -E '^- C[0-9]' <<< "$lines")
 }
 
 # `keep` proofs that plan.md's `## Ran here` does not show as PASS.
@@ -570,7 +651,8 @@ rs_manifest_now() ( # prints "<sha256>  <path>"; fails when the card's files can
 )
 
 # A sealed file that differs passes when a dependency or the trunk changed it: it is committed, and no commit of the card's
-# since the sealed tree (<manifest>.tree) lists it. .transit/ files must match exactly.
+# since the sealed tree (<manifest>.tree) lists it, or each that does is a merge that only joined added lines (rs_only_joined).
+# .transit/ files must match exactly.
 rs_verify_seal() { # rs_verify_seal <manifest>
   local m="$1" bad=0 p want got tree sealed="" later="" own
   [ -f "$m" ] || { echo "no seal manifest at $m"; return 1; }
@@ -585,7 +667,7 @@ rs_verify_seal() { # rs_verify_seal <manifest>
     case "$p" in
       .transit/*) ;;
       *) [ -n "$sealed" ] && [ -f "$p" ] && git --literal-pathspecs ls-files --error-unmatch -- "$p" >/dev/null 2>&1 \
-           && git --literal-pathspecs diff --quiet HEAD -- "$p" && ! grep -qxF -- "$p" <<< "$later" && continue ;;
+           && git --literal-pathspecs diff --quiet HEAD -- "$p" && { ! grep -qxF -- "$p" <<< "$later" || rs_only_joined "$sealed" "$p"; } && continue ;;
     esac
     echo "protected file $p changed since Plan sealed it"; bad=1
   done < "$m"
@@ -717,4 +799,14 @@ if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = contracts ]; then
   mkdir -p .transit/earlier && rm -f -- .transit/earlier/*.md
   cp "$shelf/"*.md .transit/earlier/ 2>/dev/null || { echo "no earlier contracts on this board"; exit 0; }
   ls .transit/earlier
+fi
+
+if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = merge-tests ]; then
+  cd "$(git rev-parse --show-toplevel)" || exit 2
+  rs_join_tests | sed 's/^/joined /'
+  left=0
+  while IFS= read -r -d '' f; do
+    ! stack_protected "$f" || { echo "cannot join $f"; left=1; }
+  done < <(git diff -z --name-only --diff-filter=U)
+  exit "$left"
 fi

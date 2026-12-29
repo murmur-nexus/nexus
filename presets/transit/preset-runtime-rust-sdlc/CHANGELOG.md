@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.1
+
+- **A new behavior gets its committed test before Review.** When the project's rules ask for one, Plan writes a test for each `new` criterion, sees it fail on the trunk, commits it and lists it in `plan.md` under `## New by tests`. Build makes it pass and cannot change it. A test inside `src/` is Build's. A project whose rules ask for no such test sees no change.
+- **Route checks the list.** A `new` criterion with no line, a listed test no commit holds, or a test under `tests/` left to Build sends the card back to Plan.
+- **Tests two cards added at one place are joined.** Sync, Route, Guard and Build (`bash .transit/lib.sh merge-tests`) keep both in a Rust test file under `tests/`, and the seal accepts that merge.
+- **A new setting, `rules_files`** (`AGENTS.md CONTRIBUTING.md`), names the files that hold the project's rules.
+- **Upgrading:**
+  - A card past Route goes on as it is.
+  - Install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
+
 ## 0.34.0
 
 - **A card builds on the unmerged work of its dependencies.** Plan no longer waits for a dependency to be Done, and Build starts from what each dependency last pushed. A card whose dependency's commits can no longer land is built again (`on_dropped_dependency: rebuild`), and Plan's tests are put back on it.

@@ -215,7 +215,7 @@ function oldPackage(): string {
   const text = fs
     .readFileSync(file, "utf8")
     .replace(/^ {4}auto: (cpu|memory)\n/gm, "")
-    .replace('version: "0.34.0"', 'version: "0.22.0"')
+    .replace('version: "0.34.1"', 'version: "0.22.0"')
     .replace(/(name: route_timeout_secs\n(?: {4}.*\n)*? {4}default: )3600/, "$1900");
   fs.writeFileSync(file, text);
   return dir;
@@ -231,7 +231,7 @@ test("an older record's numbers are kept, with source recorded, and Route's 900 
 
   const r = await install(PACKAGE, project, BIG);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /preset-runtime-rust-sdlc 0\.34\.0 into .* \(upgrade from 0\.22\.0\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.34\.1 into .* \(upgrade from 0\.22\.0\)/);
   assert.match(r.out, /^ {2}route_timeout_secs +900 +recorded$/m);
   const want: Record<string, number> = { plan: 200, build: 400, review: 400, verify: 400 };
   for (const stage of STAGES) {
@@ -291,5 +291,16 @@ test("preset needs reads no host fact, and its document keeps its shape", async 
   } finally {
     if (before === undefined) delete process.env[HOST_FACTS_ENV];
     else process.env[HOST_FACTS_ENV] = before;
+  }
+});
+
+test("a rules_files given with --set is the one the planner and the reviewer are told to read", async () => {
+  const project = freshProject("rules");
+  const r = await install(PACKAGE, project, BIG, { rules_files: "docs/RULES.md" });
+  assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+  for (const rel of MANIFESTS.filter((m) => /\/(planner|reviewer)\//.test(m))) {
+    const text = fs.readFileSync(transit(project, ...rel.replace("murmur.yaml", "instructions.md").split("/")), "utf8");
+    assert.ok(text.includes("`docs/RULES.md`"), rel);
+    assert.ok(!text.includes("AGENTS.md CONTRIBUTING.md"), rel);
   }
 });

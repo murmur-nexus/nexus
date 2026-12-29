@@ -124,7 +124,7 @@ artifacts: this clone never runs the board, and the board's host installs them i
 [Step 2](#provision-the-board-on-the-linux-host).
 
 ```
-nexus transit preset install: preset-runtime-rust-sdlc 0.34.0 into /home/you/src/app/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.34.1 into /home/you/src/app/.nexus/transit (first install)
 parameters
   transport             set1-process                              default
   install_set1_process  true                                      default
@@ -137,7 +137,7 @@ parameters
   …
 files
   …
-  not placed proving/ (154 files): placed only when proving is true
+  not placed proving/ (157 files): placed only when proving is true
 git
   excluded  /.nexus/transit/.preset-install.local.json
   excluded  /.nexus/transit/capsules/set1-process/builder/murmur.yaml
@@ -243,7 +243,7 @@ JSON document:
 |---|---|
 | `boardId` | The board's id, such as `brd_01a27847a64273f5b705a72af1305f23` |
 | `project` | The board's folder, such as `/home/you/.nexus/transit/boards/app`. Every board command on the host takes it as `--project` |
-| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed preset-runtime-rust-sdlc 0.34.0 into …/.nexus/transit`, a `pinned the artifacts of roster …` line for each roster whose members' artifacts installed, `created the board brd_…` |
+| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed preset-runtime-rust-sdlc 0.34.1 into …/.nexus/transit`, a `pinned the artifacts of roster …` line for each roster whose members' artifacts installed, `created the board brd_…` |
 | `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown. A limit recorded as `auto` shows `auto`, and is worked out on this host |
 | `state` | `ready`, or `needs-person` with the items under `handOver` |
 

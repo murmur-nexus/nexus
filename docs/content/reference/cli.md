@@ -695,7 +695,7 @@ recorded.
 #### What it prints
 
 ```text
-nexus transit preset install: preset-runtime-rust-sdlc 0.34.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.34.1 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   queue_depth   4                default
   rustup_home   /home/u/.rustup  default · this machine
@@ -706,7 +706,7 @@ files
   wrote     preset.yaml
   wrote     scripts/machine.conf
   kept      scripts/board.conf (changed since the last install); the fresh copy is scripts/board.conf.new — compare with diff
-  not placed proving/ (154 files): placed only when proving is true
+  not placed proving/ (157 files): placed only when proving is true
 git
   excluded  /.nexus/transit/.preset-install.local.json
   excluded  /.nexus/transit/scripts/machine.conf
@@ -918,7 +918,7 @@ archive is checked whole, and refused when any check fails:
 5. a store reference names the package and version the archive holds.
 
 ```text
-nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.34.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.34.1.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
 nothing was written
 ```
 
@@ -1110,7 +1110,7 @@ of the builder's 59 programs are left out:
 
 ```json
 {"schema":4,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.34.0"},
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.34.1"},
  "capsules":[
   {"manifest":"capsules/set1-process/planner/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}}],
  "reach":{
@@ -1368,14 +1368,14 @@ stores the archive as it is and reads only its root `murmur.yaml`; nexus reads t
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
-mur install -g dist/preset-runtime-rust-sdlc-0.34.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.34.0 --project ~/src/app
+mur install -g dist/preset-runtime-rust-sdlc-0.34.1.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.34.1 --project ~/src/app
 ```
 
 ```text
-packed preset-runtime-rust-sdlc 0.34.0
-  /home/u/dist/preset-runtime-rust-sdlc-0.34.0.mur.zip
-  sha256:404dc6bae3aa305cdd413401fc982b723c5e4ebb499c7d9b7696a1baa67e410c  210 files
+packed preset-runtime-rust-sdlc 0.34.1
+  /home/u/dist/preset-runtime-rust-sdlc-0.34.1.mur.zip
+  sha256:0c764790d8b48ca50fe1a227ad351c3fbdbd21dbe79928cff35974e4c26b09b6  214 files
 ```
 
 What the archive holds is in [Packed presets](preset.md#packed-presets). Its

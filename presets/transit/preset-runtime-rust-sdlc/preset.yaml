@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.34.0. Overview: README.md. Settings: package.yaml.
+# preset-runtime-rust-sdlc 0.34.1. Overview: README.md. Settings: package.yaml.
 version: 2
 name: "Rust SDLC: plan, build, review, verify, ship"
 description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Sync merges the trunk in; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship tests it on the trunk and pushes it there; Observe checks main."
@@ -158,7 +158,8 @@ stages:
         Otherwise write .transit/contract.md with the outcome criteria (what to run or observe, and the pass condition
         with its threshold) and never commit it. Every new and keep criterion must be one the Verify stage can run, as
         your instructions list; run each keep criterion on trunk first. A behaviour that needs a program no capsule has
-        is kind host; never a search of its source. Commit a test for each lasting keep criterion that no test covers. Attach plan
+        is kind host; never a search of its source. Commit a test for each lasting keep criterion that no test covers. When the project's rules ask for a committed test of a
+        new behaviour, also commit one that fails today for each new criterion they cover. Attach plan
         and contract.
         Notes below, if any, are findings from a later stage: answer each.
       timeout_secs: 1800
@@ -232,7 +233,8 @@ stages:
         Make the contract true with the smallest change. Never touch the contract or anything under tests/, and
         write no test plan.md does not ask for. The card's request decides command names, arguments and output: never a
         substitute name. Never rewrite history. If a merge is in progress, resolve it, git add the files and run
-        git commit --no-edit. Run .transit/gate.sh capsule until it passes, commit, and write
+        git commit --no-edit; for a conflict under tests/, first run bash .transit/lib.sh merge-tests
+        and resolve what it does not name. Run .transit/gate.sh capsule until it passes, commit, and write
         .transit/build.md (Summary, Commands, and after a return Findings answered). Report blocked, with the
         claim, when a proof is wrong or impossible. Never edit it to fit the code.
       timeout_secs: 14400

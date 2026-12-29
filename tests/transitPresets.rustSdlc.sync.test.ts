@@ -1,11 +1,31 @@
 // preset-runtime-rust-sdlc's Sync script against a bare origin, and the merge steps of Route and Guard: the trunk is merged into
 // the card's branch and never replayed, a conflict is left for Build or sends the card to Plan, and Sync pushes nothing.
-import { describe, test } from "node:test";
+import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { bash, commit, git, moveTrunk, world, write, type Ran, type World } from "./support/rustSdlcBoard.js";
+import { bash, commit, git, moveTrunk, setVerifyDir, world, write, type Ran, type World } from "./support/rustSdlcBoard.js";
+
+// Guard refuses a verify folder under /tmp, where the other folders of a world are.
+const VERIFY = fs.mkdtempSync("/var/tmp/nexus-rsdlc-sync-");
+after(() => fs.rmSync(VERIFY, { recursive: true, force: true }));
+
+const rustTest = (name: string): string => `#[test]\nfn ${name}() {\n    ${name}_body();\n}\n`;
+const tests = (...names: string[]): string => names.map(rustTest).join("\n");
+
+/** Trunk holds two tests; the card and then the trunk each add one between them. Returns the card's commit. */
+function twoAdditions(w: World, more: { card?: Record<string, string>; trunk?: Record<string, string> } = {}): string {
+  push(w, { "tests/cli.rs": tests("first", "last") });
+  git(w.clone, ["fetch", "-q", "origin", "main"]);
+  git(w.clone, ["merge", "-q", "--no-edit", "FETCH_HEAD"]);
+  for (const [file, text] of Object.entries(more.card ?? {})) commit(w.clone, file, text);
+  const mine = commit(w.clone, "tests/cli.rs", tests("first", "card", "last"));
+  push(w, { "tests/cli.rs": tests("first", "trunk", "last"), ...more.trunk });
+  return mine;
+}
+const JOINED = tests("first", "card", "trunk", "last");
+const RULER = "=".repeat(40);
 
 /** Pushes one commit that writes `files` to origin's main. */
 function push(w: World, files: Record<string, string>): void {
@@ -202,4 +222,60 @@ describe("preset-runtime-rust-sdlc Sync", { concurrency: 8 }, () => {
     assert.equal(p.head(), card);
     assert.match(p.notes().at(-1)!, /tests\/e2e\.rs.*nexus transit restart 1 Plan/);
   });
+
+  for (const script of ["route.sh", "sync.sh", "guard.sh"]) {
+    test(`${script} joins two tests added at one place: both are whole in the merge commit`, async () => {
+      const w = world(`join-${script}`);
+      planned(w);
+      setVerifyDir(w, path.join(VERIFY, script));
+      const mine = twoAdditions(w);
+      if (script === "route.sh") write(path.join(w.clone, "src/mine.txt"), "not committed\n");
+      const r = await run(w, script);
+      assert.equal(r.code, 0, r.out + r.err);
+      assert.equal(merging(w), false);
+      assert.equal(git(w.clone, ["rev-parse", "HEAD^1"]), mine);
+      assert.equal(git(w.clone, ["rev-parse", "HEAD^2"]), w.tip("main"));
+      assert.equal(git(w.clone, ["show", "HEAD:tests/cli.rs"]), JOINED.trimEnd());
+      assert.equal(inClone(w, "tests/cli.rs"), JOINED);
+      // Route merges with --autostash.
+      if (script === "route.sh") assert.equal(inClone(w, "src/mine.txt"), "not committed\n");
+      assert.equal(git(w.clone, ["status", "--porcelain"]), script === "route.sh" ? "M src/mine.txt" : "");
+    });
+  }
+
+  test("with a source conflict too, the tests are joined and only the source file stays in conflict", async () => {
+    const w = world("join-and-conflict");
+    const mine = twoAdditions(w, { card: { "src/shared.txt": "card\n" }, trunk: { "src/shared.txt": "trunk\n" } });
+    const r = await sync(w);
+    assert.equal(r.code, 0, r.err);
+    assert.ok(merging(w));
+    assert.equal(w.head(), mine);
+    assert.equal(git(w.clone, ["diff", "--name-only", "--diff-filter=U"]), "src/shared.txt");
+    assert.equal(git(w.clone, ["show", ":tests/cli.rs"]), JOINED.trimEnd());
+    assert.match(w.notes().at(-1)!, /^Sync: main conflicts in: src\/shared\.txt\. /);
+  });
+
+  for (const [what, file, base, card, trunk] of [
+    ["a line both sides changed", "tests/cli.rs", "one\n", "card\n", "trunk\n"],
+    ["a file that is not .rs", "tests/golden/out.txt", "one\ntwo\n", "one\ncard\ntwo\n", "one\ntrunk\ntwo\n"],
+    ["a file both sides created", "tests/new.rs", null, rustTest("card"), rustTest("trunk")],
+    // The join writes its conflicts with lines of 40 characters, so it cannot tell such a line of the file from its own.
+    ["a file whose base holds a line of 40 =", "tests/sep.rs", `${RULER}\nlast\n`, `${RULER}\ncard\nlast\n`, `${RULER}\ntrunk\nlast\n`],
+    ["an added line of 40 =", "tests/added.rs", "one\nlast\n", `one\n${RULER}\nlast\n`, "one\ntrunk\nlast\n"],
+  ] as const) {
+    test(`${what} is not joined: the card goes back to Plan`, async () => {
+      const w = world(`no-join-${path.basename(file)}-${base === null}`);
+      if (base !== null) {
+        push(w, { [file]: base });
+        assert.equal((await sync(w)).code, 0);
+      }
+      const mine = commit(w.clone, file, card);
+      push(w, { [file]: trunk });
+      const r = await sync(w);
+      assert.equal(r.code, 99, r.out + r.err);
+      assert.equal(merging(w), false);
+      assert.equal(w.head(), mine);
+      assert.equal(inClone(w, file), card);
+    });
+  }
 });
