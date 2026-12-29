@@ -146,7 +146,8 @@ Run these on the host, in this order:
 3. `mur config set -g credentials.NEXUS_TRANSIT_TOOL_KEY "$(cat ~/.nexus/transit/tool.key)"` gives mur
    the key.
 4. `mur install`, in `.nexus/transit/operators/operator`.
-5. `mur run --workdir <project>-clones`, in the same folder. It prints an address, the door.
+5. `mkdir -p <project>-clones`, then `mur run --workdir <project>-clones`, in the same folder. It
+   prints an address, the door.
 6. `nexus transit subscribe <door> --name operator --operator --events escalation --project <project>`
    offers the cards to the capsule.
 
