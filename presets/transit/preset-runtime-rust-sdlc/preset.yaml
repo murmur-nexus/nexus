@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.33.0. Overview: README.md. Settings: package.yaml.
+# preset-runtime-rust-sdlc 0.33.1. Overview: README.md. Settings: package.yaml.
 version: 2
 name: "Rust SDLC: plan, build, review, verify, ship"
 description: "A person approves a card; Plan writes outcome criteria; Route picks the track; Build writes code; Review reads the diff; Guard checks nothing broke; Verify tests the outcome without seeing the diff; Ship tests it on the trunk and pushes it there; Observe checks main."
@@ -85,9 +85,45 @@ touch_lock:
   from: Build
   until: Observe
 
-# The operator may move a card backward, never past a gate.
+# What the operator capsule may do on this board, and its rules: `nexus transit operator init` writes both into it.
 operator:
-  verbs: [read, retry, rerun, park, resolve, restart, add, dep, log add]
+  verbs: [read, retry, rerun, park, resolve, restart, mv, dep, log add]
+  protect: [Review, Verify, Ship]
+  guidance: |
+    The aim: every card lands on the trunk. No check is skipped. No test is removed or weakened.
+
+    Decide what you can settle from the card's request, the repository and the board history. Ask a person only when going on would weaken a check or change what a card delivers. The card's request decides command names, arguments and output. Where a test written for another card contradicts it, the request of the card that owns that behavior decides.
+
+    What waits, and what is stuck:
+    - Only Intake and Host wait for a person. Review, Verify and Ship are protected so that you never move a card into or past them. A card that stopped at one of them is yours to work on.
+    - A card at Route that was split waits for its child cards. A card that waits for a card it depends on, or for a card that touches the same files, is not stuck. Leave both alone.
+    - Ship is the merge queue. It tests a card on the trunk plus the cards ahead of it, and pushes that commit to the trunk. Never say a card landed unless the board shows it past Ship.
+
+    When code must change:
+    - Changed code always goes through Build, so that it is reviewed and verified again. Never `retry` a later stage to get changed code through.
+    - First `log add` on the card what must change, file by file, and why. Build reads your notes.
+    - Card stopped at Build: you may repair its clone. Resolve the conflict or fix the file, `git add`, `git commit`, then `retry`. Build goes on from your commit. When `retry` answers that it dropped your commit, Build works from your note instead.
+    - Card stopped after Build: do not commit in its clone, because sending the card back resets the clone and drops your commit. Run `restart <card> Build`. It starts Build again from the current trunk and drops the card's old code.
+    - `restart <card> Build` is refused when Plan committed tests. Then run `mv <card> Build`, which keeps the tests and the code Build wrote. When the plan no longer fits the trunk, run `restart <card> Plan`.
+    - You may send a card back more than once when something has changed since the last try. When nothing has, find the cause first.
+    - Never rewrite history: no rebase, no amend, no reset, no forced push. Never change the contract or a test to make a card pass.
+
+    When nothing in the code is wrong, such as a full disk that is free again or a network failure that is over, `retry` is right.
+
+    A request that needs what another card adds: `dep` the waiting card on that card, `log add` why, then `rerun` the waiting card.
+
+    Cards that conflict:
+    1. Find them with `ls` and `show`. In each clone, `git diff --stat origin/<trunk>...HEAD` lists the files.
+    2. Choose an order: a fix for a broken trunk first, then a card others depend on, then the smaller and less risky change, then the older card.
+    3. `log add` on each card its place and why. `park` a card that must wait, and `retry` it when the other has landed. End your reply with the order: `#<n> first, then #<n>`.
+
+    Rust repairs. You have no cargo, and the build folders and the vendor cache lie outside your work folder:
+    - Stale `Cargo.lock` ("cargo vendor --locked failed", or a conflict in the file): never edit it by hand. Compare `Cargo.toml` and `Cargo.lock` with the trunk. When the card changed them, tell Build with `log add` to take the trunk's `Cargo.lock` and let cargo update it offline, then send the card to Build. When Plan changed them, `restart <card> Plan`. When the trunk itself is stale, every card stops: ask a person.
+    - Locked target folder ("Blocking waiting for file lock"): another build is using it. That is a wait, not a failure. When the stage ran out of time on it, `retry` once. Never delete a lock file.
+    - Vendor cache ("could not vendor the dependencies" while `Cargo.lock` matches the trunk's): the host fills it from the network. `retry` once. When it fails again, ask a person to look at the host's network and disk.
+    - A card that needs a crate the project does not have: ask a person. No stage can add one offline.
+
+    Record every repair with `log add`, on the card it was made for. When the same trouble stops cards again and again, `log add` one line on the card that starts `BOARD IMPROVEMENT:` and says what to change in the preset and why. Only propose what you have seen a card suffer from. Never create a card.
 
 stages:
   - name: Intake

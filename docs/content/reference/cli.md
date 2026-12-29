@@ -695,7 +695,7 @@ recorded.
 #### What it prints
 
 ```text
-nexus transit preset install: preset-runtime-rust-sdlc 0.33.0 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.33.1 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   queue_depth   4                default
   rustup_home   /home/u/.rustup  default · this machine
@@ -918,7 +918,7 @@ archive is checked whole, and refused when any check fails:
 5. a store reference names the package and version the archive holds.
 
 ```text
-nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.33.0.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.33.1.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
 nothing was written
 ```
 
@@ -1110,7 +1110,7 @@ of the builder's 59 programs are left out:
 
 ```json
 {"schema":4,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.33.0"},
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.33.1"},
  "capsules":[
   {"manifest":"capsules/set1-process/planner/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}}],
  "reach":{
@@ -1368,13 +1368,13 @@ stores the archive as it is and reads only its root `murmur.yaml`; nexus reads t
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
-mur install -g dist/preset-runtime-rust-sdlc-0.33.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.33.0 --project ~/src/app
+mur install -g dist/preset-runtime-rust-sdlc-0.33.1.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.33.1 --project ~/src/app
 ```
 
 ```text
-packed preset-runtime-rust-sdlc 0.33.0
-  /home/u/dist/preset-runtime-rust-sdlc-0.33.0.mur.zip
+packed preset-runtime-rust-sdlc 0.33.1
+  /home/u/dist/preset-runtime-rust-sdlc-0.33.1.mur.zip
   sha256:404dc6bae3aa305cdd413401fc982b723c5e4ebb499c7d9b7696a1baa67e410c  210 files
 ```
 

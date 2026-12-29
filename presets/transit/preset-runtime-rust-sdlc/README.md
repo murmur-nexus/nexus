@@ -1,4 +1,4 @@
-# preset-runtime-rust-sdlc 0.33.0
+# preset-runtime-rust-sdlc 0.33.1
 
 A Transit board that takes one change to a Rust command line project from request to code on the trunk. It
 spends most of its effort checking that the result is real: it runs the program built from main and
@@ -132,6 +132,43 @@ bash <project>/.nexus/transit/scripts/board.sh start daemon
 The install asks for each setting and lists what is left to do, the token's permission included. `board.sh start` names anything missing before it starts. It also starts each program the
 tests need inside the Build, Review and Verify capsules, and compiles the trunk's tests offline. The
 first compile can take as long as a full build; later ones compile only what changed.
+
+## Running an operator
+
+The operator is a capsule that is offered each card that stops and needs a person. It repairs what it
+can, or asks one question. The card is in your list at the same time.
+
+Run these on the host, in this order:
+
+1. `bash .nexus/transit/scripts/board.sh operator setup` writes the capsule. It runs
+   `nexus transit operator init`.
+2. `nexus transit serve --port 4588 --project <project>` serves the board tool.
+3. `mur config set -g credentials.NEXUS_TRANSIT_TOOL_KEY "$(cat ~/.nexus/transit/tool.key)"` gives mur
+   the key.
+4. `mur install`, in `.nexus/transit/operators/operator`.
+5. `mkdir -p <project>-clones`, then `mur run --workdir <project>-clones`, in the same folder. It
+   prints an address, the door.
+6. `nexus transit subscribe <door> --name operator --operator --events escalation --project <project>`
+   offers the cards to the capsule.
+
+Subscribe again after every restart, because the door's port changes.
+
+`board.sh operator start` does every step after `setup`, and `board.sh operator stop` ends it.
+`RSDLC_OPERATOR_PORT` picks another port than 4588; give it to `setup` and `start` alike.
+
+| The grant | Holds |
+|---|---|
+| Allows | Read the board, retry, rerun, park, resolve, send a card back (`restart`, `mv`), link cards (`dep`) and write in the log |
+| Protects | It can move no card into, or forward past, Intake, Route, Review, Host, Verify or Ship |
+| Leaves out | It cannot create a card |
+
+The rules and the grant are under `operator:` in `.nexus/transit/preset.yaml`. After you change it, run
+`setup` again and restart the operator. init keeps a file you edited and writes `<file>.new` beside it.
+It refuses, and writes nothing, when an edited `murmur.yaml` holds another grant.
+
+The model is your choice. `setup` names none, so Claude Code uses its default. The measured runs used
+Sonnet 5.6 at medium effort: add `model: claude-sonnet-5-6` and `effort: medium` under `inference:` in
+the operator's `murmur.yaml`. init then keeps that file.
 
 ## Size a new project
 

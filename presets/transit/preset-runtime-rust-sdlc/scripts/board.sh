@@ -49,11 +49,7 @@ cmd_operator() (
   port="${RSDLC_OPERATOR_PORT:-4588}"
   case "${1:-}" in
   setup)
-    nexus transit operator init --name operator --model claude-subscription --tool-port "$port" --project "$project" >/dev/null
-    sed -i '/^## This board: runtime-rust-sdlc/,$d' "$op/instructions.md"
-    sed -i -e :a -e '/^\n*$/{$d;N;ba' -e '}' "$op/instructions.md"
-    cat "$here/capsules/operator-rules.md" >> "$op/instructions.md"
-    echo "operator written to $op (verbs: $(sed -n 's/.*verbs: //p' "$op/murmur.yaml"))" ;;
+    nexus transit operator init --name operator --model claude-subscription --tool-port "$port" --project "$project" ;;
   start)
     mkdir -p "$op/run"
     mkdir -p "${project}-clones"   # the capsule's work folder: the cards' clones live here, and it must exist before the first card

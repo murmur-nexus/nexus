@@ -98,6 +98,26 @@ place conflict when the second one lands; a committed `.gitattributes` with `CHA
 keeps both entries. The trunk must accept direct pushes: a project
 whose trunk requires a pull request cannot use this preset.
 
+### The operator
+
+An [operator capsule](run-an-operator-capsule.md) can repair the cards that stop on this board. The
+preset states its grant and its rules in the [`operator:`](../reference/preset.md#operator) block of
+`preset.yaml`. From the project:
+
+```bash
+bash .nexus/transit/scripts/board.sh operator setup   # write the capsule
+bash .nexus/transit/scripts/board.sh operator start   # serve the board tool, run and subscribe it
+bash .nexus/transit/scripts/board.sh operator stop
+```
+
+| The operator | What |
+|---|---|
+| Can | Read the board, `retry`, `rerun`, `park`, `resolve`, `restart`, `mv`, `dep` and `log add` |
+| Cannot | Move a card into, or forward past, Intake, Route, Review, Host, Verify or Ship, or create a card |
+
+The preset's `README.md`, under "Running an operator", gives the same steps by hand and says how to
+pick the model.
+
 ### Pack the preset
 
 To install it on a machine without the clone, [pack it](../reference/cli.md#packing-a-preset) into
@@ -105,8 +125,8 @@ one file, store that with `mur install -g`, and install from the store:
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out <dir>
-mur install -g <dir>/preset-runtime-rust-sdlc-0.33.0.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.33.0 --project <project>
+mur install -g <dir>/preset-runtime-rust-sdlc-0.33.1.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.33.1 --project <project>
 ```
 
 `research` cannot be packed: its name does not start with `preset-`, and its capsule folders hold no
