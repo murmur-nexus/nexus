@@ -75,6 +75,37 @@ rs_own_files() ( # rs_own_files [<commit>]
   mapfile -t base < <(rs_base_refs)
   git -c core.quotePath=false log --remerge-diff --no-renames --format= --name-only HEAD --not "${base[@]}" "$@" -- | sed '/^$/d' | sort -u
 )
+# HEAD's tree with each <file> as the trunk and the dependencies that HEAD holds have it, so without the card's own change.
+# Their versions are merged one by one; where two changed the same lines, the first one's lines stay.
+rs_base_tree() ( # rs_base_tree <file>...   prints a tree ID
+  entry() { git --literal-pathspecs ls-tree --full-tree "$1" -- "$2" | cut -f1; }   # "<mode> blob <id>", or nothing
+  work="$(mktemp -d)" || return 1; trap 'rm -f -- "${work:?}"/*; rmdir -- "${work:?}"' EXIT
+  export GIT_INDEX_FILE="$work/index"
+  git read-tree HEAD || return 1
+  mapfile -t base < <(rs_base_refs)
+  held="$(for r in "${base[@]}"; do git merge-base --all HEAD "$r"; done)"
+  [ -n "$held" ] || return 1
+  mapfile -t tips < <(git merge-base --independent $held)
+  for f in "$@"; do
+    ours="$(entry "${tips[0]}" "$f")"
+    for ((i = 1; i < ${#tips[@]}; i++)); do
+      theirs="$(entry "${tips[$i]}" "$f")"; was=""
+      fork="$(git merge-base "${tips[$i]}" "${tips[@]:0:$i}")" && was="$(entry "$fork" "$f")"
+      [ "$theirs" != "$was" ] && [ "$theirs" != "$ours" ] || continue
+      [ "$ours" != "$was" ] || { ours="$theirs"; continue; }
+      [ -n "$ours" ] && [ -n "$theirs" ] || continue
+      : > "$work/was"
+      [ -z "$was" ] || git cat-file blob "${was##* }" > "$work/was" || return 1
+      git cat-file blob "${ours##* }" > "$work/ours" && git cat-file blob "${theirs##* }" > "$work/theirs" || return 1
+      ! git merge-file -q -p --ours "$work/ours" "$work/was" "$work/theirs" > "$work/merged" 2>/dev/null ||   # a binary file stays ours
+        ours="${ours%% *} blob $(git hash-object -w --no-filters "$work/merged")"
+    done
+    if [ -n "$ours" ]; then git update-index --add --cacheinfo "${ours%% *},${ours##* },$f" || return 1
+    else git update-index --force-remove -- "$f" || return 1
+    fi
+  done
+  git write-tree
+)
 # The newest commit of HEAD's history with the tree Route sealed. A tree stays when Nexus or a script rewrites a commit.
 rs_sealed_commit() { # rs_sealed_commit <tree>
   git log --topo-order --format='%H %T' HEAD | awk -v t="$1" '$2 == t && !found { print $1; found = 1 } END { exit !found }'

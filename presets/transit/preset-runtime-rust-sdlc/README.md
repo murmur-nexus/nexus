@@ -73,7 +73,7 @@ merge the trunk, and Build's merge also takes what each dependency last pushed.
 
 | A conflict with the trunk | What happens |
 |---|---|
-| Found by Sync | The merge is left in progress, and Build finishes it |
+| Found by Sync | The merge is left in progress, and Build finishes it. A `proof-gap` card skips Build, so Sync drops the merge and the card goes back to Plan |
 | Found by Guard | The merge is left in progress and the card goes back to Build |
 | Found by Route | Route drops the merge and goes on without the trunk's new commits |
 | In a file only Plan writes, found by Sync or Route | The card goes back to Plan |
@@ -87,7 +87,7 @@ Limits:
   time stalls.
 - The queue runs the whole suite for each candidate: `queue_depth` cards cost that many builds at once.
 - A card sent back to Plan takes the cards behind it back to Plan.
-- A rebuilt card stalls at Guard when a dependency changed the same sealed test file.
+- A rebuilt card stalls at Guard when a dependency or the trunk changed the same sealed test file.
   `nexus transit restart <n> Plan` clears it.
 - A `proof-gap` card should not depend on a card that has not landed.
 - When Sync or Route sends a card to Plan for a conflict and the new plan edits the same lines, the

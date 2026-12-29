@@ -689,7 +689,7 @@ A pull request waited for a person, or for GitHub and its CI, and Ship carried a
 | Sync is a script stage of its own | It brings the trunk in right before Build, after the card may have waited for the lock. It is the lock's first stage, so a plan never waits for one |
 | Build does not set `rebase_on_start` | It refuses a merge in progress, which Sync and Guard leave for Build, and it replays conflicts that were already resolved |
 | The seal is judged from the card's own commits, `git log --remerge-diff` without the trunk and the dependencies | A sealed file that the trunk or a dependency changed is not this card's change. A change the card hides in a merge commit is. `--remerge-diff` needs git 2.36 |
-| Route keeps Plan's changes to sealed files as a patch | A rebuild starts from the trunk without them. The gate applies the patch, so Build does not rewrite Plan's tests |
+| Route keeps Plan's changes to sealed files as a patch, taken against those files as the trunk and the dependencies have them | A rebuild starts from the trunk without them. The gate applies the patch, so Build does not rewrite Plan's tests. A dependency's lines in the patch would stop it from applying after that dependency was rewritten |
 | A contract at fault at Review is `blocked` | Going back to Plan takes every card stacked behind back to Plan, so a person decides |
 | `max_capsules` sets every stage's limit | One number to size against the host's memory |
 | `queue_order` is `longest_chain` | Among cards equally far along, the one that the most work waits behind goes first |

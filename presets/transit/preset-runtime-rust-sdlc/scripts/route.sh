@@ -140,8 +140,12 @@ while IFS= read -r f; do
   ! printf '%s' "$f" | grep -Eq "$STACK_PROTECTED_RE|$STACK_REGISTRY_RE|$STACK_APPEND_RE" || plan_files+=("$f")
 done < <(rs_own_files)
 : > .transit/plan.patch
-[ "${#plan_files[@]}" -eq 0 ] || git --literal-pathspecs diff --binary --no-renames --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \
-  "origin/$STACK_TRUNK...HEAD" -- "${plan_files[@]}" > .transit/plan.patch || broke "could not save Plan's tests as a patch"
+# Against rs_base_tree, so that what a merged dependency or the trunk did to these files is not in the patch.
+if [ "${#plan_files[@]}" -gt 0 ]; then
+  from="$(rs_base_tree "${plan_files[@]}")" &&
+    git --literal-pathspecs diff --binary --no-renames --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \
+      "$from" HEAD -- "${plan_files[@]}" > .transit/plan.patch || broke "could not save Plan's tests as a patch"
+fi
 rm -f .transit/plan-restored
 [ -s .transit/touch.txt ] || [ -n "$left" ] || rs_note "Route: Plan wrote no .transit/touch.txt, so this card declares no paths and Nexus cannot hold it back for overlapping another."
 [ -f "$(rs_floor_file capsule)" ] && cp "$(rs_floor_file capsule)" .transit/coverage-floor

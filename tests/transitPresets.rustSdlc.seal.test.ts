@@ -16,6 +16,7 @@ const KEPT_TEXT = "\n\n\n\n\n\n\n\n// last\n";
 
 interface Sealed extends World {
   lib(body: string): Promise<Ran>;
+  route(): Promise<Ran>;
   verify(): Promise<Ran>;
   /** gate.sh capsule, with no git subcommand that git would have to execute. */
   gate(): Promise<Ran & { report: string }>;
@@ -45,11 +46,13 @@ async function sealed(name: string, proof = true): Promise<Sealed> {
 
   const env = { ...w.env, RSDLC_BOARD: w.board };
   const lib = (body: string) => bash(["-c", `. .transit/lib.sh; ${body}`], w.clone, env);
-  const route = await bash([path.join(w.clone, ".transit", "route.sh")], w.clone, env);
-  assert.equal(route.code, 0, route.err);
+  const route = () => bash([path.join(w.clone, ".transit", "route.sh")], w.clone, env);
+  const first = await route();
+  assert.equal(first.code, 0, first.err);
   return {
     ...w,
     lib,
+    route,
     verify: () => lib(`rs_verify_seal "${w.seal("c1.manifest")}"`),
     gate: async () => {
       const r = await bash([path.join(w.clone, ".transit", "gate.sh"), "capsule"], w.clone, { ...w.env, GIT_EXEC_PATH: exec });
@@ -80,6 +83,14 @@ function takeDependency(w: World, files: Record<string, string>): void {
   const tip = git(other, ["rev-parse", "HEAD"]);
   git(other, ["push", "-q", "origin", "HEAD:refs/heads/transit/dep"]);
   git(w.clone, ["fetch", "-q", "origin", "transit/dep"]);
+  git(w.clone, ["update-ref", `refs/remotes/nexus-transit/dependency/${tip}`, tip]);
+  git(w.clone, ["merge", "-q", "--no-edit", "--no-ff", tip]);
+}
+
+/** A dependency built on the trunk changes `files`; the clone takes it as Nexus does. */
+function takeTrunkDependency(w: World, branch: string, files: Record<string, string>): void {
+  const tip = onTrunk(w, files, `transit/${branch}`);
+  git(w.clone, ["fetch", "-q", "origin", `transit/${branch}`]);
   git(w.clone, ["update-ref", `refs/remotes/nexus-transit/dependency/${tip}`, tip]);
   git(w.clone, ["merge", "-q", "--no-edit", "--no-ff", tip]);
 }
@@ -180,6 +191,27 @@ describe("preset-runtime-rust-sdlc seal", { concurrency: 8 }, () => {
       assert.equal((await w.verify()).code, 0);
     }
   });
+
+  for (const trunkToo of [false, true]) {
+    const who = trunkToo ? "a dependency and the trunk" : "a dependency";
+    test(`Route after ${who} changed Plan's test keeps only the card's change in the patch, so a rebuild restores it`, async () => {
+      const w = await sealed(`restore-dependency-${trunkToo}`);
+      takeTrunkDependency(w, "dep", { [KEPT]: `${KEPT_TEXT}// dependency\n` });
+      // The fifth line: neither next to the card's line nor to the dependency's.
+      const moved = trunkToo ? KEPT_TEXT.replace("\n\n\n\n\n", "\n\n\n\n// trunk\n") : KEPT_TEXT;
+      if (trunkToo) onTrunk(w, { [KEPT]: moved });
+      const route = await w.route();
+      assert.equal(route.code, 0, route.err);
+      assert.doesNotMatch(w.read(".transit/plan.patch"), /^[+-]\/\/ (dependency|trunk)/m);
+
+      git(w.clone, ["reset", "-q", "--hard", "origin/main"]);
+      takeTrunkDependency(w, "dep-rewritten", { [KEPT]: `${moved}// dependency, rewritten\n` });
+      const r = await w.gate();
+      assert.equal(r.code, 0, r.report + r.err);
+      assert.equal(w.read(KEPT), `// kept by the card\n${moved}// dependency, rewritten\n`);
+      assert.equal(w.read(PROOF), PROOF_TEXT);
+    });
+  }
 
   test("a card with no Plan commits has nothing to restore", async () => {
     const w = await sealed("restore-none", false);

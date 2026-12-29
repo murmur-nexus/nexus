@@ -66,7 +66,8 @@ nexus transit preset install <presets>/research --project <project>
 preset-runtime-rust-sdlc declares parameters: which manifest set runs the capsules (`transport`), which
 sets are installed (`install_set1_process` and `install_set2_http`, both by default), each
 capsule's CPU and memory, the rustup, cargo, vendor and verify folders, how many cards the merge queue
-tests at once (`queue_depth`) and how long one test may run (`land_timeout_secs`), the trunk branch, the
+tests at once (`queue_depth`) and how long one test may run (`land_timeout_secs`), how many capsules run
+at once (`max_capsules`), which waiting card goes first (`queue_order`), the trunk branch, the
 changelog files (`changelog_files`), coverage, and the extra programs the project's tests run
 (`extra_programs`). At a
 terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
@@ -168,7 +169,7 @@ by default, sized from the host on each machine at install:
 | Setting | On `auto` |
 |---|---|
 | CPU (`<stage>_cpu_percent`) | No CPU limit: the kernel shares the cores among the capsules running |
-| Memory (`<stage>_memory_bytes`) | The host's total memory less 1 GiB, divided by the 3 capsules the board runs at once, rounded down to 512 MiB |
+| Memory (`<stage>_memory_bytes`) | The host's total memory less 1 GiB, divided by `max_capsules` (3 by default), rounded down to 512 MiB |
 
 Give a number with `--set` when the host is shared with other work, or a stage is known to need more,
 such as `--set build_memory_bytes=10737418240`. The board never changes a number you give, and
