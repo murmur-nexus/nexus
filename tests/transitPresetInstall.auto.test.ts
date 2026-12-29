@@ -293,3 +293,14 @@ test("preset needs reads no host fact, and its document keeps its shape", async 
     else process.env[HOST_FACTS_ENV] = before;
   }
 });
+
+test("a rules_files given with --set is the one the planner and the reviewer are told to read", async () => {
+  const project = freshProject("rules");
+  const r = await install(PACKAGE, project, BIG, { rules_files: "docs/RULES.md" });
+  assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+  for (const rel of MANIFESTS.filter((m) => /\/(planner|reviewer)\//.test(m))) {
+    const text = fs.readFileSync(transit(project, ...rel.replace("murmur.yaml", "instructions.md").split("/")), "utf8");
+    assert.ok(text.includes("`docs/RULES.md`"), rel);
+    assert.ok(!text.includes("AGENTS.md CONTRIBUTING.md"), rel);
+  }
+});

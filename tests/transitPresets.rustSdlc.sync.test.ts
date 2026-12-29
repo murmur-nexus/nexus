@@ -25,6 +25,7 @@ function twoAdditions(w: World, more: { card?: Record<string, string>; trunk?: R
   return mine;
 }
 const JOINED = tests("first", "card", "trunk", "last");
+const RULER = "=".repeat(40);
 
 /** Pushes one commit that writes `files` to origin's main. */
 function push(w: World, files: Record<string, string>): void {
@@ -258,6 +259,9 @@ describe("preset-runtime-rust-sdlc Sync", { concurrency: 8 }, () => {
     ["a line both sides changed", "tests/cli.rs", "one\n", "card\n", "trunk\n"],
     ["a file that is not .rs", "tests/golden/out.txt", "one\ntwo\n", "one\ncard\ntwo\n", "one\ntrunk\ntwo\n"],
     ["a file both sides created", "tests/new.rs", null, rustTest("card"), rustTest("trunk")],
+    // The join writes its conflicts with lines of 40 characters, so it cannot tell such a line of the file from its own.
+    ["a file whose base holds a line of 40 =", "tests/sep.rs", `${RULER}\nlast\n`, `${RULER}\ncard\nlast\n`, `${RULER}\ntrunk\nlast\n`],
+    ["an added line of 40 =", "tests/added.rs", "one\nlast\n", `one\n${RULER}\nlast\n`, "one\ntrunk\nlast\n"],
   ] as const) {
     test(`${what} is not joined: the card goes back to Plan`, async () => {
       const w = world(`no-join-${path.basename(file)}-${base === null}`);

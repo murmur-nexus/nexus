@@ -294,8 +294,10 @@ rs_merge_conflict() {
   return 1
 }
 # Joins two versions of a file whose conflicts are all lines that both sides only added at one place: ours, then theirs.
-rs_both_added() { # rs_both_added <ours> <base> <theirs>   prints the file; 1 when a side changed or removed a line
+# A file that holds a line like one of the conflict markers is not joined: that line could not be told from a marker.
+rs_both_added() { # rs_both_added <ours> <base> <theirs>   prints the file; 1 when it is not joined
   local out rc
+  ! grep -qE '^(<{40} ours|\|{40} base|>{40} theirs|={40}$)' "$1" "$2" "$3" || return 1
   out="$(git merge-file -p --diff3 --marker-size=40 -L ours -L base -L theirs "$1" "$2" "$3" 2>/dev/null; rc=$?; printf 'x'; exit $rc)"; rc=$?
   [ "$rc" -lt 128 ] || return 1
   printf '%s' "${out%x}" | awk '

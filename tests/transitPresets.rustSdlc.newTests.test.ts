@@ -183,7 +183,7 @@ describe("preset-runtime-rust-sdlc new behaviour tests", { concurrency: 8 }, () 
     assert.deepEqual([param.name, param.type, param.default, param.pattern], ["rules_files", "text", "AGENTS.md CONTRIBUTING.md", "^[A-Za-z0-9._/-]+( [A-Za-z0-9._/-]+)*$"]);
     const holds: Record<string, string[]> = {
       planner: ["## Tests for what is new", "`{{ param.rules_files }}`", "see it **fail**", "## New by tests", "Build, <file>::<test>", "no test, because <why>"],
-      builder: ["fails until your change makes it pass", "## New by tests", "bash .transit/lib.sh merge-tests", "report `blocked` with the name"],
+      builder: ["fails until your change makes it pass", "## New by tests", "bash .transit/lib.sh merge-tests", "Do not edit a file it prints as `joined` or `cannot join`", "report `blocked` with the name", "Every other conflict, under `tests/` too, is yours to resolve"],
       reviewer: ["`{{ param.rules_files }}`", "## New by tests", "5. **A new test the project does not class.**", "9. **A new test that cannot fail.**"],
     };
     for (const set of ["set1-process", "set2-http"]) {

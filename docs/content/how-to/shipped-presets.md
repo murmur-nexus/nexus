@@ -231,6 +231,14 @@ default is `AGENTS.md CONTRIBUTING.md`, and a file that does not exist is skippe
 for a committed test of a new behavior, Plan commits one that fails on the trunk, and Build makes it
 pass without changing it. A project whose rules ask for no such test sees no change.
 
+| Where the test is | Who writes it |
+|---|---|
+| Under `tests/` or `crates/<member>/tests/` | Plan. Build cannot change it |
+| Inside `src/` | Build |
+
+Two cards can add tests at the same place in one Rust test file under `tests/`. The board keeps both.
+Any other conflict in a test file Plan committed sends the card back to Plan, or stalls it at Guard.
+
 ```bash
 nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set "rules_files=AGENTS.md docs/TESTING.md"
 ```

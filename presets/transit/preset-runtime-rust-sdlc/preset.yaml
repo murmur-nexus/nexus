@@ -233,7 +233,8 @@ stages:
         Make the contract true with the smallest change. Never touch the contract or anything under tests/, and
         write no test plan.md does not ask for. The card's request decides command names, arguments and output: never a
         substitute name. Never rewrite history. If a merge is in progress, resolve it, git add the files and run
-        git commit --no-edit; for a conflict under tests/, first run bash .transit/lib.sh merge-tests. Run .transit/gate.sh capsule until it passes, commit, and write
+        git commit --no-edit; for a conflict under tests/, first run bash .transit/lib.sh merge-tests
+        and resolve what it does not name. Run .transit/gate.sh capsule until it passes, commit, and write
         .transit/build.md (Summary, Commands, and after a return Findings answered). Report blocked, with the
         claim, when a proof is wrong or impossible. Never edit it to fit the code.
       timeout_secs: 14400

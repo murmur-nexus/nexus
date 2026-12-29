@@ -1375,7 +1375,7 @@ nexus transit preset install local/preset-runtime-rust-sdlc@0.34.1 --project ~/s
 ```text
 packed preset-runtime-rust-sdlc 0.34.1
   /home/u/dist/preset-runtime-rust-sdlc-0.34.1.mur.zip
-  sha256:404dc6bae3aa305cdd413401fc982b723c5e4ebb499c7d9b7696a1baa67e410c  210 files
+  sha256:0c764790d8b48ca50fe1a227ad351c3fbdbd21dbe79928cff35974e4c26b09b6  214 files
 ```
 
 What the archive holds is in [Packed presets](preset.md#packed-presets). Its

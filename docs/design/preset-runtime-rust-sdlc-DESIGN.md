@@ -725,7 +725,7 @@ A project's rules could ask for a committed test of a new behavior, which Review
 | Plan commits the test, and it fails on the trunk by design | Build cannot add it: the file a rule names is often sealed already. Regression comparison looks only at tests that pass on the trunk, so a failing one passes it, and Guard and Ship test it once Build has made it pass |
 | Only a project whose rules ask for it gets one, read from `rules_files` | A board for a project without the rule must not change |
 | Route checks `## New by tests` and does not run the tests | A missing line or an uncommitted test is a defect Route can name before Build. That the test fails for the right reason is Plan's to see and Review's to check |
-| A script joins two additions at one place in a Rust test file under `tests/` | Cards that follow one rule add to one file. Joining added lines loses nothing; any other conflict is left alone |
+| A script joins two additions at one place in a Rust test file under `tests/` | Cards that follow one rule add to one file. Joining added lines loses nothing; any other conflict is left alone. A file that holds a line like a conflict marker (40 `=`) is not joined, because the join would drop it |
 | No merge driver and no `merge=union` for test files | Both can mix the bodies of two tests. `rs_join_tests` takes a file only when `git merge-file --diff3` shows an empty base in every conflict |
 | The seal accepts a later change of a sealed file only when it is a merge whose result is exactly that join | A sealed test stays unchangeable by the card, also inside a merge commit |
 | A merge is committed by the script only when it joined something and nothing is left | A resolution someone else left uncommitted was not reviewed |

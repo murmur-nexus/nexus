@@ -37,7 +37,7 @@ On a merge conflict, another card landed first and the merge is in progress: see
 
 ## A merge in progress
 
-When your change conflicts with the trunk or with a card this one depends on, the stage can start with a merge already in progress: `git status` says so, and the files hold conflict markers. Finish it before any other work. When a file under a `tests/` folder conflicts, run `bash .transit/lib.sh merge-tests` first and do not edit that file: it keeps both cards' tests. When it names a file it cannot join, report `blocked` with the name. Resolve the files so that both changes are kept (in a changelog: both entries), remove every `<<<<<<<`, `=======` and `>>>>>>>` line the conflict added, `git add` those files and run `git commit --no-edit`; then run the gate. Never abort that merge. Its commit keeps the message git wrote.
+When your change conflicts with the trunk or with a card this one depends on, the stage can start with a merge already in progress: `git status` says so, and the files hold conflict markers. Finish it before any other work. When a file under a `tests/` folder conflicts, run `bash .transit/lib.sh merge-tests` first: it keeps both cards' tests. Do not edit a file it prints as `joined` or `cannot join`; for a `cannot join` file, report `blocked` with the name. Every other conflict, under `tests/` too, is yours to resolve. Resolve the files so that both changes are kept (in a changelog: both entries), remove every `<<<<<<<`, `=======` and `>>>>>>>` line the conflict added, `git add` those files and run `git commit --no-edit`; then run the gate. Never abort that merge. Its commit keeps the message git wrote.
 
 ## Finish
 

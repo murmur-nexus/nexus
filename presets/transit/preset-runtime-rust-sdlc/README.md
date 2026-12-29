@@ -112,7 +112,8 @@ Limits:
 - A `proof-gap` card should not depend on a card that has not landed.
 - When Sync or Route sends a card to Plan for a conflict and the new plan edits the same lines, the
   conflict comes back. After three times from Sync, the card waits for a person.
-- Only added lines are joined. A test file both cards created, or a line both changed, still sends the
+- Only added lines are joined. A test file both cards created, a line both changed, or a file that holds a
+  line of 40 `=` (the join could not tell it from its own marker) still sends the
   card back to Plan or stalls it at Guard.
 - A join is by lines: two helpers of one name in one file do not compile, and Build reports `blocked`.
 
