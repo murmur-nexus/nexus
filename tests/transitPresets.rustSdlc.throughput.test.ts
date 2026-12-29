@@ -1,4 +1,4 @@
-// preset-runtime-rust-sdlc 0.33.0 builds a card on the unmerged work of its dependencies and orders its queue for throughput:
+// preset-runtime-rust-sdlc 0.34.0 builds a card on the unmerged work of its dependencies and orders its queue for throughput:
 // the installed preset's keys and stages, its two settings, the packed summary, and no script or stage left that rebases.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
