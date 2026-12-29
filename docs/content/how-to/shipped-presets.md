@@ -68,8 +68,8 @@ sets are installed (`install_set1_process` and `install_set2_http`, both by defa
 capsule's CPU and memory, the rustup, cargo, vendor and verify folders, how many cards the merge queue
 tests at once (`queue_depth`) and how long one test may run (`land_timeout_secs`), how many capsules run
 at once (`max_capsules`), which waiting card goes first (`queue_order`), the trunk branch, the
-changelog files (`changelog_files`), the files that hold the project's rules (`rules_files`), coverage, and the extra programs the project's tests run
-(`extra_programs`). At a
+changelog files (`changelog_files`), the files that hold the project's rules (`rules_files`), coverage,
+and the extra programs the project's tests run (`extra_programs`). At a
 terminal the install asks for each one, showing the default; `--set` gives one, and `--yes` takes
 every default. The trunk defaults to the head branch of the project's `origin`:
 
@@ -236,8 +236,9 @@ pass without changing it. A project whose rules ask for no such test sees no cha
 | Under `tests/` or `crates/<member>/tests/` | Plan. Build cannot change it |
 | Inside `src/` | Build |
 
-Two cards can add tests at the same place in one Rust test file under `tests/`. The board keeps both.
-Any other conflict in a test file Plan committed sends the card back to Plan, or stalls it at Guard.
+Two cards can add tests at the same place in one of the Rust test files Plan writes. The board keeps
+both. Any other conflict in a test file Plan committed sends the card back to Plan, or stalls it at
+Guard.
 
 ```bash
 nexus transit preset install <presets>/preset-runtime-rust-sdlc --project <project> --set "rules_files=AGENTS.md docs/TESTING.md"
