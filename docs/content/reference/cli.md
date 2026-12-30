@@ -1374,7 +1374,7 @@ nexus transit preset install local/preset-runtime-rust-sdlc@0.34.3 --project ~/s
 ```text
 packed preset-runtime-rust-sdlc 0.34.3
   /home/u/dist/preset-runtime-rust-sdlc-0.34.3.mur.zip
-  sha256:0c764790d8b48ca50fe1a227ad351c3fbdbd21dbe79928cff35974e4c26b09b6  214 files
+  sha256:9d86afe177879e0cc3df622b1dfc584b264c7e014d91b89f148beb118f3604fa  57 files
 ```
 
 What the archive holds is in [Packed presets](preset.md#packed-presets). Its
@@ -1442,7 +1442,7 @@ than the running nexus.
 
 | `<preset>` names | What is proved |
 |---|---|
-| A preset file, or a folder holding `preset.yaml` | That preset. An installed preset proves itself with `nexus transit prove .nexus/transit` |
+| A preset file, or a folder holding `preset.yaml` | That preset. An installed preset that holds a proving set proves itself with `nexus transit prove .nexus/transit` |
 | A preset package folder, its `package.yaml` or its preset file | The package, with its parameters filled in. Run it on the package's own folder, before it is installed. With `--live`, each judge's artifacts are installed in the run's copy first; see [Live judges on a package](#live-judges-on-a-package) |
 | Any other file inside a package folder | Refused: `<file> is in the package <name>, whose preset is <preset>; name the package folder` |
 
