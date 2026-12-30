@@ -26,16 +26,17 @@ import {
 import { autoHostOf, autoValuesFor, type WorkedOut } from "../presetPackage/auto.js";
 import { defaultHostProbe } from "../resources/host.js";
 import { nexusVersionRefusal } from "../run/nexusVersionCheck.js";
-import { loadProvingSet, type ProvingSet } from "./canary.js";
+import { loadProvingSet, PROVING_DIR, type ProvingSet } from "./canary.js";
 import type { ReportPackage } from "./report.js";
 import { errorMessage } from "../../util.js";
 
 // What `nexus transit prove` runs: a plain preset folder, or a preset package rendered with
 // its values, either way copied into the run's private temporary folder (`<T>/preset/`)
 // with every workspace budget removed. Only `.git` and the board's own paths are left out
-// of the copy; every `.murmur/` project store is kept byte for byte. The engine, the person
-// steps, the stand-ins and the proving set all read that copy; the source folder is only
-// ever read.
+// of the copy; every `.murmur/` project store is kept byte for byte. A package whose proving
+// set is beside it (`<package folder>.proving/`) has that folder copied to the same place
+// beside the run's copy, as it is. The engine, the person steps, the stand-ins and the
+// proving set all read those copies; the source folders are only ever read.
 
 const PREFIX = "nexus transit prove";
 
@@ -259,6 +260,21 @@ function where(r: PresetFileReference): string {
   return parts.length === 0 ? "" : `${parts.join(", ")}: `;
 }
 
+/**
+ * Where a package's proving set is: `<package folder>.proving/` beside the folder (`beside`),
+ * or `proving/` beside its preset file (`beside` null). Both, or neither, is refused.
+ */
+function packageKit(dir: string, presetFile: string): { ok: true; beside: string | null } | { ok: false; lines: string[] } {
+  const beside = `${dir}.proving`;
+  const inside = path.join(path.dirname(presetFile), PROVING_DIR);
+  if (isDir(beside)) {
+    if (isDir(inside)) return { ok: false, lines: [`${PREFIX}: ${beside} and ${inside} both hold a proving set; keep one`] };
+    return { ok: true, beside };
+  }
+  if (isDir(inside)) return { ok: true, beside: null };
+  return { ok: false, lines: [`${PREFIX}: no proving set for the package ${dir}; put its canaries in ${beside}/cards, or in ${inside}/cards`] };
+}
+
 /** The run's copy of the preset: where it is, the preset loaded from it with no budgets, and its proving set. */
 interface PreparedRun {
   /** The run's private temporary folder, `realpath(mkdtemp(<os.tmpdir()>/nexus-prove-))`. */
@@ -279,10 +295,12 @@ type PrepareResult = { ok: true; run: PreparedRun } | { ok: false; lines: string
 /**
  * Makes the run's temporary folder and copies the preset into `<root>/preset`: a
  * package's rendered files plus its `.murmur/` folders as they are, or a plain preset's
- * whole folder; either way less `.git` and the board's own paths. Removes every workspace budget from the copy's preset file, loads
- * it, checks the nexus version and loads the proving set from the copy. A roster or
- * template outside the source folder is refused before anything is created; on any later
- * refusal the temporary folder is removed.
+ * whole folder; either way less `.git` and the board's own paths. A package's proving set
+ * that is beside its folder (`packageKit`) is copied beside `<root>/preset`, less `.git` only
+ * and with nothing filled in. Removes every workspace budget from the copy's preset file,
+ * loads it, checks the nexus version and loads the proving set from the copy. A roster or
+ * template outside the source folder, and a package with no proving set or two, is refused
+ * before anything is created; on any later refusal the temporary folder is removed.
  */
 export async function prepareProveRun(input: {
   source: ProveSource;
@@ -316,9 +334,17 @@ export async function prepareProveRun(input: {
     };
   }
 
+  let beside: string | null = null;
+  if (source.kind === "package") {
+    const kit = packageKit(source.dir, source.presetFile);
+    if (!kit.ok) return kit;
+    beside = kit.beside;
+  }
+
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-prove-")));
   const copyDir = path.join(root, "preset");
   const runPresetFile = path.join(copyDir, presetRel);
+  const kitCopy = beside === null ? null : path.join(root, path.basename(beside));
   // root ↔ the source folder's parent, so `../x` from the copy reads as `../x` from the source.
   const shown = (abs: string): string => {
     if (isInside(copyDir, abs)) return path.join(source.dir, path.relative(copyDir, abs));
@@ -337,6 +363,14 @@ export async function prepareProveRun(input: {
       copyStores(source.dir, copyDir);
     } else {
       copyTree(source.dir, source.dir, copyDir);
+    }
+    // Not `copyTree`: the board's own paths (`docs/` and the rest) are reserved only inside a preset folder.
+    if (beside !== null && kitCopy !== null) {
+      fs.cpSync(beside, kitCopy, {
+        recursive: true,
+        verbatimSymlinks: true,
+        filter: (p) => path.basename(p) !== GIT_DIR,
+      });
     }
   } catch (err) {
     return refuse([`${PREFIX}: ${source.dir} could not be copied for the run: ${errorMessage(err)}`]);
@@ -390,7 +424,7 @@ export async function prepareProveRun(input: {
   const tooOld = nexusVersionRefusal(preset, input.nexusVersion, "prove");
   if (tooOld !== null) return refuse([tooOld]);
 
-  const loaded = loadProvingSet(runPresetFile, preset, cwd, shown);
+  const loaded = loadProvingSet(runPresetFile, preset, cwd, shown, kitCopy);
   if (!loaded.ok) return refuse(loaded.problems);
   return { ok: true, run: { root, copyDir, runPresetFile, preset, set: loaded.set, shown } };
 }

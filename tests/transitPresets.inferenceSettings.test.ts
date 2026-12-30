@@ -365,7 +365,7 @@ describe("(e) no removed key", () => {
 
 describe("(g) check-manifests.sh", () => {
   test("the two manifest sets differ only where the package lists", () => {
-    const r = spawnSync("bash", [path.join(RSDLC, "proving", "check-manifests.sh")], { encoding: "utf8" });
+    const r = spawnSync("bash", [path.join(`${RSDLC}.proving`, "check-manifests.sh")], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.doesNotMatch(r.stdout, /FAIL/);
   });

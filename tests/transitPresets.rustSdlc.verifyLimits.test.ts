@@ -185,7 +185,8 @@ test("verifier.md and Verify's stage_intent agree on NOTE, on new and on what no
 test("the steered cards: a noted keep criterion goes on, a regressed one goes back to Build", async () => {
   const copy = path.join(freshDir("nexus-verify-limits-pkg-"), "preset-runtime-rust-sdlc");
   fs.cpSync(PACKAGE, copy, { recursive: true });
-  const cards = path.join(copy, "proving", "cards");
+  fs.cpSync(`${PACKAGE}.proving`, `${copy}.proving`, { recursive: true });
+  const cards = path.join(`${copy}.proving`, "cards");
   for (const card of fs.readdirSync(cards)) if (!card.startsWith("verify-keep-")) fs.rmSync(path.join(cards, card));
   const run = await prove(path.dirname(copy), [copy, ...Object.entries(sets).flatMap(([k, v]) => ["--set", `${k}=${v}`])]);
   assert.equal(run.code, 0, run.out + run.err);

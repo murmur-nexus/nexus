@@ -2689,13 +2689,10 @@ allow: [bash, "{{ '{{ param.programs }}' }}"]   # installed as allow: [bash, pyt
 
 `conditional_files` lists files and folders of the package that `preset install` places only when
 some parameters have given values. A file no entry covers is always placed. `preset-runtime-rust-sdlc`
-uses it to let a project leave out one of its two capsule manifest sets, and to place its canary
-kit only on request:
+uses it to let a project leave out one of its two capsule manifest sets:
 
 ```yaml
 conditional_files:
-  - path: proving/
-    when: { proving: true }
   - path: capsules/set1-process/
     when: { install_set1_process: true }
   - path: capsules/set2-http/
@@ -2841,7 +2838,7 @@ executable once installed.
 
 ```yaml
 name: preset-runtime-rust-sdlc
-version: 0.34.2
+version: 0.34.3
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to code on the trunk, and spends most of its effort proving the work is true."
 runtime: preset
 requires:
@@ -2945,20 +2942,31 @@ refuses an archive whose entries differ. An archive packed by nexus 0.7 or 0.8, 
 
 ## Proving a preset
 
-A preset proves itself with a `proving/` folder beside its preset file.
+A preset proves itself with a proving set: canary cards, with a test project and fixtures.
 [`nexus transit prove`](cli.md#proving-a-preset) runs it on a throwaway board and lists every
-stage, outcome, loop, cap and gate the canaries exercised and every one they did not. The research
-preset ships one, `presets/transit/research/proving/`, and `preset install` copies it with the
-rest of the package. `preset-runtime-rust-sdlc` places its `proving/` folder only with
-`--set proving=true` (see [Files placed only for some values](#files-placed-only-for-some-values)),
-so prove an installed board of it only after installing it that way.
+stage, outcome, loop, cap and gate the canaries exercised and every one they did not. The set is
+in one of two places:
+
+| Preset | Where its proving set is |
+|---|---|
+| Any preset | `proving/` beside its preset file |
+| A preset package, instead | `<package folder>.proving/` beside its folder |
+
+A package with a set in both places, or in neither, is refused. A set beside the package is not
+part of it: `preset pack` does not pack it, `preset install` does not install it, and `prove` fills
+no parameter into it.
+
+The research preset has `presets/transit/research/proving/`, inside the package, and
+`preset install` copies it with the rest of the package. `preset-runtime-rust-sdlc` has
+`presets/transit/preset-runtime-rust-sdlc.proving/`, beside the package, so an installed board of it
+holds no canaries: prove its package folder.
 
 A package proves on its own folder before it is installed: give its parameters with `--set`, as in
 `nexus transit prove ./my-preset --set board_name=demo`. See
 [Proving a preset package](cli.md#proving-a-preset-package).
 
 ```
-<preset dir>/proving/
+proving/ or <package folder>.proving/
   README.md     optional, for people
   project/      optional: the test project, copied whole except a top-level .git
   cards/        required: one canary per <name>.toml; the file name is the canary's name

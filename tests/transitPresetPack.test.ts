@@ -5,6 +5,7 @@
 // the research preset is refused.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -269,12 +270,27 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
   const r = await cli(["preset", "pack", pkg, "--out", out]);
   assert.equal(r.code, 0, r.err);
   const version = fs.readFileSync(path.join(pkg, "VERSION"), "utf8").trim();
-  assert.equal(version, "0.34.2");
+  assert.equal(version, "0.34.3");
   const zip = path.join(out, `preset-runtime-rust-sdlc-${version}.mur.zip`);
   assert.match(r.out, new RegExp(zip.replaceAll(".", "\\.")));
   const read = readZip(fs.readFileSync(zip));
   assert.ok(read.ok);
+  // The proving kit is beside the package folder, so the archive holds none of it.
+  const names = read.entries.map((e) => e.name);
+  const kit = `${pkg}.proving`;
+  const kitFiles = (fs.readdirSync(kit, { recursive: true, withFileTypes: true }) as fs.Dirent[])
+    .filter((e) => e.isFile())
+    .map((e) => path.relative(kit, path.join(e.parentPath, e.name)).split(path.sep).join("/"));
+  assert.ok(kitFiles.includes("check-manifests.sh"));
+  assert.deepEqual(names.filter((n) => n.startsWith("proving/")), []);
+  assert.deepEqual(names.filter((n) => n.endsWith("check-manifests.sh") || n.includes("manifest-differences")), []);
+  assert.deepEqual(names.filter((n) => kitFiles.includes(n)), []);
   const doc = JSON.parse(read.entries.find((e) => e.name === "murmur-summary.json")!.bytes.toString("utf8"));
+  assert.ok(!doc.settings.some((x: { name: string }) => x.name === "proving"));
+  assert.deepEqual(
+    doc.conditional_files.map((x: { path: string }) => x.path),
+    ["capsules/set1-process/", "capsules/set2-http/"],
+  );
   assert.deepEqual(
     doc.rosters.map((x: { path: string }) => x.path),
     ["rosters/build", "rosters/plan", "rosters/review-careful", "rosters/review-standard", "rosters/verify"],
@@ -322,6 +338,23 @@ test("S5: the shipped rust preset packs, with every roster, variant, script and 
       { name: "anthropic", when: { transport: "set2-http" } },
     ],
   );
+});
+
+test("S5: an install from the shipped rust preset's archive places no proving kit", async () => {
+  const out = freshDir("out");
+  const packed = await cli(["preset", "pack", path.join(REPO, "presets", "transit", "preset-runtime-rust-sdlc"), "--out", out]);
+  assert.equal(packed.code, 0, packed.err);
+  const archive = path.join(out, fs.readdirSync(out)[0]);
+  const host = freshDir("host");
+  fs.mkdirSync(path.join(host, "rustup", "toolchains"), { recursive: true });
+  const project = freshDir("project");
+  execFileSync("git", ["init", "-q", "-b", "main", project]);
+  const sets = ["rustup_home", "cargo_home", "vendor_dir", "verify_dir"].flatMap((n) => ["--set", `${n}=${path.join(host, n === "rustup_home" ? "rustup" : n)}`]);
+  const r = await cli(["preset", "install", archive, "--project", project, "--yes", "--no-install", ...sets], { presetInstall: { env: {}, home: host } });
+  assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+  const transit = path.join(project, ".nexus", "transit");
+  assert.ok(fs.existsSync(path.join(transit, "preset.yaml")));
+  assert.equal(fs.existsSync(path.join(transit, "proving")), false);
 });
 
 test("S5: the research preset is refused for its name and each capsule folder without murmur.lock", async () => {

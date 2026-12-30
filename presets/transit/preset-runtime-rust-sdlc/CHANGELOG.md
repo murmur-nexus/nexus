@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.3
+
+- **The package holds only what a board needs.** The archive and an install no longer carry the proving kit (canary cards, fixtures and the self test of the manifest sets): 57 files instead of 214.
+- **The setting `proving` is gone,** and `--set proving=true` is refused.
+- **The canaries run from a clone of the nexus repository.** `nexus transit prove` on the package folder finds the kit beside it, in `presets/transit/preset-runtime-rust-sdlc.proving/`.
+- **Upgrading:**
+  - Install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
+  - Drop `--set proving=…` from your commands.
+  - A board installed with `--set proving=true` keeps its files, so delete `.nexus/transit/proving/`, or `nexus transit preset verify` lists them as `extra`.
+
 ## 0.34.2
 
 - **A new setting, `max_resets`** (5, 1 to 20): how many times a card may be sent back because a card it depends on moved back, before it waits for a person. It was fixed at 3. The same number limits how often a card is built again when that card's commits can no longer land; rebuilds are counted apart.

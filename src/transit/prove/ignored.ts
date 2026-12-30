@@ -8,7 +8,7 @@ import { errorMessage } from "../../util.js";
 
 // Which paths git ignores, for a steer's commit: it never adds a git-ignored path.
 // Both checks use `git check-ignore --no-index`, which matches the ignore rules
-// whether or not a path is tracked, so the load check (against `proving/project/`)
+// whether or not a path is tracked, so the load check (against the proving set's `project/`)
 // and the run-time check (against the card's workspace) give the same answer.
 
 /**

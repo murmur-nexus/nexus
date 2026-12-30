@@ -94,7 +94,7 @@ Its trunk must accept direct pushes: the board opens no pull request. The reposi
 - a committed `Cargo.lock`
 - an `AGENTS.md`
 
-`<presets>/preset-runtime-rust-sdlc/proving/project/` is a small project that has both. The preset's
+`<presets>/preset-runtime-rust-sdlc.proving/project/` is a small project that has both. The preset's
 `README.md` says what each stage does.
 
 ### Check the GitHub token
@@ -163,7 +163,7 @@ Nothing exists yet:
 
 ```console
 Plan for board demo:
-  Preset       preset-runtime-rust-sdlc@0.34.2, 5 capsules
+  Preset       preset-runtime-rust-sdlc@0.34.3, 5 capsules
   Needs        mur >=0.18.0 and nexus >=0.14.0 on the box
   Box          large in <region>
   Lifetime     24 hours. The box stops itself then.

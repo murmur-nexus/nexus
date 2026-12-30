@@ -49,7 +49,6 @@ The board's state, the card files and each machine's own install stay out of git
 | `.gitignore` | Shipped with the package: lists the board's state and the files nexus writes at run time | Commit |
 | `.preset-install.json` | What [`preset install`](../reference/cli.md#installing-a-preset) placed and the project's values, the same on every machine | Commit |
 | `.preset-install.local.json`, `scripts/machine.conf` and every capsule `murmur.yaml` of each installed set | This machine's own install: the [values of `path` parameters](../reference/cli.md#values-that-belong-to-one-machine) (the rustup, cargo, vendor and verify folders), the CPU and memory limits [on `auto`](../reference/preset.md#sizing-a-limit-from-the-host-auto), worked out from this host, and the files that hold them. Each clone that runs `preset install` writes its own | Listed in `.git/info/exclude` by `preset install` |
-| `proving/` | The canary kit | Not placed unless you give `--set proving=true` |
 | `cards/` | Card files for `nexus transit import` | Ignored by the project's `.gitignore` ([Ignore lines](#ignore-lines)) |
 | `board/` | The board's state: cards, reports, deliverables, events, log and subscribers. Read it through `nexus transit`, never by hand | Ignored by `.nexus/transit/.gitignore` |
 | `scripts/crd_*/`, `murmur.nexus-launch.yaml`, `murmur.nexus-chat.yaml`, `*.nexus-model-*.yaml` | Script stages' logs, and the manifests a nexus before 0.6.0 wrote beside a capsule's own when it launched or resumed it, with a preset's model or a memory limit the board learned. The ignore lines stay, so such files left in a project stay out of git | Ignored by `.nexus/transit/.gitignore` |
@@ -124,7 +123,7 @@ artifacts: this clone never runs the board, and the board's host installs them i
 [Step 2](#provision-the-board-on-the-linux-host).
 
 ```
-nexus transit preset install: preset-runtime-rust-sdlc 0.34.2 into /home/you/src/app/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.34.3 into /home/you/src/app/.nexus/transit (first install)
 parameters
   transport             set1-process                              default
   install_set1_process  true                                      default
@@ -137,7 +136,6 @@ parameters
   …
 files
   …
-  not placed proving/ (157 files): placed only when proving is true
 git
   excluded  /.nexus/transit/.preset-install.local.json
   excluded  /.nexus/transit/capsules/set1-process/builder/murmur.yaml
@@ -190,8 +188,7 @@ git status --porcelain --untracked-files=all
 That is the `.gitignore` change and 45 files under `.nexus/transit/`, including the artifact pins of
 both capsule manifest sets, `capsules/set1-process/` and `capsules/set2-http/`. Nothing under
 `board/` or `cards/`, no `.preset-install.local.json`, no `scripts/machine.conf`, no capsule
-`murmur.yaml` of either set and no `proving/`. None of the 45 holds a path or a limit of this
-machine.
+`murmur.yaml` of either set. None of the 45 holds a path or a limit of this machine.
 
 Commit and push. The board pushes each card to the trunk too, so the trunk must accept direct pushes:
 
@@ -243,7 +240,7 @@ JSON document:
 |---|---|
 | `boardId` | The board's id, such as `brd_01a27847a64273f5b705a72af1305f23` |
 | `project` | The board's folder, such as `/home/you/.nexus/transit/boards/app`. Every board command on the host takes it as `--project` |
-| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed preset-runtime-rust-sdlc 0.34.2 into …/.nexus/transit`, a `pinned the artifacts of roster …` line for each roster whose members' artifacts installed, `created the board brd_…` |
+| `changes` | `cloned https://github.com/acme/app.git into /home/you/.nexus/transit/boards/app`, `installed preset-runtime-rust-sdlc 0.34.3 into …/.nexus/transit`, a `pinned the artifacts of roster …` line for each roster whose members' artifacts installed, `created the board brd_…` |
 | `parameters` | Every project value `recorded`, with its `value`, from the committed record. The four folders take this host's own values, which are not shown. A limit recorded as `auto` shows `auto`, and is worked out on this host |
 | `state` | `ready`, or `needs-person` with the items under `handOver` |
 

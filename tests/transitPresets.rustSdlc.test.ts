@@ -5,6 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -77,13 +78,12 @@ test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders 
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /preset-runtime-rust-sdlc 0\.34\.2 into .* \(first install\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.34\.3 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
   assert.equal(fs.existsSync(path.join(transit, "capsules", "set1-process")), false);
   assert.equal(fs.existsSync(path.join(transit, "proving")), false);
-  assert.match(r.out, /^ {2}not placed proving\/ \(157 files\): placed only when proving is true$/m);
   assert.match(r.out, /^ {2}not placed capsules\/set1-process\/ \(12 files\): placed only when install_set1_process is true$/m);
   assert.doesNotMatch(r.out, /not placed capsules\/set2-http/);
 
@@ -185,11 +185,11 @@ test("14b746ae: README.md says what a first install needs, naming what preset ne
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "preset-runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.34.2");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.34.2");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.34\.2\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.34.2");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.34.2");
+  assert.equal(pkg.version, "0.34.3");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.34.3");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.34\.3\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.34.3");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.34.3");
   const buildOutput = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Build output\n([^]*?)^## /m)![1];
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
@@ -197,7 +197,6 @@ test("S7: the package declares every parameter with a question, and carries no i
   assert.equal(pkg.requires.nexus, ">=0.14.0");
   assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version.replace(/-dev$/, ""), pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
-    { path: "proving/", when: { proving: true } },
     { path: "capsules/set1-process/", when: { install_set1_process: true } },
     { path: "capsules/set2-http/", when: { install_set2_http: true } },
   ]);
@@ -226,11 +225,9 @@ test("S7: the package declares every parameter with a question, and carries no i
   assert.equal(byName.get("vendor_dir")!.create, true);
   assert.deepEqual([byName.get("queue_depth")!.type, byName.get("queue_depth")!.default], ["integer", 4]);
   assert.deepEqual([byName.get("land_timeout_secs")!.type, byName.get("land_timeout_secs")!.default], ["integer", 3600]);
-  for (const gone of ["github_repo", "allow_merge", "release_note", "full_suite", "ship_cpu_percent", "ship_memory_bytes", "ship_model", "ship_effort"]) {
+  for (const gone of ["github_repo", "allow_merge", "release_note", "full_suite", "ship_cpu_percent", "ship_memory_bytes", "ship_model", "ship_effort", "proving"]) {
     assert.equal(byName.get(gone), undefined, gone);
   }
-  assert.equal(byName.get("proving")!.type, "boolean");
-  assert.equal(byName.get("proving")!.default, false);
   // ec4ba9a4: installed sets and the active set are separate choices.
   for (const name of ["install_set1_process", "install_set2_http"]) {
     assert.equal(byName.get(name)!.type, "boolean", name);
@@ -262,19 +259,49 @@ test("S7: the package declares every parameter with a question, and carries no i
   assert.doesNotMatch(board, /cmd_install|cmd_configure/);
 });
 
-test("1d394d04: --set proving=true places the 157 files of the proving kit", async () => {
+test("1d394d04: the proving kit is not in the package: --set proving=true is refused and nothing is written; a default install places both sets", async () => {
   const project = path.join(TMP, "with-kit");
   fs.mkdirSync(project);
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
-  const r = await installRust(project, { ...SETS, proving: "true" });
+  const refused = await installRust(project, { ...SETS, proving: "true" });
+  assert.equal(refused.code, 1, `${refused.out}\n${refused.err}`);
+  assert.match(refused.err, /^nexus transit preset install: parameter proving: the package declares no parameter proving; it declares transport, /m);
+  assert.match(refused.err, /nothing was written/);
+  assert.equal(fs.existsSync(path.join(project, ".nexus")), false);
+  const r = await installRust(project, SETS);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
   const transit = path.join(project, ".nexus", "transit");
-  assert.equal(walk(path.join(transit, "proving")).length, 157);
-  assert.doesNotMatch(r.out, /not placed proving/);
   // ec4ba9a4: both manifest sets are placed by default.
   assert.doesNotMatch(r.out, /not placed capsules\//);
   // Each role folder holds murmur.yaml, murmur.lock and instructions.md.
   for (const set of ["set1-process", "set2-http"]) assert.equal(walk(path.join(transit, "capsules", set)).length, 12, set);
+});
+
+test("a board that recorded proving=true and holds the kit upgrades: the value is forgotten and the files are left", async () => {
+  const project = path.join(TMP, "had-kit");
+  fs.mkdirSync(project);
+  execFileSync("git", ["init", "-q", "-b", "trunk", project]);
+  const first = await installRust(project, SETS);
+  assert.equal(first.code, 0, `${first.out}\n${first.err}`);
+  const transit = path.join(project, ".nexus", "transit");
+  const card = path.join(transit, "proving", "cards", "x.toml");
+  const text = 'title = "x"\n';
+  fs.mkdirSync(path.dirname(card), { recursive: true });
+  fs.writeFileSync(card, text);
+  const recordFile = path.join(transit, INSTALL_RECORD);
+  const record = JSON.parse(fs.readFileSync(recordFile, "utf8"));
+  record.values.proving = true;
+  record.files["proving/cards/x.toml"] = `sha256:${createHash("sha256").update(text).digest("hex")}`;
+  fs.writeFileSync(recordFile, JSON.stringify(record, null, 2) + "\n");
+
+  const r = await installRust(project, SETS);
+  assert.equal(r.code, 0, `${r.out}\n${r.err}`);
+  assert.match(r.out, /^ {2}forgotten proving \(this version no longer declares it\)$/m);
+  assert.match(r.out, /^ {2}left +proving\/cards\/x\.toml \(no longer in the package; still on disk, no longer recorded\)$/m);
+  assert.equal(fs.readFileSync(card, "utf8"), text);
+  const after = JSON.parse(fs.readFileSync(recordFile, "utf8"));
+  assert.equal(Object.hasOwn(after.values, "proving"), false);
+  assert.equal(Object.hasOwn(after.files, "proving/cards/x.toml"), false);
 });
 
 const lib = path.join(PACKAGE, "scripts", "lib.sh");

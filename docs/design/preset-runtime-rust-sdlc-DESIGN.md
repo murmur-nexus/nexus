@@ -205,7 +205,7 @@ Versions 0.6.0 (Round 8, Nexus `0e3ed13`, mur 0.15.0-dev) and 0.7.0. Evidence: `
 
 | Subject | State |
 |---|---|
-| One package, two transports | Both manifest sets are installed by default and `transport` picks the one that runs; instructions are shared. Installed and active are separate choices: `install_set1_process`/`install_set2_http` (`conditional_files`) decide which sets are on the board, so switching `transport` adds and removes no file, and only the active set is pinned, doctored and login-checked. A `transport` naming a set left out is refused by `preset install` before anything is written. Two copies of each manifest can drift, so `proving/check-manifests.sh` compares them in the package against the recorded differences |
+| One package, two transports | Both manifest sets are installed by default and `transport` picks the one that runs; instructions are shared. Installed and active are separate choices: `install_set1_process`/`install_set2_http` (`conditional_files`) decide which sets are on the board, so switching `transport` adds and removes no file, and only the active set is pinned, doctored and login-checked. A `transport` naming a set left out is refused by `preset install` before anything is written. Two copies of each manifest can drift, so `check-manifests.sh`, in `preset-runtime-rust-sdlc.proving/` beside the package, compares them against the recorded differences |
 | A package parameter cannot fill a number (open in 9e) | Closed by Nexus #260; CPU, memory and the Route deadline are parameters. Since 0.23.0 (nexus 0.5.0) the CPU and memory settings default to `auto`, worked out on each machine at install: no CPU cap, and memory as the host's total less `capacity.memory_reserve`, divided by `max_concurrent_capsules`. The Route deadline defaults to 3600 seconds |
 | A capsule reports success although its gate failed (seen on the Murmur card) | `gate-result` deliverable with a required `Passed` heading. It is the weakest form that a post-condition allows: it asks for a line, cannot forbid one, and reads a file the model attaches. A check Nexus runs itself would be stronger |
 | A Verify refusal does not return to Build by itself | Open. In round 8 a person put the findings into the card and moved it |
@@ -579,7 +579,7 @@ nexus 0.6.0 removed the single capsule stage: a model stage binds a roster folde
 | One roster per stage or track: `plan`, `build`, `review-standard`, `review-careful`, `verify`, `ship-rescue` | The two reviews share the reviewer capsule but not its model. One folder per address keeps each address's settings in one file, as `preset.yaml` did |
 | The member's `source:` is `../../capsules/<transport>/<role>`, with the `transport` parameter in its path | The transport chooses the manifest set, as it did in `preset.yaml`. Install fills it in, so the installed rosters name one set |
 | `model`, `effort` and `thinking` on the member, and the same values as defaults in the manifest's `inference` | `roster.yaml` is where a project tunes a stage; the manifest's defaults are what the capsule runs with outside this board. The values are the 0.24.0 table |
-| `instructions.md` in each capsule folder, the same in both sets | mur reads a capsule's instructions from its folder, so `system_prompt_file` and the shared `capsules/instructions/` go. `proving/check-manifests.sh` fails when the sets' texts differ |
+| `instructions.md` in each capsule folder, the same in both sets | mur reads a capsule's instructions from its folder, so `system_prompt_file` and the shared `capsules/instructions/` go. `preset-runtime-rust-sdlc.proving/check-manifests.sh` fails when the sets' texts differ |
 | `transport` is a `select` | Only two values were ever valid; a select names them when one is wrong |
 | The package is renamed `preset-runtime-rust-sdlc` | The library's package names say what a folder is. nexus records the package name in `.preset-install.json` and refuses another package over it, so the CHANGELOG gives the steps to move |
 
@@ -743,6 +743,17 @@ Known limits:
 | One number limits resets and rebuilds, counted apart | `parent_reset` has one key, `max_resets` |
 
 Known limit: a card that moves back resets every card that depends on it, also one built on files it does not touch.
+
+## 0.34.3: the proving kit is outside the package
+
+The canary cards, fixtures, test project and `check-manifests.sh` are in `presets/transit/preset-runtime-rust-sdlc.proving/`, beside the package. A board needs none of them.
+
+| Decision | Why |
+|---|---|
+| A folder beside the package, not one inside it | `preset pack` and `preset install` need no exclusion rule |
+| It is named `<package folder>.proving/` | `nexus transit prove` finds it from the package folder |
+| It holds no `package.yaml` or `preset.yaml` | It is taken for no preset |
+| It is not part of the package | A canary can change without a new version |
 
 ## 11. Validation
 

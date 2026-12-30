@@ -1,12 +1,14 @@
 #!/bin/bash
-# check-manifests.sh [--show]   Part of the package's self test (`nexus transit prove` runs the canaries; it cannot run this).
+# check-manifests.sh [--show]   The maintainer's self test of the package, beside it and not in it (`nexus transit prove`
+# runs the canaries; it cannot run this).
 # capsules/set1-process/<role>/murmur.yaml and capsules/set2-http/<role>/murmur.yaml may differ only in the lines listed in
-# proving/manifest-differences/<role>.txt ("<" set1-process only, ">" set2-http only), so a change made to one set and not the
+# manifest-differences/<role>.txt, beside this script, ("<" set1-process only, ">" set2-http only), so a change made to one set and not the
 # other is caught. One difference is normalised first: set1-process also allows the linkers ld.bfd and ld.lld, whose dotted
 # names the HTTP provider refuses as tool names. Each role's instructions.md is the same text in both sets, and no manifest
 # names a system prompt: mur reads instructions.md beside murmur.yaml. --show prints what each role differs in now.
 # Exit 0 in step, 1 drifted.
-cd "$(dirname "$0")/.." || exit 2
+kit="$(cd "$(dirname "$0")" && pwd)" || exit 2
+cd "${kit%.proving}" || exit 2
 fail=0
 for dir in capsules/set1-process/*/; do
   role="$(basename "$dir")"
@@ -14,7 +16,7 @@ for dir in capsules/set1-process/*/; do
   [ -f "$a" ] && [ -f "$b" ] || { echo "FAIL  $role: a manifest is missing in one set"; fail=1; continue; }
   got="$(diff <(sed 's/ ld\.bfd, ld\.lld,//' "$a") "$b" | grep '^[<>]')"
   if [ "${1:-}" = --show ]; then printf '== %s\n%s\n' "$role" "$got"; continue; fi
-  want="proving/manifest-differences/$role.txt"
+  want="$kit/manifest-differences/$role.txt"
   [ -f "$want" ] || { echo "FAIL  $role: no list at $want"; fail=1; continue; }
   if [ "$got" = "$(cat "$want")" ]; then echo "PASS  $role"; else
     echo "FAIL  $role: the two sets differ in lines the package does not list (- listed, + found):"

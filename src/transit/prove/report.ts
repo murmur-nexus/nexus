@@ -41,7 +41,7 @@ export interface ProvingReport {
   preset: { name: string; file: string; digest: string };
   /** Null for a plain preset. */
   package: ReportPackage | null;
-  /** Absolute `proving/` folder, in the source. */
+  /** Absolute proving folder, in the source: `proving/` beside the preset file, or a package's `<package folder>.proving/`. */
   proving: string;
   nexus: string;
   /** Epoch ms. */

@@ -40,7 +40,7 @@ test("S5: transport naming a set left out is refused, the setting named, and not
     a.err,
     "nexus transit preset install: the preset names capsules/set2-http/planner/murmur.yaml (stage \"Plan\", roster) and 3 more files under capsules/set2-http/, which package.yaml places only when install_set2_http is true; to place them give --set install_set2_http=true, or change the value that makes the preset name them\nnothing was written\n",
   );
-  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: preset-runtime-rust-sdlc 0.34.2 into ${transit(empty.dir)} (first install)`]);
+  assert.deepEqual(a.out.trimEnd().split("\n"), [`nexus transit preset install: preset-runtime-rust-sdlc 0.34.3 into ${transit(empty.dir)} (first install)`]);
   assert.equal(fs.existsSync(path.join(empty.dir, ".nexus")), false);
   assert.deepEqual(a.calls, []);
 
@@ -130,7 +130,7 @@ test("d565e242 S6: each capsule folder of both sets holds instructions.md, the s
       assert.doesNotMatch(manifest, /system_prompt/, `${set}/${role}`);
     }
   }
-  const out = execFileSync("bash", [path.join(PACKAGE, "proving", "check-manifests.sh")], { cwd: PACKAGE, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const out = execFileSync("bash", [path.join(`${PACKAGE}.proving`, "check-manifests.sh")], { cwd: PACKAGE, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   assert.doesNotMatch(out, /FAIL/, out);
 });
 

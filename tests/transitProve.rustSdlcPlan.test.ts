@@ -41,7 +41,8 @@ test("the canaries of Plan's post-conditions are met", async () => {
   };
   const copy = path.join(freshDir("nexus-prove-plan-pkg-"), "preset-runtime-rust-sdlc");
   fs.cpSync(PACKAGE, copy, { recursive: true });
-  const cards = path.join(copy, "proving", "cards");
+  fs.cpSync(`${PACKAGE}.proving`, `${copy}.proving`, { recursive: true });
+  const cards = path.join(`${copy}.proving`, "cards");
   const ends = { "plan-incomplete": "Plan stalled", "plan-splits": "Route awaiting", "plan-split-no-briefs": "Plan stalled" };
   for (const card of fs.readdirSync(cards)) if (!Object.hasOwn(ends, path.basename(card, ".toml"))) fs.rmSync(path.join(cards, card));
   assert.equal(fs.readdirSync(cards).length, 3);
