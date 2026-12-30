@@ -755,6 +755,26 @@ The canary cards, fixtures, test project and `check-manifests.sh` are in `preset
 | It holds no `package.yaml` or `preset.yaml` | It is taken for no preset |
 | It is not part of the package | A canary can change without a new version |
 
+## 0.34.4: what a comment in the scripts is for
+
+A comment in `scripts/*.sh` or `preset.yaml` stays only when a maintainer could break the board without it: a contract (input, output, exit codes), a warning, or a directive a tool reads. It is at most two lines. Reasons are in this document.
+
+| Decision | Why |
+|---|---|
+| `transitPresets.rustSdlc.scriptComments.test.ts` compares 0.34.4 with 0.34.2 through bash's `declare -f` | bash drops the comments and keeps what is in a string or a here-document, where a `#` line is code |
+| `rs_sealed_commit` looks for the sealed tree | Nexus and the scripts make commits again, which changes their IDs and leaves their trees |
+| `.config/test-classes.tsv` and the `main.rs` files of the tests always have git's `union` driver | Two cards may each add a line there |
+| A `proof-gap` card skips Build | It only adds proofs for behavior the trunk already has |
+| `on_dropped_dependency` is `rebuild` | A card that holds commits of a dependency that can no longer land is made again from the trunk |
+
+| Script | Who runs it |
+|---|---|
+| `board.sh` | The owner. It runs `preflight.sh`, which runs `trunk-tests.sh` |
+| `route.sh`, `sync.sh`, `guard.sh`, `land-precheck.sh`, `land-check.sh`, `observe.sh` | Nexus, as stages and checks |
+| `gate.sh`, `regress.sh`, `measure-effect.sh` | The stages, and the measure of a card's effect |
+| `git-credential.sh` | git, for the board's token |
+| `lib.sh`, `stack.sh`, `variations.sh` | Nobody: the others source them |
+
 ## 11. Validation
 
 See test/REPORT.md, kept by the board's owner: every path, with the commands and the output.

@@ -1,12 +1,11 @@
 #!/bin/bash
-# Sync: merges the trunk into the card's branch before Build, so Build starts from both. A conflict is left in progress for
-# Build. Exit 99 goes back to Plan. It never rebases and pushes nothing: Nexus pushes the branch after the run.
+# Sync: merges the trunk in before Build and leaves a conflict in progress for Build. Exit 99 goes back to Plan.
+# Never rebase or push here: Nexus pushes the branch after the run.
 cd "${workspace:?}" || exit 1
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 mkdir -p .transit
 grep -qx '.transit/' .git/info/exclude 2>/dev/null || echo '.transit/' >> .git/info/exclude
-# Exit 99 returns the card to Plan; exit 1 stalls it.
 refuse() { # refuse <text...>   returns the card to Plan with the whole text as the note
   printf '%s\n' "$*" > .transit/seal-refusal.md
   rs_note "Sync refused this card: $(printf '%s' "$*" | tr '\n' ' ' | cut -c1-900)"
@@ -20,7 +19,7 @@ broke() { # broke <text...>   the script itself failed; no route, the card stall
 }
 
 rs_fetch_trunk 2>.transit/fetch.err || broke "cannot fetch $STACK_TRUNK: $(rs_why .transit/fetch.err)"
-# No other card holds this branch's commits yet: a dependent merges it only after it has passed Build.
+# Commits may be made again here: a dependent merges this branch only after Build.
 rs_signoff_hook || broke "could not write the sign-off hook"
 rs_sign_branch || broke "could not sign the branch's commits"
 conflicted="$(rs_merge_trunk)"

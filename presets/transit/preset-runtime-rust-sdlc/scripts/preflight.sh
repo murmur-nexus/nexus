@@ -1,19 +1,20 @@
 #!/bin/bash
 # Checks what the board needs before it starts and names everything missing. Never reads or prints the token.
-# The push check is a dry run: it creates nothing and shows write access, not branch rules. The last two checks start the programs inside the
+# The push check is a dry run: it shows write access, not branch rules.
 here="$(cd "$(dirname "$0")/.." && pwd)"   # .nexus/transit when installed
-cd "$here/../.." || exit 2                    # the project
+cd "$here/../.." || exit 2
 if [ -f "$here/scripts/board.conf" ]; then . "$here/scripts/board.conf" || exit 1; fi
-missing=()   # each reason need was given, in order
+missing=()
 need() { echo "MISSING  $1"; missing+=("$1"); }
 ok() { echo "ok       $1"; }
 note() { echo "note     $1"; }
 
-build=""   # the running compile
+build=""
 trap '[ -z "$build" ] || kill "$build" 2>/dev/null' EXIT
 trap 'exit 1' INT TERM HUP
 
-# The trunk as origin has it, in a clone of its own: the project's checkout is not touched. Files that did not change keep
+# Checks out origin's trunk in a clone of its own, never in the project. .cargo/ goes first: with the offline settings of the
+# last compile in it, cargo cannot vendor a Cargo.lock that changed.
 trunk_clone() { # trunk_clone <dir>
   mkdir -p "$(dirname "$1")" &&
     GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags origin "+refs/heads/$trunk:refs/remotes/origin/$trunk" &&
@@ -22,7 +23,7 @@ trunk_clone() { # trunk_clone <dir>
     git -C "$1" clean -fdxq -- .cargo &&
     git -C "$1" checkout -q -f --detach "refs/remotes/origin/$trunk"
 }
-# Whether a program fails outside the capsules too. Not run in the project: its checkout stays as it is.
+# Whether a program fails outside the capsules too. Never run it in the project: that checkout stays as it is.
 fails_here() { ! (cd "${TMPDIR:-/tmp}" && timeout -k 5 30 "$@") </dev/null >/dev/null 2>&1; }   # fails_here <program> <argument>...
 # Whether each program starts inside the capsules that use it: shell.allow, the sandbox and this host together.
 check_programs() { # check_programs <program>...
@@ -54,7 +55,7 @@ check_programs() { # check_programs <program>...
            elif ($extra | contains(" " + $f.program + " ")) then "; extra_programs only allows a program by name, and this one needs more (README.md, \"Extra programs\"): take it out of extra_programs"
            else "" end) end' <<< "$rows")
 }
-# The packages of RSDLC_APT_PACKAGES that dpkg-query says this machine lacks, as "; apt_packages names …", else
+# Prints "; apt_packages names …" with the RSDLC_APT_PACKAGES this machine lacks; nothing when dpkg-query cannot tell.
 apt_missing() {
   local p said rc lacks="" pkgs=()
   read -ra pkgs <<< "${RSDLC_APT_PACKAGES:-}"

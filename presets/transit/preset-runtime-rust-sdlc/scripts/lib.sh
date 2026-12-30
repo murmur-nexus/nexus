@@ -11,18 +11,17 @@ RSDLC_COVERAGE="${RSDLC_COVERAGE:-off}"
 
 rs_die() { printf '%s\n' "$*" >&2; exit 1; }
 
-# The board folder.
 rs_board() { if [ -n "${RSDLC_BOARD:-}" ]; then printf '%s' "$RSDLC_BOARD"; elif [ -d "$RS_HERE/../seals" ] || [ -f "$RS_HERE/../preset.yaml" ]; then (cd "$RS_HERE/.." && pwd); fi; }
 rs_project() { local t; t="$(rs_board)"; [ -n "$t" ] && (cd "$t/../.." && pwd); }
-# Run data lives outside the installed folder, so `preset verify` compares only installed files.
+# Run data. Keep it outside the installed folder: `preset verify` reports every extra file there.
 rs_data() { local p; p="$(rs_project)"; [ -n "$p" ] && printf '%s/.nexus/transit-run' "$p"; }
 
 # From a confirm_check, where only $workspace is known.
 rs_project_from_workspace() { printf '%s' "${RSDLC_PROJECT:-${workspace%-clones/*}}"; }
 
-# The folder the regression comparison of this clone works in: both trees and both sides' target folders. After stack_env.
+# The folder of this clone's regression comparison. Call it after stack_env.
 rs_regress_dir() { printf '%s/regress-%s' "${RSDLC_CACHE:?}" "${RSDLC_TARGET_KEY:?}"; }
-# Removes that folder and what an earlier removal left of one. It is renamed first, so the next run never meets half of it.
+# Removes that folder and what an earlier removal left. Rename before removing: the next run must not meet half of it.
 rs_regress_drop() { # rs_regress_drop [detach]
   local dir how="${1:-}" remove='rm -rf -- "$@" || { chmod -R u+rwx "$@"; rm -rf -- "$@"; }'   # a test can leave a folder it may not write
   dir="$(rs_regress_dir)" || return 1
@@ -32,7 +31,7 @@ rs_regress_drop() { # rs_regress_drop [detach]
   if [ "$how" = detach ]; then ( set -m; bash -c "$remove" rm "$@" </dev/null >/dev/null 2>&1 & )
   else bash -c "$remove" rm "$@" </dev/null >/dev/null 2>&1; fi
 }
-# Has this script remove the folder however it ends, unless the script that started it does. Starts without an old one.
+# Removes an old folder now, and the new one however this script ends, unless the script that started it does.
 rs_regress_own() {
   [ -z "${RS_REGRESS_OWNED:-}" ] || return 0
   export RS_REGRESS_OWNED=1
@@ -48,7 +47,7 @@ rs_note() { # rs_note <text>
 
 rs_deliver() { [ -n "${TRANSIT_DELIVERABLES:-}" ] && printf '%s %s\n' "$1" "$2" >> "$TRANSIT_DELIVERABLES"; }
 
-# The board's commits are unsigned: a script cannot answer a key's passphrase prompt, and the GitHub tool refuses to push a
+# Turns commit signing off for every git command here, after whatever git configuration the environment holds.
 rs_no_signing() {
   local n="${GIT_CONFIG_COUNT:-0}" i k v last=""
   for ((i = 0; i < n; i++)); do
@@ -60,7 +59,7 @@ rs_no_signing() {
 }
 rs_no_signing
 
-# The card in a commit subject: the last 8 characters of its ID. The first ones are a timestamp, which cards share.
+# The last 8 characters of the card's ID. Never the first ones: cards share them.
 rs_card_ref() { printf '%s' "${card_id:?}" | tail -c 8; }
 
 # Refs whose commits are not this card's own work: the trunk and every dependency commit Nexus merged.
@@ -68,15 +67,15 @@ rs_base_refs() {
   printf 'refs/remotes/origin/%s\n' "$STACK_TRUNK"
   git for-each-ref --format='%(refname)' refs/remotes/nexus-transit/dependency/
 }
-# The files the card's own commits changed, those after <commit> only when one is given. A merge commit counts with what
-# was edited by hand in it (--remerge-diff, git 2.36), not with what the merge brought.
+# The files the card's own commits changed, or only those after <commit>. A merge commit counts with what was edited by
+# hand in it, not with what it brought (--remerge-diff, git 2.36).
 rs_own_files() ( # rs_own_files [<commit>]
   set -o pipefail
   mapfile -t base < <(rs_base_refs)
   git -c core.quotePath=false log --remerge-diff --no-renames --format= --name-only HEAD --not "${base[@]}" "$@" -- | sed '/^$/d' | sort -u
 )
-# HEAD's tree with each <file> as the trunk and the dependencies that HEAD holds have it, so without the card's own change.
-# Their versions are merged one by one; where two changed the same lines, the first one's lines stay.
+# HEAD's tree without the card's own change to each <file>: as the trunk and the merged dependencies have it. Where two of
+# those changed the same lines, the first one's stay.
 rs_base_tree() ( # rs_base_tree <file>...   prints a tree ID
   entry() { git --literal-pathspecs ls-tree --full-tree "$1" -- "$2" | cut -f1; }   # "<mode> blob <id>", or nothing
   work="$(mktemp -d)" || return 1; trap 'rm -f -- "${work:?}"/*; rmdir -- "${work:?}"' EXIT
@@ -106,14 +105,13 @@ rs_base_tree() ( # rs_base_tree <file>...   prints a tree ID
   done
   git write-tree
 )
-# The newest commit of HEAD's history with the tree Route sealed. A tree stays when Nexus or a script rewrites a commit.
+# The newest commit of HEAD's history with <tree>. Look for the tree, not a commit ID: commits are made again.
 rs_sealed_commit() { # rs_sealed_commit <tree>
   git log --topo-order --format='%H %T' HEAD | awk -v t="$1" '$2 == t && !found { print $1; found = 1 } END { exit !found }'
 }
 
-# Makes the card's own commits again, unsigned (the board cannot answer a passphrase prompt) and, with RSDLC_SIGNOFF=on,
-# signed off for their own author. Trees, authors, dates and messages stay, so the working tree does not change; a commit
-# that needs none of this and whose parents stay keeps its ID. A commit the trunk or a dependency holds is never made again.
+# Makes the card's own commits again, unsigned and, with RSDLC_SIGNOFF=on, signed off. Trees, authors, dates and messages
+# stay. Never one the trunk or a dependency holds; one that needs nothing and whose parents stay keeps its ID.
 rs_sign_branch() (
   git merge-base HEAD "origin/$STACK_TRUNK" >/dev/null 2>&1 || return 0
   old="$(git rev-parse HEAD)" || return 1
@@ -148,7 +146,7 @@ rs_sign_branch() (
   [ "$new" = "$old" ] || git update-ref -m "board: sign the branch's commits" HEAD "$new" "$old"
 )
 
-# With RSDLC_SIGNOFF=on, a commit made in this clone is signed off as it is made, so none has to be made again later.
+# With RSDLC_SIGNOFF=on, installs the hook that signs off each commit made in this clone; otherwise removes it.
 rs_signoff_hook() {
   local hook mark='# rsdlc-signoff-hook'
   hook="$(git rev-parse --git-common-dir)/hooks/prepare-commit-msg" || return 1
@@ -186,7 +184,6 @@ rs_host_record() {
   fi
 }
 
-# True when origin is a repository on this machine.
 rs_origin_local() { # rs_origin_local [url]
   local u="${1:-$(git remote get-url origin 2>/dev/null)}"
   case "$u" in file://*) return 0 ;; esac
@@ -200,8 +197,7 @@ rs_fetch_trunk() {
   git config --get-all remote.origin.fetch 2>/dev/null | grep -qxF "$spec" || git config --add remote.origin.fetch "$spec"
 }
 
-# For a script that runs the project's tests: of the GIT_CONFIG_* variables only commit.gpgsign=false stays, so git has no
-# login of the board's, and the variable that holds the token is unset.
+# Call before the project's tests run: unsets the token's variable and every GIT_CONFIG_* but commit.gpgsign=false.
 rs_drop_git_login() {
   local n="${GIT_CONFIG_COUNT:-0}" i
   for ((i = 0; i < n; i++)); do unset "GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i"; done
@@ -210,7 +206,7 @@ rs_drop_git_login() {
   [ -z "${RSDLC_GITHUB_CREDENTIAL:-}" ] || unset "$RSDLC_GITHUB_CREDENTIAL"
 }
 
-# The changelog files (RSDLC_CHANGELOG_FILES) are left out of the touch lock, so two cards can add to one at once. A name
+# True for a file of RSDLC_CHANGELOG_FILES: a name with a / is a path from the root, one without is that name in any folder.
 rs_is_changelog() { # rs_is_changelog <path>
   local c
   for c in ${RSDLC_CHANGELOG_FILES:-}; do
@@ -218,17 +214,17 @@ rs_is_changelog() { # rs_is_changelog <path>
   done
   return 1
 }
-# Gives the files that match a pattern git's built-in union driver in this clone, which keeps both sides, and takes it from
+# Gives the files that match a pattern git's union driver in this clone, and takes it from those an earlier call named.
 rs_changelog_attributes() { # rs_changelog_attributes [pattern...]
   local file c
   file="$(git rev-parse --git-path info/attributes)"; mkdir -p "$(dirname "$file")"
   { [ ! -f "$file" ] || sed -e '/^# changelogs: begin$/,/^# changelogs: end$/d' -e '$a\' "$file"
     echo "# changelogs: begin"
-    # Two cards may each add a line to the last three.
     for c in "$@" /.config/test-classes.tsv '/tests/*/main.rs' '/crates/*/tests/*/main.rs'; do printf '%s merge=union\n' "$c"; done
     echo "# changelogs: end"; } > "$file.new" && mv "$file.new" "$file"
 }
 # Prints <path> with what trunk and the card each added since <base>, trunk's first. Returns 1 when one side changed or
+# removed a line where the other added, and when the file is not text in both.
 rs_changelog_merge() { # rs_changelog_merge <base> <path>
   local d=.transit/changelog
   git cat-file -e "origin/$STACK_TRUNK:$2" 2>/dev/null && git cat-file -e "HEAD:$2" 2>/dev/null || return 1
@@ -239,9 +235,8 @@ rs_changelog_merge() { # rs_changelog_merge <base> <path>
   [ $? -lt 128 ] || return 1   # below that it is the number of conflicts
   rs_changelog_join < "$d/merged"
 }
-# Merges the trunk into the card's branch and keeps both sides' changelog entries. Returns 0 when it merged or there was
-# nothing to merge; 1 with the merge left in progress, its conflicted files printed; 2 when one of those is a file only Plan
-# may write, those printed and the merge aborted; 3 when git could not merge, with nothing in progress.
+# Merges the trunk in. Returns 0 merged, or nothing to; 1 conflicts, their files printed and the merge left in progress; 2 a
+# conflict in a file only Plan may write, printed and the merge aborted; 3 git could not merge, nothing in progress.
 rs_merge_trunk() { # rs_merge_trunk [git merge option...]
   local trunk="origin/$STACK_TRUNK" tip before base f p n=0 joined=()
   mkdir -p .transit/changelog
@@ -260,7 +255,7 @@ rs_merge_trunk() { # rs_merge_trunk [git merge option...]
                     <(git -c core.quotePath=false diff --no-renames --name-only "$base" "$trunk" | sort -u))
   rs_changelog_attributes "${joined[@]}"
   if git merge -q --ff --no-edit "$@" "$trunk" >.transit/merge.err 2>&1; then
-    # Only a merge commit made here is amended: after a fast-forward HEAD is someone else's commit.
+    # Amend only a merge commit made here: after a fast-forward HEAD is someone else's commit.
     [ "$(git rev-parse -q --verify 'HEAD^1')" != "$before" ] || [ "$(git rev-parse -q --verify 'HEAD^2')" != "$tip" ] || rs_changelog_keep
     rs_changelog_attributes ${RSDLC_CHANGELOG_FILES:-}
     return 0
@@ -275,9 +270,8 @@ rs_merge_trunk() { # rs_merge_trunk [git merge option...]
   done
   rs_merge_conflict
 }
-# Of the merge in progress: joins the tests both sides added, and commits and returns 0 when that leaves no conflict. Returns
-# 2 and aborts it when a conflicted file is one only Plan may write, else returns 1. A merge it joined nothing in is never
-# committed here: a resolution someone left uncommitted was not reviewed.
+# Joins the tests both sides added. Returns 0 when that ends the merge, committed; else 1 or 2 as rs_merge_trunk. Never
+# commit a merge it joined nothing in: nobody reviewed a resolution that was left uncommitted.
 rs_merge_conflict() {
   local f files=() protected=()
   if [ -n "$(rs_join_tests)" ] && [ -z "$(git diff --name-only --diff-filter=U)" ] && git commit -q --no-edit >>.transit/merge.err 2>&1; then return 0; fi
@@ -293,8 +287,8 @@ rs_merge_conflict() {
   printf '%s\n' "${files[*]}"
   return 1
 }
-# Joins two versions of a file whose conflicts are all lines that both sides only added at one place: ours, then theirs.
-# A file that holds a line like one of the conflict markers is not joined: that line could not be told from a marker.
+# Joins two versions of a file whose conflicts are all lines both sides added at one place: ours, then theirs. Never a file
+# with a line like a conflict marker: the join would drop that line.
 rs_both_added() { # rs_both_added <ours> <base> <theirs>   prints the file; 1 when it is not joined
   local out rc
   ! grep -qE '^(<{40} ours|\|{40} base|>{40} theirs|={40}$)' "$1" "$2" "$3" || return 1
@@ -309,19 +303,19 @@ rs_both_added() { # rs_both_added <ours> <base> <theirs>   prints the file; 1 wh
     { print }
     END { exit bad }'
 }
-# The same for a file of three commits. A capsule may run neither rmdir nor cmp, so the three copies stay in .transit/.
+# The same for a file of three commits. Use neither rmdir nor cmp here: a capsule may not run them.
 rs_both_of() ( # rs_both_of <ours rev> <base rev> <theirs rev> <file>
   w=.transit/join; mkdir -p "$w" || exit 1
   trap 'rm -f -- "${w:?}/1" "${w:?}/2" "${w:?}/3"' EXIT
   for i in 1 2 3; do git cat-file blob "${!i}:$4" > "$w/$i" 2>/dev/null || exit 1; done
   rs_both_added "$w/1" "$w/2" "$w/3"
 )
-# A test file of Plan's in Rust: what rs_join_tests may join.
+# The files rs_join_tests may join: Plan's test files in Rust.
 rs_test_file() { # rs_test_file <path>
   case "$1" in tests/*.rs|crates/*/tests/*.rs) stack_protected "$1" ;; *) return 1 ;; esac
 }
-# Of the merge in progress: writes and adds each conflicted test file in which both sides only added lines, and prints its
-# name. Every other file is left as it is. Run from the repository root.
+# Of the merge in progress: joins and adds each conflicted test file in which both sides only added lines, and prints its
+# name. Leaves every other file. Run it from the repository root.
 rs_join_tests() {
   local f fork out
   fork="$(git merge-base --all HEAD MERGE_HEAD 2>/dev/null)" && [ "$(wc -l <<< "$fork")" = 1 ] || return 0
@@ -344,8 +338,7 @@ rs_only_joined() { # rs_only_joined <sealed commit> <file>
   [ "$n" -gt 0 ]
 }
 
-# Git's union driver keeps every line of both sides, so an entry one side reworded can stand twice: the merge commit just
-# made takes the joined file.
+# Puts the joined changelogs in the merge commit just made. Call it only right after that merge: it amends HEAD.
 rs_changelog_keep() {
   local p f files=()
   for p in .transit/changelog/*.path; do
@@ -356,7 +349,7 @@ rs_changelog_keep() {
   done
   [ "${#files[@]}" -eq 0 ] || git commit -q --amend --no-edit --allow-empty --only -- "${files[@]}"
 }
-# Reads that merge and prints the file. Where both sides added lines, the lines they share at the top are printed once. The
+# Reads rs_changelog_merge's diff3 output and prints the joined file. Returns 1 on a conflict whose base is not empty.
 rs_changelog_join() {
   awk '
     # depth: 2 for "## ", 99 for a line that is no heading, such as a # line in a code block
@@ -448,7 +441,7 @@ rs_outside_plan_protected() {
   return 0
 }
 
-# Vendors locked dependencies once per Cargo.lock so a capsule can build offline.
+# Vendors the locked dependencies, once per Cargo.lock: a capsule builds offline. Returns 1 with the reason on stdout.
 rs_vendor_prepare() {
   stack_needs_vendor || return 0
   local vendor="${RSDLC_VENDOR_DIR:-${RSDLC_CACHE:-$HOME/.cache/rsdlc}/vendor}" proj dir; proj="$(rs_project)"
@@ -457,7 +450,6 @@ rs_vendor_prepare() {
   stack_vendor_config "$dir"
   grep -qx '.cargo/' .git/info/exclude 2>/dev/null || echo '.cargo/' >> .git/info/exclude
 }
-# End to end coverage may not fall below the floor last seen on trunk.
 rs_floor_file() { printf '%s/ratchet/coverage%s' "$(rs_board)" "${1:+-$1}"; }   # rs_floor_file [capsule]: the capsule's floor leaves out the ns_ proofs
 rs_coverage_ok() { # rs_coverage_ok <pct>   prints a message and returns 1 when below the floor
   local floor; floor="$(cat "$(rs_floor_file)" 2>/dev/null)"; [ -n "$floor" ] || return 0
@@ -519,7 +511,7 @@ rs_unran_keeps() { # rs_unran_keeps <contract> <plan.md>
   done
 }
 
-# How many tests a `cargo test` or `cargo nextest run` command selects; fails when that cannot be told.
+# How many tests a `cargo test` or `cargo nextest run` command selects. Fails when that cannot be told.
 rs_count_tests() { # rs_count_tests <command>
   local w a tool i out rc args=() tail=()
   mapfile -t w < <(printf '%s' "$1" | xargs printf '%s\n' 2>/dev/null)
@@ -564,7 +556,7 @@ rs_guard_tests() { # rs_guard_tests <contract>
 RS_CONTRACT=.transit/contract.md
 rs_contracts() { [ ! -f "$RS_CONTRACT" ] || echo "$RS_CONTRACT"; }
 
-# Contracts in the commits the board would push, as "<short sha> <path>": the card's contract under any name,
+# Contracts in the commits the board would push, as "<short sha> <path>", also one added and then deleted.
 rs_committed_contracts() {
   local want="" c blob path base
   [ ! -f "$RS_CONTRACT" ] || want="$(git hash-object -- "$RS_CONTRACT")"
@@ -581,7 +573,7 @@ rs_committed_contracts() {
   done
 }
 
-# Where Observe puts the contracts of merged cards for Plan to read, outside /tmp and the clones: one folder per board,
+# Where Observe puts merged cards' contracts for Plan to read, one folder per board. Never under /tmp or in a clone.
 rs_contract_shelf() { printf '%s/contracts/%s' "${RSDLC_VERIFY_DIR:?}" "$(printf '%s' "$1" | tr / _)"; }
 
 rs_lint() {
@@ -638,8 +630,7 @@ rs_claims_table() { # rs_claims_table "<gate output>" "<mutation output>"
   done
 }
 
-# The manifest holds sha256 of every protected file the card added or changed, plus .transit/checks.sh. Uncommitted and
-# untracked files count as the card's.
+# The sha256 of every protected file the card added or changed, uncommitted and untracked ones too, and of .transit/checks.sh.
 rs_manifest_now() ( # prints "<sha256>  <path>"; fails when the card's files cannot be listed
   own="$(rs_own_files)" || return 1
   { printf '%s\n' "$own"; git -c core.quotePath=false diff --no-renames --name-only HEAD; git -c core.quotePath=false ls-files -o --exclude-standard; } 2>/dev/null |
@@ -650,9 +641,8 @@ rs_manifest_now() ( # prints "<sha256>  <path>"; fails when the card's files can
   [ ! -f .transit/checks.sh ] || sha256sum .transit/checks.sh
 )
 
-# A sealed file that differs passes when a dependency or the trunk changed it: it is committed, and no commit of the card's
-# since the sealed tree (<manifest>.tree) lists it, or each that does is a merge that only joined added lines (rs_only_joined).
-# .transit/ files must match exactly.
+# Fails when a sealed file changed, unless a dependency or the trunk changed it: it is committed, and the card's commits since
+# the sealed tree leave it alone or only joined added lines (rs_only_joined). .transit/ files must match exactly.
 rs_verify_seal() { # rs_verify_seal <manifest>
   local m="$1" bad=0 p want got tree sealed="" later="" own
   [ -f "$m" ] || { echo "no seal manifest at $m"; return 1; }
@@ -682,8 +672,8 @@ rs_verify_seal() { # rs_verify_seal <manifest>
   return $bad
 }
 
-# After a rebuild reset the branch to the trunk, commits Plan's sealed tests again from .transit/plan.patch. Prints one line
-# when it did. Returns 1, with the index and the files as they were, when it cannot; the line printed says why.
+# Commits Plan's sealed tests again from .transit/plan.patch when a rebuild dropped them, and prints one line. Returns 1 with
+# the reason printed, and the index and files as they were, when it cannot.
 rs_restore_plan() {
   local sealed restored patch=.transit/plan.patch index keep f i files=() ok=1
   sealed="$(cat .transit/sealed-tree 2>/dev/null)"
@@ -696,7 +686,6 @@ rs_restore_plan() {
   fi
   while IFS=$'\t' read -r -d '' _ _ f; do files+=("$f"); done < <(git apply --numstat -z "$patch")
   [ "${#files[@]}" -gt 0 ] || { echo "Plan's patch $patch cannot be read"; return 1; }
-  # The index and each file the patch names, to put back when it does not apply.
   index="$(git rev-parse --git-path index)"
   keep="$(mktemp -d)" && cp -p -- "$index" "$keep/index" || { echo "Plan's tests are not back: no copy of the index could be made"; return 1; }
   for i in "${!files[@]}"; do
@@ -773,7 +762,7 @@ rs_regress_files() {
     | grep -E "$STACK_REGRESS_RE" | while read -r f; do [ -f "$f" ] && echo "$f"; done
 }
 
-# One "sha256  path" line per regress proof Review wrote.
+# <lock> holds a "sha256  path" line per regress proof Review wrote. Prints what changed since then, and returns 1.
 rs_lock_check() {
   local lock="$1" h p bad=0 now
   while read -r h p; do

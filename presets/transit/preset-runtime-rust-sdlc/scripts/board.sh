@@ -1,7 +1,5 @@
 #!/bin/bash
-# board.sh <command> ...   What an owner runs that Nexus does not. (The stages' own scripts are route.sh, guard.sh,
-# land-precheck.sh, land-check.sh and observe.sh; gate.sh and regress.sh are the checks; lib.sh and stack.sh are shared;
-# git-credential.sh gives git the board's token; board.conf holds the settings.)
+# board.sh <command> ...   What an owner runs that Nexus does not.
 board_env() {   # the board's settings and toolchain. Sets here, the board folder, and project
   here="$(cd "$(dirname "$0")/.." && pwd)"
   project="$(cd "$here/../.." && pwd)"
@@ -18,8 +16,7 @@ board_env() {   # the board's settings and toolchain. Sets here, the board folde
   stack_debuginfo "$project"   # for the cargo Plan and Build start themselves
 }
 
-# Gives git, in this process and what it starts, the board's token for origin and no other login: an empty helper resets
-# the list, then git-credential.sh. Added after what the caller's GIT_CONFIG_COUNT already holds.
+# Gives git the board's token for origin and no other login. The empty helper, which clears git's list, comes first.
 board_git_login() {
   local n="${GIT_CONFIG_COUNT:-0}"
   export "GIT_CONFIG_KEY_$n=credential.helper" "GIT_CONFIG_VALUE_$n="

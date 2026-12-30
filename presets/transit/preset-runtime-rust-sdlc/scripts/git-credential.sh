@@ -1,7 +1,6 @@
 #!/bin/bash
-# git-credential.sh <get|store|erase>   git's credential helper for origin, run from the board (board.sh sets it). For `get`
-# it reads git's attributes on stdin and prints the board's token only for the scheme and host of origin's URL. Exit 0
-# printed; 1 nothing printed, with at most one line on stderr. The token is never an argument, in a file or on stderr.
+# git-credential.sh <get|store|erase>   git's helper for origin. `get` prints the token only for the scheme and host of
+# origin. Exit 0 printed; 1 not, with at most one line on stderr. Never put the token in an argument, a file or on stderr.
 set +x
 [ "${1:-}" = get ] || exit 1
 
@@ -11,7 +10,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in protocol=*) protocol="${line#protocol=}" ;; host=*) host="${line#host=}" ;; esac
 done
 
-# True when the request is for the host of origin's fetch or push URL, with its port and without the login a URL holds.
+# True when the request is for the host, port included, of origin's fetch or push URL.
 for_origin() {
   local project url rest
   project="$(cd "$(dirname "$0")/../../.." && pwd)" || return 1
@@ -28,8 +27,8 @@ for_origin || exit 1
 name='{{ credential.github }}'   # the variable's name, never its value
 file="$HOME/.murmur/config.yaml"
 
-# Sets token to the value of credentials.<name> in mur's config file. Returns 1 when the file holds none, 2 when it holds
-# one that cannot be read for certain: only a plain, single quoted or double quoted value on one line is read.
+# Sets token to credentials.<name> of mur's config file. Returns 1 when there is none; 2 when it is not a plain or quoted
+# value on one line, which is never guessed at.
 from_config() {
   local line value="" found=0 block=0
   local quoted='^"([^"\\]*)"([[:space:]]+#.*)?$' single="^'([^']*)'([[:space:]]+#.*)?\$"

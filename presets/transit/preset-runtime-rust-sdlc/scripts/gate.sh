@@ -8,7 +8,7 @@ withcov=0; [ "$mode" = review ] && { mode=capsule; withcov=1; }   # `review`: th
 [ "$mode" = host ] && export RSDLC_HOST=1
 stack_env
 mkdir -p .transit
-# Exit 1 when coverage is below the floor.
+# Returns 1 when coverage is below the floor, 0 when it cannot be measured.
 coverage_check() {
   local pct floor; pct="$(stack_coverage capsule 2>.transit/coverage.err)"; floor="$(cat .transit/coverage-floor 2>/dev/null)"
   [ -n "$pct" ] || { echo "coverage could not be measured here: $(head -n 1 .transit/coverage.err)"; return 0; }   # Verify, on the host, refuses a card whose coverage cannot be measured
@@ -44,7 +44,7 @@ step() { # step <name> <command...>  a failure keeps every failing test's name a
   rm -f "$log"
 }
 
-# A rebuild dropped Plan's tests with the rest of the branch: put them back before anything is checked.
+# Before every check: puts Plan's tests back when a rebuild dropped them.
 if [ "${1:-capsule}" = capsule ]; then
   if restored="$(rs_restore_plan)"; then [ -z "$restored" ] || say "NOTE  $restored"
   else say "FAIL  $restored"; fail=1; fi
