@@ -1,7 +1,6 @@
 #!/bin/bash
-# Guard: the hashed files are unchanged and no passing test now fails (else exit 99, back to Build).
-# Then builds the only things Verify gets: trunk and result sources without git, their programs, the contract and the
-# file `commit`, the full sha it checked, which Verify's report names and Ship's precheck compares.
+# Guard: the sealed files are unchanged and no passing test now fails, else exit 99 (back to Build). Then builds all that
+# Verify gets. Its file `commit` holds the full sha checked: Verify's report names it and Ship's precheck compares it.
 cd "${workspace:?}" || exit 1
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"

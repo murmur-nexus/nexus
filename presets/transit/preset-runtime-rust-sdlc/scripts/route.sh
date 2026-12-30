@@ -29,7 +29,6 @@ export RSDLC_HOST=1
 stack_env
 T="$(rs_board)"; P="$(rs_project)"; D="$(rs_data)"
 mkdir -p "$D/seals" .transit
-# Exit 99 returns the card to Plan; exit 1 stalls it.
 refuse() { # refuse <text...>   returns the card to Plan with the whole text as the note
   printf '%s\n' "$*" > .transit/seal-refusal.md
   rs_note "Route refused this card: $(printf '%s' "$*" | tr '\n' ' ' | cut -c1-900)"
@@ -134,7 +133,7 @@ seeded="$(stack_seed_build_cache)"; [ -n "$seeded" ] && rs_note "Route: capsule 
 rs_manifest_now > "$D/seals/$card_id.manifest" || broke "could not list the files this card changed (git 2.36 or later is needed)"
 sha256sum "$RS_CONTRACT" .transit/plan.md >> "$D/seals/$card_id.manifest"   # Build re-attaches plan.md to pick the track; Guard refuses a changed one
 sum="$(sha256sum "$D/seals/$card_id.manifest" | cut -c1-16)"
-# The sealed tree says where the card's later commits start; the patch brings Plan's tests back after a rebuild.
+# rs_verify_seal starts from the sealed tree; rs_restore_plan brings Plan's tests back from the patch.
 tree="$(git rev-parse 'HEAD^{tree}')" && printf '%s\n' "$tree" > "$D/seals/$card_id.tree" && cp "$D/seals/$card_id.tree" .transit/sealed-tree ||
   broke "could not record the sealed tree"
 plan_files=()
@@ -142,7 +141,7 @@ while IFS= read -r f; do
   ! printf '%s' "$f" | grep -Eq "$STACK_PROTECTED_RE|$STACK_REGISTRY_RE|$STACK_APPEND_RE" || plan_files+=("$f")
 done < <(rs_own_files)
 : > .transit/plan.patch
-# Against rs_base_tree, so that what a merged dependency or the trunk did to these files is not in the patch.
+# Against rs_base_tree: the patch must not hold what a dependency or the trunk did to these files.
 if [ "${#plan_files[@]}" -gt 0 ]; then
   from="$(rs_base_tree "${plan_files[@]}")" &&
     git --literal-pathspecs diff --binary --no-renames --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \

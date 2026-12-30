@@ -22,11 +22,10 @@ STACK_HOST_PREFIX='host_'
 STACK_NS_PREFIX='ns_'
 STACK_SKIP_MARK='\[SKIP[A-Za-z -]*\]'
 
-# One build folder per clone: a shared one makes clones run each other's binaries.
 stack_large() { [ -f "${1:-.}/Cargo.lock" ] && [ "$(grep -c '^name = ' "${1:-.}/Cargo.lock")" -gt "${RSDLC_SEED_MIN_PACKAGES:-300}" ]; }   # stack_large [folder]
-# A large workspace builds without debug info, or it outgrows the work folder of a capsule. board.sh calls this for the capsules' own cargo.
+# Turns debug info off in a large workspace. board.sh calls this too, for the capsules' own cargo.
 stack_debuginfo() { if stack_large "${1:-.}"; then export CARGO_PROFILE_DEV_DEBUG="${RSDLC_DEBUGINFO:-0}" CARGO_PROFILE_TEST_DEBUG="${RSDLC_DEBUGINFO:-0}"; fi; }   # stack_debuginfo [folder]
-# Follow Nexus's rebase after a parent reset: it moves the branch but not the clone's origin/<trunk>.
+# Moves origin/<trunk> to the start point Nexus rebased the branch on: Nexus moves only the branch.
 stack_follow_start_point() {
   local sp; sp="$(git rev-parse -q --verify refs/remotes/nexus-transit/start-point 2>/dev/null)" || return 0
   git merge-base --is-ancestor "origin/$STACK_TRUNK" "$sp" 2>/dev/null && git merge-base --is-ancestor "$sp" HEAD 2>/dev/null \
@@ -39,6 +38,7 @@ stack_env() {
   if [ "${RSDLC_HOST:-0}" = 1 ]; then
     RSDLC_CACHE="${RSDLC_CACHE:-$HOME/.cache/rsdlc}"; export RSDLC_CACHE
     RSDLC_TARGET_KEY="${RSDLC_TARGET_KEY:-$(pwd | sha1sum | cut -c1-10)}"; export RSDLC_TARGET_KEY
+    # One build folder per clone: with a shared one, clones run each other's binaries.
     export CARGO_TARGET_DIR="$RSDLC_CACHE/target-$RSDLC_TARGET_KEY"
     mkdir -p "$CARGO_TARGET_DIR"
     [ ! -f Cargo.toml ] || mkdir -p target
@@ -52,13 +52,13 @@ stack_env() {
   fi
 }
 
-# A seeded target can hold another clone's workspace crates: mark sources newer so they rebuild.
+# Makes the sources newer than a seeded target, which can hold another clone's workspace crates, so that they rebuild.
 stack_distrust_seed() {
   [ -n "${CARGO_TARGET_DIR:-}" ] && [ -d "$CARGO_TARGET_DIR" ] && [ ! -f "$CARGO_TARGET_DIR/.rsdlc-sources-newer" ] || return 0
   git ls-files -z | xargs -0 touch -c -- && : > "$CARGO_TARGET_DIR/.rsdlc-sources-newer"
 }
 
-# A project with class-* nextest profiles decides what runs where; a plain `cargo test` in a capsule
+# With class-* nextest profiles, never run a plain `cargo test` in a capsule: it skips the isolation tests and still passes.
 stack_has_classes() { [ -f .config/nextest.toml ] && grep -q '^\[profile\.class-capsule\]' .config/nextest.toml; }
 stack_classes() { stack_has_classes && command -v cargo-nextest >/dev/null; }
 stack_class_args() { sed -n 's/^args = \[\(.*\)\]/\1/p' .config/test-classes.toml 2>/dev/null | head -n 1 | tr -d '",'; }
@@ -132,7 +132,7 @@ stack_missing_class_rows() {
   rm -f -- "$work"
   return $bad
 }
-# The class list may gain names, never lose one.
+# Names the class list lost against the trunk: it may gain names, never lose one.
 stack_classlist_lost() {
   git cat-file -e "origin/$STACK_TRUNK:.config/nextest.toml" 2>/dev/null || return 0
   comm -23 <(git show "origin/$STACK_TRUNK:.config/nextest.toml" | grep -oE '[A-Za-z0-9_:=-]+' | sort) \
@@ -152,13 +152,12 @@ stack_compile_why() { # stack_compile_why <log>
   } | tr -s '\r\n' ' ' | sed 's/ $//' | cut -c1-400
 }
 stack_fmt() { cargo fmt --all --check 2>&1; }
-# Seeds mur's build cache from the host build, for large workspaces only.
 stack_seed_build_cache() {
   command -v mur >/dev/null 2>&1 && stack_large && [ -d "${CARGO_TARGET_DIR:-}" ] || return 0
   stack_forget_members "$CARGO_TARGET_DIR" || { echo "not seeded: could not list the workspace crates, and a seed that holds them can run another clone's binary"; return 0; }
   mur build-cache add --lockfile "$PWD/Cargo.lock" --workdir-max-bytes "${RSDLC_WORKDIR_MAX_BYTES:-107374182400}" "$CARGO_TARGET_DIR" 2>&1 | head -n 1
 }
-# Drops workspace fingerprints from the seed, so a capsule never runs another clone's binary.
+# Drops the workspace crates from a seed, or a capsule runs another clone's binary. Returns 1 when they cannot be listed.
 stack_forget_members() { # stack_forget_members <target dir>
   local names n
   names="$(cargo metadata --offline --format-version 1 2>/dev/null | jq -r '.packages[] | select(.source == null) | .name')"
@@ -197,7 +196,7 @@ stack_test_fast() {
   fi
   cargo test -q --workspace -- --skip "$STACK_NS_PREFIX" 2>&1
 }
-# The host-only tests.
+# The ns_ tests, which only the host can run.
 stack_test_ns() {
   if stack_classes; then
     if [ -f scripts/test-classes.py ]; then python3 -I scripts/test-classes.py check 2>&1 || { echo "FAIL test classes: a test is unclassified or doubly classified"; return 1; }; fi
@@ -233,12 +232,11 @@ stack_test_perf() {
   return "$rc"
 }
 
-# The class file's cargo arguments with --workspace, once.
 stack_workspace_args() {
   local a; a="$(stack_class_args)"
   case " $a " in *" --workspace "*) printf '%s' "$a" ;; *) printf -- '--workspace%s' "${a:+ $a}" ;; esac
 }
-# The doc tests. cargo refuses --doc when no package has a library, so it is left out when cargo names none with doc tests.
+# The doc tests, or 0 when there are none: cargo refuses --doc when no package has a library.
 stack_test_doc() {
   local meta
   if meta="$(cargo metadata --no-deps --format-version 1 2>/dev/null)" &&
@@ -257,7 +255,7 @@ stack_test_all() {
   fi
   cargo test $(stack_workspace_args) 2>&1   # doc tests included
 }
-# The test binary and module that compile a test file.
+# Prints the test binary that compiles a test file and, when that has its own main.rs, the module. Returns 1 when none does.
 stack_test_target() {
   local path="$1" dir stem main mod manifest
   dir="$(dirname "$path")"; stem="$(basename "$path" .rs)"; manifest="$(dirname "$dir")/Cargo.toml"
@@ -275,7 +273,7 @@ stack_features() { # stack_features <Cargo.toml>
   local f; f="$(stack_class_args | grep -oE -- '--features[= ][A-Za-z0-9_,-]+' | head -n 1 | sed 's/--features[= ]//')"
   [ -n "$f" ] && grep -Eq "^$f *=" "$1" 2>/dev/null && printf -- '--features %s' "$f"
 }
-# A one-time check: a shell function in .transit/checks.sh.
+# Runs a check, a shell function in .transit/checks.sh, and prints PASS, FAIL or NONE.
 stack_check() {
   local f="${RSDLC_CHECKS:-.transit/checks.sh}" link="" verdict
   { [ -f "$f" ] && grep -Eq "^$1 *\(\)" "$f"; } || { echo NONE; return; }
@@ -287,7 +285,7 @@ stack_check() {
   echo "$verdict"
 }
 
-# Runs a check against a program that does nothing: a check that still passes is vacuous.
+# Runs a check against programs that do nothing. PASS: the check is vacuous. UNUSED: it ran no program.
 stack_check_silent() {
   local f="${RSDLC_CHECKS:-.transit/checks.sh}" d b verdict aside=""
   { [ -f "$f" ] && grep -Eq "^$1 *\(\)" "$f"; } || { echo NONE; return; }
@@ -330,7 +328,6 @@ stack_proof() {
   else echo NONE; fi
 }
 
-# A capsule has no network, so dependencies are vendored once per Cargo.lock.
 stack_needs_vendor() { [ -f Cargo.lock ] && grep -q 'source = "registry' Cargo.lock; }
 stack_vendor() {
   local dir="$1" sum; sum="$(sha256sum Cargo.lock | cut -c1-16)"
@@ -361,7 +358,7 @@ stack_coverage() {  # stack_coverage [capsule]: "capsule" leaves out the ns_ pro
     cargo test -q --workspace "${args[@]}" "${skip[@]}" >/dev/null 2>&1 ; rc=$?
   rm -f ./default_*.profraw ./*.profraw 2>/dev/null   # strays from a proof that did not pass LLVM_PROFILE_FILE on; they block the teardown of the clone
   [ "$rc" = 0 ] || { echo "coverage: the proofs failed under instrumentation" >&2; return 0; }
-  rm -f ./default_*.profraw ./*.profraw 2>/dev/null   # a proof that ran the program without LLVM_PROFILE_FILE leaves these in the clone root
+  rm -f ./default_*.profraw ./*.profraw 2>/dev/null
   "$bin/llvm-profdata" merge -sparse "$d"/*.profraw -o "$d/all.profdata" 2>/dev/null || { echo "coverage: the proofs left no usable profile data" >&2; return 0; }
   local paths=() extra=() b
   for b in $(cargo metadata --no-deps --format-version 1 2>/dev/null | jq -r '.packages[].targets[]|select(.kind[]=="bin")|.name'); do
@@ -375,7 +372,6 @@ stack_coverage() {  # stack_coverage [capsule]: "capsule" leaves out the ns_ pro
   jq -r '.data[0].totals.lines.percent' "$d/export.json" | cut -c1-5
 }
 
-# The program's flags, one per line.
 stack_flags() { cargo run -q -- --help 2>/dev/null | grep -oE -- '--[a-z][a-z-]*' | sort -u; }
 stack_proof_sources() { ls tests/e2e_*.rs tests/regress_*.rs crates/*/tests/e2e_*.rs crates/*/tests/regress_*.rs 2>/dev/null; }
 

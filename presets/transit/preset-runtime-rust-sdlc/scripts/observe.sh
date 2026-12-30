@@ -15,8 +15,8 @@ start="$(date +%s)"; stamp="$D/seals/observed.at"; mkdir -p "$D/seals"
 url="$(git -C "$P" remote get-url origin)" || { echo "the project has no origin" >&2; exit 1; }
 key="observe-$(printf '%s' "$P" | sha1sum | cut -c1-8)"
 clone="${RSDLC_CACHE:-$HOME/.cache/rsdlc}/clone-$key"
-# This card is covered when the last Observe that passed ran on a trunk that holds the card's branch: the stamp holds that
-# run's start and its commit, which the kept clone still has. Any doubt, such as a branch origin does not give, runs the gate.
+# The stamp holds the start and the commit of the last Observe that passed. A card that commit holds is covered; on any
+# doubt the gate runs.
 at="" passed=""; [ ! -f "$stamp" ] || read -r at passed < "$stamp"
 if [ -z "${effect_measure:-}" ] && [ -n "$passed" ] && git -C "$clone" cat-file -e "$passed^{commit}" 2>/dev/null; then
   card="$(GIT_TERMINAL_PROMPT=0 git -C "$P" ls-remote origin "refs/heads/transit/$card_id" 2>/dev/null | cut -f1)"

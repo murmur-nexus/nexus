@@ -17,7 +17,6 @@ workspace_provider:
 max_concurrent_capsules: "{{ param.max_capsules }}"
 queue_order: "{{ param.queue_order }}"
 parent_reset: { max_resets: "{{ param.max_resets }}" }
-# A card holding commits of a dependency that can no longer land is built again from the trunk.
 on_dropped_dependency: rebuild
 
 # Copied into every card's clone before every stage run. Never committed.
@@ -84,15 +83,14 @@ effect:
     e2e-proofs: 'bash "$(cat "$workspace/board-dir")/scripts/measure-effect.sh" e2e-proofs "$effect_expected"'
   timeout_secs: 120
 
-# Cards that declare the same files take turns from Sync until Ship. Once the card ahead waits in Ship's queue, the next one
-# depends on it, builds on it and queues behind it. A card is not held back by a card it depends on.
+# Cards that declare the same files take turns from Sync until Ship; a card never waits for one it depends on.
 touch_lock:
   from: Sync
   until: Ship
   pass_dependencies: true
   stack: true
 
-# What the operator capsule may do on this board, and its rules: `nexus transit operator init` writes both into it.
+# `nexus transit operator init` writes this into the operator capsule: what it may do here, and its rules.
 operator:
   verbs: [read, retry, rerun, park, resolve, restart, mv, dep, log add]
   protect: [Review, Verify, Ship]
@@ -172,12 +170,10 @@ stages:
     expected_memory: 1GiB
     post_conditions:
       - { deliverable_kind: plan, non_empty: true }
-      # A plan that splits the request needs its child briefs, and no contract.
       - { deliverable_kind: contract, non_empty: true, unless: { deliverable_kind: plan, line: "Split: yes", needs_files: .transit/split/*.md } }
     on_outcome:
       blocked: { stall: true }
 
-  # A script: merges the trunk in, splits, picks the Review track and hashes. It does not judge the plan.
   - name: Route
     executor:
       type: script
@@ -205,7 +201,6 @@ stages:
       commands: ["nexus transit restart {{ card.number }} Plan"]
       hide: [event, mv]
 
-  # A script: merges the trunk into the card's branch, so Build starts from both. It never rebases.
   - name: Sync
     executor:
       type: script
@@ -240,11 +235,9 @@ stages:
       timeout_secs: 14400
     advance_on: executor_success
     concurrency: "{{ param.max_capsules }}"
-    # A proof-gap card only adds proofs for behaviour main already has, so Build is skipped.
     skip_if: { fields: { kind: [proof-gap] }, track: standard }
     max_visits: 6
-    # Nexus merges what each dependency last pushed, then the trunk. The stage does not set rebase_on_start, which refuses
-    # a merge in progress, which Sync and Guard leave here, and replays conflicts that were already resolved.
+    # Never set rebase_on_start here: it refuses the merge in progress that Sync and Guard leave to this stage.
     merge_dependencies: true
     requires: [seal]
     produces: [build-record, plan, gate-result]
@@ -307,7 +300,6 @@ stages:
     unblock:
       commands: ["nexus transit deliverables {{ card.number }} --kind handover --show handover"]
 
-  # A script: the sealed files are intact and nothing that passed on trunk fails.
   - name: Guard
     executor:
       type: script
@@ -363,7 +355,6 @@ stages:
       rejected: { to_chosen: { by: verification, allowed: [Build, Plan] } }
       blocked: { stall: true }
 
-  # The merge queue: tests each card on the trunk plus the cards ahead of it, then pushes that commit to the trunk.
   - name: Ship
     executor:
       type: merge_queue
