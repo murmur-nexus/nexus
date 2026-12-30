@@ -194,7 +194,7 @@ test("S7: the package declares every parameter with a question, and carries no i
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
   assert.equal(pkg.requires.mur, ">=0.18.0");
-  assert.equal(pkg.requires.nexus, ">=0.14.0");
+  assert.equal(pkg.requires.nexus, ">=0.17.0");
   assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version.replace(/-dev$/, ""), pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
     { path: "capsules/set1-process/", when: { install_set1_process: true } },

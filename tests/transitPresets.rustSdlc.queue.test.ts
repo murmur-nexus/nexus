@@ -44,6 +44,7 @@ test("the installed preset loads: Ship is a merge queue on the trunk, between Ve
   const ship = stage("Ship");
   assert.deepEqual(ship.executor, {
     type: "merge_queue",
+    purpose: "Tests each card on the trunk and the cards ahead of it, then pushes it to the trunk",
     target: "main",
     precheck: 'bash "$workspace/.transit/land-precheck.sh"',
     check: 'bash "$workspace/.transit/land-check.sh"',
@@ -71,7 +72,7 @@ test("queue_depth and land_timeout_secs are settings with limits, and the settin
   assert.deepEqual(limits("queue_depth"), ["integer", 1, 32, 4]);
   assert.deepEqual(limits("land_timeout_secs"), ["integer", 300, 14400, 3600]);
   for (const gone of ["github_repo", "allow_merge", "release_note", "full_suite", "ship_cpu_percent", "ship_memory_bytes", "ship_model", "ship_effort"]) assert.equal(byName.has(gone), false, gone);
-  assert.equal(readPackage(PACKAGE).requires.nexus, ">=0.14.0");
+  assert.equal(readPackage(PACKAGE).requires.nexus, ">=0.17.0");
 
   const stub = installMurStub({ murVersion: "99.0.0" });
   after(() => stub.restore());

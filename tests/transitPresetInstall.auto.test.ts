@@ -287,7 +287,7 @@ test("preset needs reads no host fact, and its document keeps its shape", async 
     const doc = JSON.parse(r.out);
     assert.equal(doc.schema, 4);
     assert.deepEqual(Object.keys(doc).sort(), ["capsules", "credentials", "firstInstall", "harnessLogins", "package", "reach", "requires", "schema", "systemPackages", "unresolved"]);
-    assert.deepEqual(doc.requires, { mur: ">=0.18.0", nexus: ">=0.14.0" });
+    assert.deepEqual(doc.requires, { mur: ">=0.18.0", nexus: ">=0.17.0" });
   } finally {
     if (before === undefined) delete process.env[HOST_FACTS_ENV];
     else process.env[HOST_FACTS_ENV] = before;

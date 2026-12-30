@@ -1,5 +1,5 @@
-// The comments of preset-runtime-rust-sdlc's scripts and preset.yaml (card aa817b6e). 0.34.4 changed only comments there, and
-// 0.34.3 no script, so its code is compared with nexus release 0.17.0, which holds 0.34.2. bash prints a parsed function
+// The comments of preset-runtime-rust-sdlc's scripts and preset.yaml (card aa817b6e). 0.34.4 changed only comments there (and gave Ship's merge queue a
+// `purpose`), and 0.34.3 no script, so its code is compared with nexus release 0.17.0, which holds 0.34.2. bash prints a parsed function
 // without its comments (`declare -f`), but with every comment inside a string or a here-document: those are part of the code.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -64,8 +64,12 @@ test(`the scripts of ${COMPARED} are the code of ${BEFORE}, with the same direct
   }
 });
 
-test(`preset.yaml of ${COMPARED} holds the values of ${BEFORE}`, { skip }, () => {
-  assert.deepEqual(parseYaml(now("preset.yaml")), parseYaml(before("preset.yaml")));
+test(`preset.yaml of ${COMPARED} holds the values of ${BEFORE}, and the purpose of Ship's merge queue`, { skip }, () => {
+  const current = parseYaml(now("preset.yaml")) as { stages: { name: string; executor?: { purpose?: unknown } }[] };
+  const ship = current.stages.find((s) => s.name === "Ship");
+  assert.equal(typeof ship?.executor?.purpose, "string", "Ship's queue says what it does");
+  delete ship?.executor?.purpose;
+  assert.deepEqual(current, parseYaml(before("preset.yaml")));
 });
 
 test("a comment is at most two lines, and names no version, card or round", () => {

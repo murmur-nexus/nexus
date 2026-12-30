@@ -358,6 +358,7 @@ stages:
   - name: Ship
     executor:
       type: merge_queue
+      purpose: Tests each card on the trunk and the cards ahead of it, then pushes it to the trunk
       target: "{{ param.trunk }}"
       precheck: bash "$workspace/.transit/land-precheck.sh"
       check: bash "$workspace/.transit/land-check.sh"

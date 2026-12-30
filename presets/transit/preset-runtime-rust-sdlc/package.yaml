@@ -9,7 +9,7 @@ description: "A Transit board that takes a unit of work on a Rust command line p
 preset: preset.yaml
 requires:
   mur: ">=0.18.0"
-  nexus: ">=0.14.0"
+  nexus: ">=0.17.0"
 parameters:
   - name: transport
     type: select
