@@ -1,6 +1,6 @@
-// The comments of preset-runtime-rust-sdlc's scripts and preset.yaml (card aa817b6e). 0.34.3 changed only comments there, so its
-// code is compared with nexus release 0.17.0, which holds 0.34.2. bash prints a parsed function without its comments (`declare -f`),
-// but with every comment inside a string or a here-document: those are part of the code.
+// The comments of preset-runtime-rust-sdlc's scripts and preset.yaml (card aa817b6e). 0.34.4 changed only comments there, and
+// 0.34.3 no script, so its code is compared with nexus release 0.17.0, which holds 0.34.2. bash prints a parsed function
+// without its comments (`declare -f`), but with every comment inside a string or a here-document: those are part of the code.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { parse as parseYaml } from "yaml";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PACKAGE = "presets/transit/preset-runtime-rust-sdlc";
 const BEFORE = "v" + "0.17.0"; // nexus's tag, split so noHardcodedVersions does not read it as a mur version
-const COMPARED = "0.34.3";
+const COMPARED = "0.34.4";
 
 const SCRIPTS = fs.readdirSync(path.join(ROOT, PACKAGE, "scripts")).filter((f) => f.endsWith(".sh")).sort();
 const now = (file: string): string => fs.readFileSync(path.join(ROOT, PACKAGE, file), "utf8");

@@ -1,11 +1,17 @@
 # Changelog
 
+## 0.34.4
+
+- **The scripts and `preset.yaml` carry fewer comments.** What is left is what a maintainer must know before changing them, and comments that stopped in the middle of a sentence are whole again. No script or manifest changed in behavior.
+- **Upgrading:**
+  - Install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
+  - A `preset.yaml` changed by hand is kept, and the new one is written beside it as `preset.yaml.new`.
+
 ## 0.34.3
 
 - **The package holds only what a board needs.** The archive and an install no longer carry the proving kit (canary cards, fixtures and the self test of the manifest sets): 57 files instead of 214.
 - **The setting `proving` is gone,** and `--set proving=true` is refused.
 - **The canaries run from a clone of the nexus repository.** `nexus transit prove` on the package folder finds the kit beside it, in `presets/transit/preset-runtime-rust-sdlc.proving/`.
-- **The scripts and `preset.yaml` carry fewer comments.** What is left is what a maintainer must know before changing them, and comments that stopped in the middle of a sentence are whole again. No script or manifest changed in behavior.
 - **Upgrading:**
   - Install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
   - Drop `--set proving=…` from your commands.

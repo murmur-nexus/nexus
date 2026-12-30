@@ -755,13 +755,13 @@ The canary cards, fixtures, test project and `check-manifests.sh` are in `preset
 | It holds no `package.yaml` or `preset.yaml` | It is taken for no preset |
 | It is not part of the package | A canary can change without a new version |
 
-## 0.34.3: what a comment in the scripts is for
+## 0.34.4: what a comment in the scripts is for
 
 A comment in `scripts/*.sh` or `preset.yaml` stays only when a maintainer could break the board without it: a contract (input, output, exit codes), a warning, or a directive a tool reads. It is at most two lines. Reasons are in this document.
 
 | Decision | Why |
 |---|---|
-| `transitPresets.rustSdlc.scriptComments.test.ts` compares 0.34.3 with 0.34.2 through bash's `declare -f` | bash drops the comments and keeps what is in a string or a here-document, where a `#` line is code |
+| `transitPresets.rustSdlc.scriptComments.test.ts` compares 0.34.4 with 0.34.2 through bash's `declare -f` | bash drops the comments and keeps what is in a string or a here-document, where a `#` line is code |
 | `rs_sealed_commit` looks for the sealed tree | Nexus and the scripts make commits again, which changes their IDs and leaves their trees |
 | `.config/test-classes.tsv` and the `main.rs` files of the tests always have git's `union` driver | Two cards may each add a line there |
 | A `proof-gap` card skips Build | It only adds proofs for behavior the trunk already has |
