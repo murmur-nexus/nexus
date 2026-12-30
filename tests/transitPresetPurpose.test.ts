@@ -125,6 +125,29 @@ async function board(pkg: string): Promise<string> {
   return project;
 }
 
+test("a merge_queue executor needs no purpose, but one that is written follows the same rule", () => {
+  const queue = (purpose: string | null) => `version: 2
+name: "Demo"
+mode: transit
+workspace_provider: { type: git-clone }
+stages:
+  - { name: Backlog, executor: null, advance_on: manual }
+  - name: Land
+    executor:
+      type: merge_queue
+      target: main
+      check: "true"
+${purpose === null ? "" : `      purpose: ${purpose}\n`}    advance_on: executor_success
+  - { name: Done, executor: null, advance_on: manual }
+`;
+  assert.deepEqual(purposeProblems(queue(null), "preset.yaml"), []);
+  assert.deepEqual(purposeProblems(queue("Lands each card on the trunk"), "preset.yaml"), []);
+  assert.deepEqual(purposeProblems(queue('"one\\ntwo"'), "preset.yaml"), [
+    'preset.yaml: stage "Land": executor.purpose holds a line break; write one line, at most 120 characters, that says what the queue does',
+  ]);
+  assert.deepEqual(purposeProblems(queue("x".repeat(121)), "preset.yaml").length, 1);
+});
+
 test("preset pack refuses each wrong purpose and writes nothing, and packs a right one", async () => {
   for (const [what, yaml, why] of WRONG) {
     const out = freshDir("out");

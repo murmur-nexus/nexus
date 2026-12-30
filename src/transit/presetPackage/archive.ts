@@ -69,6 +69,16 @@ function hasStages(text: string): boolean {
   }
 }
 
+/** Whether the packed summary `text` lists a merge queue without `concurrency`, as nexus 0.14.0 to 0.16.0 wrote it. */
+export function hasOlderMergeQueues(text: string): boolean {
+  try {
+    const doc = JSON.parse(text) as { merge_queues?: unknown };
+    return Array.isArray(doc.merge_queues) && doc.merge_queues.some((q) => typeof q === "object" && q !== null && !Object.hasOwn(q, "concurrency"));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Opens the packed preset `file` (absolute). `expect` is the package a store reference names;
  * an archive of another name or version is refused. Refused, with every problem and nothing
@@ -139,7 +149,7 @@ export function openPresetArchive(file: string, expect: { name: string; version:
   const summary = presetSummary(files);
   if (!summary.ok) return refuse(...summary.problems.map((p) => `${file}: ${p}`));
   const packedSummaryText = packedSummary.bytes.toString("utf8");
-  const madeSummaryText = !hasStages(packedSummaryText) ? summary.earlierText : hasQuestions(packedSummaryText) ? summary.text : summary.priorText;
+  const madeSummaryText = !hasStages(packedSummaryText) ? summary.earlierText : hasQuestions(packedSummaryText) ? (hasOlderMergeQueues(packedSummaryText) ? summary.queueEarlierText : summary.text) : summary.priorText;
   if (packedSummaryText !== madeSummaryText) {
     return refuse(`${file}: ${SUMMARY_FILE} does not match the package's files: ${firstDifference(packedSummaryText, madeSummaryText)}`);
   }

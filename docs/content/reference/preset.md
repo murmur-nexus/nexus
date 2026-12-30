@@ -2133,6 +2133,7 @@ git against the workspace's origin.
 | `precheck` | A shell command, run first in the card's own workspace. Any other exit than 0 sends the card back |
 | `timeout_secs` | How long `precheck` and `check` may take together; `300` when unset |
 | `stack_dependencies` | `true`: a card may queue behind a card it depends on that is still queued. See [Queueing behind a dependency](#stacking). Default `false` |
+| `purpose` | One line, at most 120 characters, that says what the queue does. Not required. `preset pack` lists it in the summary, and refuses one that is not a single line of text |
 
 The stage's [`concurrency`](#stage-keys) is the queue's depth, the number of cards tested at once;
 `2` when unset. The stage needs a `git-clone` [workspace](#workspace-providers) without
@@ -2178,7 +2179,9 @@ for any other reason, such as a branch protection rule or an origin that cannot 
 Moving a card back later does not take its commit off the target.
 
 `preset pack` lists each `merge_queue` stage in the summary's `merge_queues`, with its `target`, `precheck`,
-`check`, `timeout_secs` and `stack_dependencies`, because those commands run on the host. A preset that uses the
+`check`, `timeout_secs`, `stack_dependencies`, `purpose` and the stage's `concurrency` (`null` for one that is not
+written), because those commands run on the host. `purpose` and `concurrency` are listed from nexus 0.17.0; an
+archive packed by 0.14.0 to 0.16.0 has neither and still opens. A preset that uses the
 stage needs nexus 0.13.0 or later: an older nexus refuses the executor type. A preset packed with a `merge_queue`
 stage needs nexus 0.14.0 or later to pack and to open.
 
