@@ -1,10 +1,16 @@
 # Changelog
 
+## 0.34.5
+
+- **Ship has a `purpose`,** one line that says what the merge queue does. The packed summary lists it beside the queue's depth (`concurrency`, set by `queue_depth`).
+- **`requires.nexus` is `">=0.17.0"`** (was `>=0.14.0`): an older nexus refuses the key `purpose` on a merge queue.
+- **Upgrading:**
+  - Install nexus 0.17.0 or later, install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
+  - A `preset.yaml` changed by hand is kept, and the new one is written beside it as `preset.yaml.new`.
+
 ## 0.34.4
 
 - **The scripts and `preset.yaml` carry fewer comments.** What is left is what a maintainer must know before changing them, and comments that stopped in the middle of a sentence are whole again. No script or manifest changed in behavior.
-- **Ship has a `purpose`,** one line that says what the merge queue does. The packed summary lists it beside the queue's depth (`concurrency`, set by `queue_depth`).
-- **`requires.nexus` is `">=0.17.0"`** (was `>=0.14.0`): an older nexus refuses the key `purpose` on a merge queue.
 - **Upgrading:**
   - Install again with `nexus transit preset install preset-runtime-rust-sdlc --project .`, and commit the changed files.
   - A `preset.yaml` changed by hand is kept, and the new one is written beside it as `preset.yaml.new`.
