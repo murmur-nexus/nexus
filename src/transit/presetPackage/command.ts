@@ -436,6 +436,13 @@ function refusedScopes(text: string): string[] {
   return out;
 }
 
+/** The line that follows a failed install whose output names refused registry scopes; null when it names none. */
+export function scopeHint(scopes: readonly string[]): string | null {
+  if (scopes.length === 0) return null;
+  const names = scopes.map((s) => `'${s}'`).join(", ");
+  return `${scopes.length === 1 ? "the scope" : "the scopes"} ${names} ${scopes.length === 1 ? "is" : "are"} not allowed on this host: mur config scopes shows which file sets registry.scopes.allow`;
+}
+
 /**
  * Pins one capsule's artifacts: `to-do` when no install command can run for it here
  * (`installPlan` says why), else its plan's commands through `run`, in order, stopping at
@@ -671,6 +678,8 @@ async function installOpened(input: PresetInstallInput, sink: (line: string) => 
       else {
         failed = true;
         sink(`  failed    ${a.label}: ${a.what}: ${a.detail}`);
+        const hint = scopeHint(a.refusedScopes);
+        if (hint !== null) sink(`            ${hint}`);
       }
       outcome.artifacts.push(a);
     }

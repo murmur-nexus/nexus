@@ -6,7 +6,8 @@
 // value: templates stay as written, every value holding `{{` is listed in `templated`, and
 // `templated_parameters` names the parameters each of them uses.
 //
-// The document stays `schema: 1`: a key is only ever added. `earlierText` is the text without
+// The document stays `schema: 1`: a key is only ever added. A merge queue's `purpose` and `concurrency` came in 0.17.0; `queueEarlierText` is the text without them.
+// `earlierText` is the text without
 // the keys nexus 0.9.0 added (`stages`, `templated_parameters` and a script's `purpose`), which
 // is what nexus 0.7 and 0.8 packed, so opening their archives compares with that.
 //
@@ -150,11 +151,21 @@ export function capsulePermissions(manifest: Record<string, unknown>): Json {
 
 /**
  * What `presetSummary` gives: the document's text, `priorText`, the same document as nexus 0.9.0 to
- * 0.11.0 wrote it (no `question` on a setting), `earlierText`, the same document as nexus 0.7
+ * 0.11.0 wrote it (no `question` on a setting), `queueEarlierText`, the document as nexus 0.12.0 to
+ * 0.16.0 wrote it (a merge queue without `purpose` and `concurrency`), `earlierText`, the same document as nexus 0.7
  * and 0.8 wrote it, and the `permissions` of every capsule folder it lists, by its manifest's
  * path in the package; or every problem, each naming its file and field.
  */
-export type PresetSummary = { ok: true; text: string; priorText: string; earlierText: string; permissions: ReadonlyMap<string, Json> } | { ok: false; problems: string[] };
+export type PresetSummary =
+  | { ok: true; text: string; queueEarlierText: string; priorText: string; earlierText: string; permissions: ReadonlyMap<string, Json> }
+  | { ok: false; problems: string[] };
+
+/** The stage's own `concurrency` as written (a number, `unlimited` or a template), null when it sets none, for the executor at `field`. */
+function stageConcurrency(doc: Record<string, unknown>, field: string): Json {
+  const at = /^stages\[(\d+)\]/.exec(field);
+  const stage = at === null || !Array.isArray(doc.stages) ? undefined : doc.stages[Number(at[1])];
+  return isMapping(stage) && (typeof stage.concurrency === "string" || typeof stage.concurrency === "number") ? stage.concurrency : null;
+}
 
 class Problems {
   readonly list: string[] = [];
@@ -420,6 +431,7 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
   const scripts: Json[] = [];
   const earlierScripts: Json[] = [];
   const mergeQueues: Json[] = [];
+  const earlierMergeQueues: Json[] = [];
   const served = new Map<string, Served>();
   for (const { stage, track, executor, field } of executorsOf(parsed.value)) {
     if (executor.type === "script") {
@@ -447,7 +459,9 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
         timeout_secs: asJson(executor.timeout_secs),
         stack_dependencies: asJson(executor.stack_dependencies),
       };
-      mergeQueues.push({ ...entry, ...templatedOf(entry) });
+      earlierMergeQueues.push({ ...entry, ...templatedOf(entry) });
+      const full = { ...entry, purpose: asJson(executor.purpose ?? null), concurrency: stageConcurrency(parsed.value, field) };
+      mergeQueues.push({ ...full, ...templatedOf(full) });
       continue;
     }
     if (executor.type !== "roster") continue;
@@ -582,6 +596,7 @@ export function presetSummary(files: ReadonlyMap<string, Buffer>): PresetSummary
   return {
     ok: true,
     text: summaryJson({ ...shared, settings: pkg.parameters.map((p) => settingJson(p, true)), stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts, ...(mergeQueues.length > 0 ? { merge_queues: mergeQueues } : {}) }),
+    queueEarlierText: summaryJson({ ...shared, settings: pkg.parameters.map((p) => settingJson(p, true)), stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts, ...(earlierMergeQueues.length > 0 ? { merge_queues: earlierMergeQueues } : {}) }),
     priorText: summaryJson({ ...shared, stages: stagesJson(parsed.value, served), rosters, script_capsules: scriptCapsules, scripts }),
     earlierText: summaryJson({ ...shared, rosters: earlierRosters, script_capsules: earlierScriptCapsules, scripts: earlierScripts }),
     permissions,

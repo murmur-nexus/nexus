@@ -205,7 +205,7 @@ const ROSTER_EXECUTOR_KEYS = ["type", "roster", "template", "stage_intent", "con
 /** The executor keys the roster change removed: a roster member sets them, over its manifest's `inference:`. */
 const INFERENCE_KEYS = ["model", "effort", "thinking"] as const;
 const SCRIPT_EXECUTOR_KEYS = ["type", "apply", "reverse", "timeout_secs", "purpose"];
-const MERGE_QUEUE_KEYS = ["type", "target", "check", "precheck", "timeout_secs", "stack_dependencies"];
+const MERGE_QUEUE_KEYS = ["type", "target", "check", "precheck", "timeout_secs", "stack_dependencies", "purpose"];
 const PROVIDER_KEYS = ["type", "budget", "config"];
 const CARD_FIELD_KEYS = ["name", "type", "options", "label"];
 const KIND_KEYS = ["name", "label"];
@@ -2263,6 +2263,7 @@ class Validator {
     }
     const timeoutSecs = this.positiveInt(scope, [...rel, "timeout_secs"], value.timeout_secs);
     const stack = this.bool(scope, [...rel, "stack_dependencies"], value.stack_dependencies);
+    this.optString(scope, [...rel, "purpose"], value.purpose);
     return ok
       ? {
           type: "merge_queue",

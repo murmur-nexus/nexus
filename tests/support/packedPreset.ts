@@ -65,6 +65,22 @@ export function earlierSummary(text: string): string {
   return summaryJson(doc as Json);
 }
 
+/**
+ * The packed summary `text` as nexus 0.12.0 to 0.16.0 wrote it: a merge queue without `purpose` and
+ * `concurrency`, and without their entries in `templated` and `templated_parameters`.
+ */
+export function queueEarlierSummary(text: string): string {
+  const doc = JSON.parse(text);
+  for (const q of doc.merge_queues ?? []) {
+    delete q.purpose;
+    delete q.concurrency;
+    q.templated = q.templated.filter((t: string) => t !== "/purpose" && t !== "/concurrency");
+    delete q.templated_parameters["/purpose"];
+    delete q.templated_parameters["/concurrency"];
+  }
+  return summaryJson(doc as Json);
+}
+
 /** `demoPackage` under the name `preset-demo`, which a packed preset's name must start like, with `extra` added to its package.yaml. */
 export function packableDemo(version = "0.1.0", extra = "", name = "preset-demo"): PackageFiles {
   const files = demoPackage(version);

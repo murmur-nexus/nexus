@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { presetSummary, summaryJson } from "../src/transit/presetPackage/summary.js";
-import { earlierSummary, priorSummary } from "./support/packedPreset.js";
+import { hasOlderMergeQueues } from "../src/transit/presetPackage/archive.js";
+import { earlierSummary, priorSummary, queueEarlierSummary } from "./support/packedPreset.js";
 import { listPackageFiles } from "../src/transit/presetPackage/files.js";
 
 // The golden constants LEAD, LOCK and EXPECTED of mur's roster summary tests, copied from
@@ -405,6 +406,8 @@ test("a preset with a merge_queue stage packs: its commands are listed, and a pr
       check: "cargo nextest run {{ param.transport }}",
       timeout_secs: 1800,
       stack_dependencies: true,
+      purpose: null,
+      concurrency: 4,
       templated: ["/check"],
       templated_parameters: { "/check": ["transport"] },
     },
@@ -415,6 +418,31 @@ test("a preset with a merge_queue stage packs: its commands are listed, and a pr
   assert.doesNotMatch(summary.earlierText, /merge_queues/);
   const plain = withStages(`  - { name: Work, executor: ${ROSTER_RUN} }\n  - { name: Check, executor: ${scriptRun()} }\n`);
   assert.equal(Object.hasOwn(plain.doc, "merge_queues"), false);
+});
+
+test("a merge queue lists its purpose and its stage's concurrency, templates included, and the text of nexus 0.14.0 to 0.16.0 has neither", () => {
+  const { doc, summary } = withStages(`  - { name: Work, executor: ${ROSTER_RUN} }
+  - name: Land
+    executor: { type: merge_queue, target: main, check: "cargo nextest run", purpose: "Tests each card on {{ param.transport }} and the cards ahead of it, then pushes it", timeout_secs: 1800 }
+    concurrency: "{{ param.mem }}"
+  - { name: Done, executor: null }
+`);
+  const [queue] = doc.merge_queues;
+  assert.equal(queue.purpose, "Tests each card on {{ param.transport }} and the cards ahead of it, then pushes it", "as written");
+  assert.equal(queue.concurrency, "{{ param.mem }}");
+  assert.deepEqual(queue.templated, ["/concurrency", "/purpose"]);
+  assert.deepEqual(queue.templated_parameters, { "/concurrency": ["mem"], "/purpose": ["transport"] });
+  const older = JSON.parse(summary.queueEarlierText);
+  assert.deepEqual(Object.keys(older.merge_queues[0]).filter((k) => k === "purpose" || k === "concurrency"), []);
+  assert.equal(summary.queueEarlierText, queueEarlierSummary(summary.text));
+  assert.notEqual(summary.queueEarlierText, summary.text);
+  assert.match(summary.queueEarlierText, /"question"/, "an archive of nexus 0.12.0 or later carries the questions");
+  assert.equal(hasOlderMergeQueues(summary.queueEarlierText), true, "the archive opens with the older text");
+  assert.equal(hasOlderMergeQueues(summary.text), false);
+  assert.equal(hasOlderMergeQueues(JSON.stringify({ merge_queues: [] })), false);
+  assert.equal(hasOlderMergeQueues("not json"), false);
+  const none = withStages(`  - { name: Work, executor: ${ROSTER_RUN} }\n  - { name: Check, executor: ${scriptRun()} }\n`).summary;
+  assert.equal(none.queueEarlierText, none.text, "a preset without a queue has one text");
 });
 
 test("14b746ae: without the new keys the summary is the text nexus 0.8.0 makes of the same files", () => {

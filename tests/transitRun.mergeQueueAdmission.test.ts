@@ -120,6 +120,12 @@ test("the preset refuses a merge_queue stage that could not work", async () => {
   await refused((land) => void (land.executor = { type: "merge_queue", target: "refs/heads/main", check: "true" }), /names a branch of origin/);
   await refused((land) => void (land.rebase_on_start = true), /rebase_on_start is not for a merge_queue stage/);
   await refused((land) => void (land.workspace_provider = { type: "none" }), /needs a git-clone workspace_provider/);
+  await refused((land) => void (land.executor = { type: "merge_queue", target: "main", check: "true", purpose: 12 }), /purpose/);
   fs.writeFileSync(file, good);
+  await loadTestPreset(file);
+  patchPreset(file, (stages) => {
+    const land = stages.find((s) => s.name === "Land")!;
+    land.executor = { ...(land.executor as Record<string, unknown>), purpose: "Lands each card on the trunk" };
+  });
   await loadTestPreset(file);
 });

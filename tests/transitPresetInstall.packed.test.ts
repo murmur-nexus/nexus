@@ -377,6 +377,8 @@ test("S10: a member whose pins mur refuses for their scope is reported with the 
   const r = await cli(["preset", "install", REF, "--project", repo, "--yes"], {}, refuse);
   assert.equal(r.code, 1, "a failed pin fails the install, as for a folder");
   assert.match(r.out, /^ {2}failed {4}.*mur install --frozen in \.\.\/\.\.\/capsules\/set-a\/planner: error\[E-REG-018\]: the scope 'acme' is not allowed$/m);
+  assert.match(r.out, /^ {12}the scope 'acme' is not allowed on this host: mur config scopes shows which file sets registry\.scopes\.allow$/m);
+  assert.equal(r.out.split("mur config scopes").length - 1, 1, "the hint follows the failed line once");
   assert.match(r.out, /^ {2}done {6}.*mur install --frozen in \.\.\/\.\.\/capsules\/set-a\/builder$/m);
   assert.deepEqual(
     r.runs.map((x) => x.cwd).filter((c) => c !== undefined).sort(),
