@@ -695,7 +695,7 @@ recorded.
 #### What it prints
 
 ```text
-nexus transit preset install: preset-runtime-rust-sdlc 0.34.2 into /home/u/src/tally/.nexus/transit (first install)
+nexus transit preset install: preset-runtime-rust-sdlc 0.34.3 into /home/u/src/tally/.nexus/transit (first install)
 parameters
   queue_depth   4                default
   rustup_home   /home/u/.rustup  default · this machine
@@ -706,7 +706,6 @@ files
   wrote     preset.yaml
   wrote     scripts/machine.conf
   kept      scripts/board.conf (changed since the last install); the fresh copy is scripts/board.conf.new — compare with diff
-  not placed proving/ (157 files): placed only when proving is true
 git
   excluded  /.nexus/transit/.preset-install.local.json
   excluded  /.nexus/transit/scripts/machine.conf
@@ -918,7 +917,7 @@ archive is checked whole, and refused when any check fails:
 5. a store reference names the package and version the archive holds.
 
 ```text
-nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.34.2.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
+nexus transit preset install: /home/u/dist/preset-runtime-rust-sdlc-0.34.3.mur.zip: murmur-summary.json does not match the package's files: line 34 is "        \"transport\": \"set3-http\"" in the archive, "        \"transport\": \"set2-http\"" from its files
 nothing was written
 ```
 
@@ -1110,7 +1109,7 @@ of the builder's 59 programs are left out:
 
 ```json
 {"schema":4,
- "package":{"name":"preset-runtime-rust-sdlc","version":"0.34.2"},
+ "package":{"name":"preset-runtime-rust-sdlc","version":"0.34.3"},
  "capsules":[
   {"manifest":"capsules/set1-process/planner/murmur.yaml","installed":null,"driver":{"artifact":"murmur/driver-claude-code","version":"0.16.0"}}],
  "reach":{
@@ -1368,14 +1367,14 @@ stores the archive as it is and reads only its root `murmur.yaml`; nexus reads t
 
 ```bash
 nexus transit preset pack <presets>/preset-runtime-rust-sdlc --out dist
-mur install -g dist/preset-runtime-rust-sdlc-0.34.2.mur.zip
-nexus transit preset install local/preset-runtime-rust-sdlc@0.34.2 --project ~/src/app
+mur install -g dist/preset-runtime-rust-sdlc-0.34.3.mur.zip
+nexus transit preset install local/preset-runtime-rust-sdlc@0.34.3 --project ~/src/app
 ```
 
 ```text
-packed preset-runtime-rust-sdlc 0.34.2
-  /home/u/dist/preset-runtime-rust-sdlc-0.34.2.mur.zip
-  sha256:0c764790d8b48ca50fe1a227ad351c3fbdbd21dbe79928cff35974e4c26b09b6  214 files
+packed preset-runtime-rust-sdlc 0.34.3
+  /home/u/dist/preset-runtime-rust-sdlc-0.34.3.mur.zip
+  sha256:9d86afe177879e0cc3df622b1dfc584b264c7e014d91b89f148beb118f3604fa  57 files
 ```
 
 What the archive holds is in [Packed presets](preset.md#packed-presets). Its
@@ -1424,7 +1423,8 @@ nexus transit prove <preset> [--set <name>=<value>]... [--live] [--repeat <n>] [
 ```
 
 `prove` runs a preset's own canary cards on a throwaway board in a private temporary folder and
-reports what they exercised. The canaries live in the preset's `proving/` folder, described in
+reports what they exercised. The canaries live in the preset's proving set, `proving/` beside the
+preset file or, for a package, `<package folder>.proving/` beside its folder, described in
 [Proving a preset](preset.md#proving-a-preset). `prove` never opens a project's board and takes no
 `--project`. It refuses a preset whose [`min_nexus_version`](preset.md#min_nexus_version) is newer
 than the running nexus.
@@ -1442,7 +1442,7 @@ than the running nexus.
 
 | `<preset>` names | What is proved |
 |---|---|
-| A preset file, or a folder holding `preset.yaml` | That preset. An installed preset proves itself with `nexus transit prove .nexus/transit` |
+| A preset file, or a folder holding `preset.yaml` | That preset. An installed preset that holds a proving set proves itself with `nexus transit prove .nexus/transit` |
 | A preset package folder, its `package.yaml` or its preset file | The package, with its parameters filled in. Run it on the package's own folder, before it is installed. With `--live`, each judge's artifacts are installed in the run's copy first; see [Live judges on a package](#live-judges-on-a-package) |
 | Any other file inside a package folder | Refused: `<file> is in the package <name>, whose preset is <preset>; name the package folder` |
 
@@ -1472,9 +1472,11 @@ last line reads `the preset <file> does not load once its parameters are filled 
 
 The run copies every file of the package, whatever its
 [`conditional_files`](preset.md#files-placed-only-for-some-values) say, so a canary can reach any
-capsule the package ships. An installed board holds `proving/` only when its install placed it:
-install `preset-runtime-rust-sdlc` with `--set proving=true` before running
-`nexus transit prove .nexus/transit` on it.
+capsule the package ships.
+
+An installed board holds a proving set only when the package has it inside, as `research` does. An
+installed board of `preset-runtime-rust-sdlc` has no canaries: run `nexus transit prove` on its
+package folder, `presets/transit/preset-runtime-rust-sdlc` in a clone of the nexus repository.
 
 #### The copy the run works from
 
@@ -1489,6 +1491,7 @@ Paths in the report and in refusals name the preset's own folder.
 | An installed preset file's [machine values](#values-that-belong-to-one-machine) | Filled in from this machine's `.preset-install.local.json`. Without it, the run is refused with the `(machine): this machine has no value for …` line that names the install to run |
 | Every `.murmur/` project store | Kept byte for byte, so a `--live` judge finds the artifacts `preset install` put there |
 | A package's files | Filled in with its parameter values |
+| A package's proving set beside it, `<package folder>.proving/` | Copied beside the preset's copy as it is, less `.git`. No parameter is filled in |
 | Every `budget` of a `workspace_provider`, at board, stage and track level | Removed |
 
 Every roster and template the preset names must lie inside its folder. One outside it is refused,

@@ -2689,13 +2689,10 @@ allow: [bash, "{{ '{{ param.programs }}' }}"]   # installed as allow: [bash, pyt
 
 `conditional_files` lists files and folders of the package that `preset install` places only when
 some parameters have given values. A file no entry covers is always placed. `preset-runtime-rust-sdlc`
-uses it to let a project leave out one of its two capsule manifest sets, and to place its canary
-kit only on request:
+uses it to let a project leave out one of its two capsule manifest sets:
 
 ```yaml
 conditional_files:
-  - path: proving/
-    when: { proving: true }
   - path: capsules/set1-process/
     when: { install_set1_process: true }
   - path: capsules/set2-http/
@@ -2841,7 +2838,7 @@ executable once installed.
 
 ```yaml
 name: preset-runtime-rust-sdlc
-version: 0.34.2
+version: 0.34.3
 description: "A Transit board that takes a unit of work on a Rust command line project from intake to code on the trunk, and spends most of its effort proving the work is true."
 runtime: preset
 requires:
@@ -2945,20 +2942,31 @@ refuses an archive whose entries differ. An archive packed by nexus 0.7 or 0.8, 
 
 ## Proving a preset
 
-A preset proves itself with a `proving/` folder beside its preset file.
+A preset proves itself with a proving set: canary cards, with a test project and fixtures.
 [`nexus transit prove`](cli.md#proving-a-preset) runs it on a throwaway board and lists every
-stage, outcome, loop, cap and gate the canaries exercised and every one they did not. The research
-preset ships one, `presets/transit/research/proving/`, and `preset install` copies it with the
-rest of the package. `preset-runtime-rust-sdlc` places its `proving/` folder only with
-`--set proving=true` (see [Files placed only for some values](#files-placed-only-for-some-values)),
-so prove an installed board of it only after installing it that way.
+stage, outcome, loop, cap and gate the canaries exercised and every one they did not. The set is
+in one of two places:
+
+| Where the proving set is | Which presets may use it |
+|---|---|
+| `proving/` beside the preset file | Any preset, a package included |
+| `<package folder>.proving/` beside the package folder | A preset package |
+
+A package with a set in both places, or in neither, is refused. A set beside the package is not
+part of it: `preset pack` does not pack it, `preset install` does not install it, and `prove` fills
+no parameter into it.
+
+The research preset has `presets/transit/research/proving/`, inside the package, and
+`preset install` copies it with the rest of the package. `preset-runtime-rust-sdlc` has
+`presets/transit/preset-runtime-rust-sdlc.proving/`, beside the package, so an installed board of it
+holds no canaries: prove its package folder.
 
 A package proves on its own folder before it is installed: give its parameters with `--set`, as in
 `nexus transit prove ./my-preset --set board_name=demo`. See
 [Proving a preset package](cli.md#proving-a-preset-package).
 
 ```
-<preset dir>/proving/
+proving/ or <package folder>.proving/
   README.md     optional, for people
   project/      optional: the test project, copied whole except a top-level .git
   cards/        required: one canary per <name>.toml; the file name is the canary's name
@@ -3067,7 +3075,7 @@ What the commit takes:
 
 A path is git-ignored when the workspace's `.gitignore` files or its `.git/info/exclude` match it,
 whether or not the file is tracked. In a proving run the `.gitignore` files are those of
-`proving/project/`, and the canary files are checked against them plus `.nexus/`. Your own global
+the proving set's `project/`, and the canary files are checked against them plus `.nexus/`. Your own global
 git ignore file plays no part.
 
 ```toml
@@ -3115,7 +3123,7 @@ When the commit cannot be made:
 |---|---|
 | The address works in a `tmpdir`, `git-worktree` or other non-`git-clone` workspace | Refused when the canary files are checked: `[[canary.steer]] <n> commit: "<address>" works in a <type> workspace; a steer commits only in a git-clone workspace` |
 | The steer has `commit` but no `files` or `patch` (only `write`, or nothing) | Refused when the canary files are checked: `[[canary.steer]] <n> commit needs something to commit: files or patch (a write copy is never committed)` |
-| A `files` path is git-ignored in `proving/project/` | Refused when the canary files are checked, one line per path: `[[canary.steer]] <n> files "<path>" is git-ignored in the test project; a steer's commit never adds a git-ignored file: drop it from files, or drop commit` |
+| A `files` path is git-ignored in the proving set's `project/` | Refused when the canary files are checked, one line per path: `[[canary.steer]] <n> files "<path>" is git-ignored in the test project; a steer's commit never adds a git-ignored file: drop it from files, or drop commit` |
 | The `patch` adds a git-ignored path, and its name has no `{number}` or `{card_id}` | Refused when the canary files are checked: `[[canary.steer]] <n> patch "<file>" adds "<path>", which is git-ignored in the test project; a steer's commit never adds a git-ignored file: drop it from the patch, or drop commit`. A patch named with a placeholder is read only at run time; its ignored paths are left out of the commit and listed as `left out:` |
 | The workspace refuses the commit, for example the clone's HEAD left the card's branch | The card stalls with `the run did not start: steer commit refused: <reason>` (`the apply script did not start: …` at a script stage). Nothing is committed |
 | The `patch` does not apply, with or without `commit` | The card stalls with a reason ending `patch fixtures/<file> does not apply in <workspace>: <git's error>` |

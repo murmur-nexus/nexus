@@ -54,7 +54,7 @@ export interface ScratchProject {
 }
 
 /**
- * `T/project`: a copy of `proving/project/` (empty without one), less a top-level `.git`,
+ * `T/project`: a copy of the proving set's `project/` (empty without one), less a top-level `.git`,
  * as a git repository on `main` with one commit, its `origin` the bare `T/origin.git`
  * that holds `main`. `.nexus/` is excluded, so the board never shows as a change.
  * Its workspace locations file (`scratchLocations`) keeps every workspace under `root`

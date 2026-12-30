@@ -8,15 +8,16 @@ import type { CardStatus, ReportOutcome } from "../board/index.js";
 import { addressOf, parseAddress, REPORT_OUTCOMES, type Preset, type Stage, type Track, providerAt } from "../preset/index.js";
 import { ignoredInTestProject } from "./ignored.js";
 
-// A preset's proving folder (`proving/` beside its preset file): a test project,
+// A preset's proving folder (`proving/` beside its preset file, or, for a package,
+// `<package folder>.proving/` beside its folder): a test project,
 // canary card files and the fixtures their steers copy. A canary is an ordinary
 // card file plus a `[canary]` table saying, per stage, what the stage's run reports
 // (a steer), what a person does where the board waits for one (a person step), and,
 // for a planted defect or a clean control, which judge address runs its real
 // capsule. Everything is checked here, before `nexus transit prove` creates anything.
 
-/** The folder beside a preset file that holds its proving set. */
-const PROVING_DIR = "proving";
+/** The folder beside a preset file that holds its proving set; a package may instead have it beside its own folder. */
+export const PROVING_DIR = "proving";
 /** `--deadline` when none is given: the whole run's limit, in seconds. */
 export const PROVE_DEFAULT_DEADLINE_SECS = 1800;
 /** The most copies `--repeat` makes of each planted and control canary. */
@@ -187,7 +188,7 @@ function relPath(cwd: string, p: string): string {
 }
 
 /**
- * The proving set beside `presetFile`, every file checked against `preset`; or every
+ * The proving set in `kitDir`, or beside `presetFile` when that is null, every file checked against `preset`; or every
  * problem, each `<path relative to cwd>: <problem>`. Reads only; creates nothing.
  * `shown` maps a path as it is read to the path the person is shown (a run's copy of
  * the preset to its source): it applies to every problem's path, to each `Canary.file`
@@ -198,9 +199,10 @@ export function loadProvingSet(
   preset: Preset,
   cwd: string = process.cwd(),
   shown: (abs: string) => string = (abs) => abs,
+  kitDir: string | null = null,
 ): ProvingSetLoad {
   const rel = (from: string, p: string) => relPath(from, shown(p));
-  const dir = path.join(path.dirname(path.resolve(presetFile)), PROVING_DIR);
+  const dir = kitDir ?? path.join(path.dirname(path.resolve(presetFile)), PROVING_DIR);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
     return {
       ok: false,

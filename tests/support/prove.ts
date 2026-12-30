@@ -157,6 +157,8 @@ export function section(out: string, head: string): string[] {
 
 export interface ProvePackageSpec extends ProveFixtureSpec {
   package: { name: string; version?: string; parameters: Record<string, unknown>[] };
+  /** Where the package's proving set is: `proving/` in it (default), or `<package folder>.proving/` beside it. */
+  kit?: "inside" | "beside";
   /** The preset file's raw text, so it can hold `{{ param.<name> }}` quoted as the renderer needs; default: the fixture's preset. */
   presetText?: string;
 }
@@ -173,7 +175,11 @@ export function makeProvePackage(spec: ProvePackageSpec): ProveFixture {
     parameters: spec.package.parameters,
   };
   fs.writeFileSync(path.join(fx.dir, "package.yaml"), stringifyYaml(manifest));
-  return fx;
+  if (spec.kit !== "beside") return fx;
+  const proving = `${fx.dir}.proving`;
+  fs.renameSync(fx.proving, proving);
+  made.push(proving);
+  return { ...fx, proving, card: (name) => path.join(proving, "cards", `${name}.toml`) };
 }
 
 /** Every file under `dir` with its bytes, for a before/after comparison. */

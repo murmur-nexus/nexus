@@ -266,8 +266,8 @@ export const TRANSIT_USAGE = `
              murmur.yaml names, a templated artifact name or version, a templated roster path, a source outside the
              package, a setting in a source path that is not a select or a boolean, a \${VAR} no credential
              declares, or a script stage or track without a purpose of one line and at most 120 characters. Exits 0 packed, 1 refused, 2 on a usage error.
-    prove    Run the preset's own proving folder (proving/ beside the preset file: project/, cards/*.toml canaries,
-             fixtures/) on a throwaway board in a private temporary folder, and report every stage, track, outcome,
+    prove    Run the preset's own proving set (project/, cards/*.toml canaries, fixtures/; it is proving/ beside the
+             preset file, or, for a package, <package folder>.proving/ beside its folder) on a throwaway board in a private temporary folder, and report every stage, track, outcome,
              loop, forward exit, cap and gate as exercised or not, each canary against its expectation, and what was
              done in place of a person or an outside service. <preset> is a preset file, or a folder holding
              preset.yaml, or a preset package folder, its package.yaml or its preset file. --set <name>=<value>

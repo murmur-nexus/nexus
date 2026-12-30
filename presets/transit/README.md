@@ -9,6 +9,9 @@ that run them, and their briefings. Every stage that runs a model binds a roster
 | [`research`](research/) | Answers a question: gathers sources, writes a synthesis, has it judged, and publishes it once a person approves |
 | [`preset-runtime-rust-sdlc`](preset-runtime-rust-sdlc/README.md) | Takes a change to a Rust command line project from request to merged code, checking the result at every step. It was `runtime-rust-sdlc` before 0.27.0; its CHANGELOG says how a project moves |
 
+`<preset>.proving/` beside a preset holds the canary cards `nexus transit prove` runs, and is not part
+of the preset.
+
 Install one into a project:
 
 ```

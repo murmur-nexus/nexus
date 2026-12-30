@@ -41,7 +41,8 @@ test("the canaries of Ship are met: happy-path lands, and ship-rejects-once retu
   };
   const copy = path.join(freshDir("nexus-prove-ship-pkg-"), "preset-runtime-rust-sdlc");
   fs.cpSync(PACKAGE, copy, { recursive: true });
-  const cards = path.join(copy, "proving", "cards");
+  fs.cpSync(`${PACKAGE}.proving`, `${copy}.proving`, { recursive: true });
+  const cards = path.join(`${copy}.proving`, "cards");
   const names = ["happy-path", "ship-rejects-once"];
   for (const card of fs.readdirSync(cards)) if (!names.includes(path.basename(card, ".toml"))) fs.rmSync(path.join(cards, card));
   assert.equal(fs.readdirSync(cards).length, 2);
