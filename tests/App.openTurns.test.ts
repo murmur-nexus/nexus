@@ -454,6 +454,55 @@ describe("open turns whose capsule has ended", () => {
   });
 });
 
+// The other window is played by calling the save functions: two live Apps would share one event queue.
+describe("two windows on one conversation", () => {
+  test("a window keeps the turns another window saved and has open", async () => {
+    resetFakeCapsuleScripts();
+    scriptEvents([status("tsk_mine", "working")]);
+    const workdir = newWorkdir();
+    const { app } = await open(workdir);
+    const contextId: string = app.conversationId;
+    app.handleSend("do it");
+    assert.ok(await until(() => readOpen(workdir, contextId)?.turns[0]?.taskId === "tsk_mine", 1500));
+
+    savedHello(workdir, contextId);
+    saveOpenTurns(workdir, contextId, [openTurn({ taskId: "tsk_other", sessionId: "ses_other" })], new Set(["tsk_other"]));
+
+    scriptWatchEvent(textEvent("tsk_mine", "did it"));
+    scriptWatchEvent(status("tsk_mine", "completed", true));
+    const openIds = () => readOpen(workdir, contextId)?.turns.map((t) => t.taskId);
+    assert.ok(await until(() => openIds()?.join() === "tsk_other", 1500), JSON.stringify(openIds()));
+    await wait(1200);
+    assert.deepEqual(openIds(), ["tsk_other"]);
+    assert.deepEqual(shape(presentationHistoryMessages(workdir, contextId) ?? []), [
+      "user:hello",
+      "agent:t0:completed:hi there",
+      "user:do it",
+      "agent:tsk_mine:completed:did it",
+    ]);
+  });
+
+  test("a turn two windows follow is saved once", async () => {
+    resetFakeCapsuleScripts();
+    const workdir = newWorkdir();
+    savedHello(workdir, "ctx_two");
+    saveOpenTurns(workdir, "ctx_two", [openTurn()]);
+    const { app } = await open(workdir, { resume: { sessionId: SESSION, contextId: "ctx_two" } });
+
+    const finished: Message = { id: "a-other", role: "agent", taskId: "tsk_live", finalState: "completed", items: [text("built")] };
+    savePresentationHistory(workdir, "ctx_two", [{ id: "u-other", role: "user", text: "build it" }, finished]);
+    scriptWatchEvent(status("tsk_live", "working"));
+    scriptWatchEvent(textEvent("tsk_live", "built"));
+    scriptWatchEvent(status("tsk_live", "completed", true, { response: "built" }));
+
+    assert.ok(await until(() => app.messages.length === 4 && !fs.existsSync(openFile(workdir, "ctx_two")), 1500), JSON.stringify(shape(app.messages)));
+    const saved = presentationHistoryMessages(workdir, "ctx_two") ?? [];
+    assert.deepEqual(shape(saved), ["user:hello", "agent:t0:completed:hi there", "user:build it", "agent:tsk_live:completed:built"]);
+    assert.deepStrictEqual(saved[3], finished);
+    assert.ok(!fs.existsSync(openFile(workdir, "ctx_two")));
+  });
+});
+
 describe("windows that never touch open turns", () => {
   test("a resume with a conversation record ignores open turns", async () => {
     resetFakeCapsuleScripts();

@@ -933,6 +933,14 @@ Either way the turn then stays in the scrollback of every later window. In the r
 conversation's message count includes its open turns. On `inference.transport: http`, murmur's
 record holds each turn once it finishes, and the open-turns file is not read.
 
+### Two windows on one conversation
+
+Two windows can be open on one conversation, through `nexus --resume`:
+
+- each window shows its own turns, and those it picked up when it opened;
+- the turns of both are saved, each once and in the order they finished;
+- the next `nexus --resume` shows them all.
+
 ## A capsule started elsewhere
 
 `nexus --url <host:port>` connects to a capsule that is already running, for example one started

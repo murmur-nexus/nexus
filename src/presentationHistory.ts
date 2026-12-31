@@ -1,8 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import type { Message } from "./state.js";
-import { MAX_BYTES, historyDir, isDisplayItem, withValidAttachments as validItems } from "./historyFiles.js";
+import {
+  MAX_BYTES,
+  historyDir,
+  isDisplayItem,
+  readHistoryFile,
+  withHistoryLock,
+  withValidAttachments as validItems,
+  writeHistoryFile,
+} from "./historyFiles.js";
 import { isRecord } from "./util.js";
 import { loadOpenTurns } from "./openTurns.js";
 
@@ -19,12 +26,6 @@ interface StoredTurn {
   userText: string;
   assistantText: string;
   message: AgentMessage;
-}
-
-interface StoredHistoryV2 {
-  version: typeof VERSION;
-  contextId: string;
-  turns: StoredTurn[];
 }
 
 function historyPath(workdir: string, contextId: string): string {
@@ -79,17 +80,13 @@ function decodeTurns(value: unknown, contextId: string): StoredTurn[] | null {
   return turns;
 }
 
+function decodeHistory(parsed: unknown, contextId: string): StoredTurn[] | null {
+  return isRecord(parsed) && parsed.version === VERSION ? decodeTurns(parsed, contextId) : null;
+}
+
 function loadTurns(workdir: string, contextId: string): StoredTurn[] | null {
   try {
-    const file = historyPath(workdir, contextId);
-    // savePresentationHistory now trims to stay at or under MAX_BYTES on every
-    // successful write, so a file still over the cap on disk was not produced
-    // by this version's save path; distrusting it is the same rule the save
-    // path enforces continuously, not a separate one.
-    if (fs.statSync(file).size > MAX_BYTES) return null;
-    const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!isRecord(parsed)) return null;
-    return parsed.version === VERSION ? decodeTurns(parsed, contextId) : null;
+    return decodeHistory(readHistoryFile(historyPath(workdir, contextId)), contextId);
   } catch {
     return null;
   }
@@ -135,81 +132,91 @@ export function enrichPresentationHistory(
 }
 
 /**
- * Saves only rich agent turns; the recorded Conversation remains history authority.
+ * Adds this window's rich agent turns to the context's history file, beside the turns
+ * other windows saved there; authoritative user messages are never persisted. A turn is
+ * one capsule task, so a task two windows followed is kept once.
  *
- * Returns true when this call had to drop one or more of the oldest turns to
- * fit the saved body under MAX_BYTES (including the case where not even the
- * newest turn fits, so the file is unlinked instead), false otherwise —
- * nothing to save, a normal under-cap write, or any error caught below.
+ * `held` is the task ids this window knows the file has held, and grows with each save.
+ * One of them missing from the file was dropped by the cap, and is not added again.
+ *
+ * Returns true when a turn was left out to stay under the cap, so the caller can say so
+ * once. A save that could not be made is not a trim and returns false.
  */
-export function savePresentationHistory(workdir: string, contextId: string, messages: readonly Message[]): boolean {
-  let temp: string | undefined;
+export function savePresentationHistory(
+  workdir: string,
+  contextId: string,
+  messages: readonly Message[],
+  held?: Set<string>,
+): boolean {
   try {
-    const file = historyPath(workdir, contextId);
-    const turns: StoredTurn[] = [];
+    const own: Array<Omit<StoredTurn, "index">> = [];
     let userText = "";
     for (const message of messages) {
       if (message.role === "user") {
         // A refused message never reached the capsule, so no turn answers it.
         if (!message.refused) userText = message.text;
       } else if (!message.replayed) {
-        turns.push({ index: turns.length, userText, assistantText: assistantText(message), message });
+        own.push({ userText, assistantText: assistantText(message), message });
       }
     }
-    // Until a turn with rich items settles there is nothing to save, and the
-    // cache a resume was enriched from must not be overwritten with nothing.
-    if (turns.length === 0) return false;
-    let history: StoredHistoryV2 = { version: VERSION, contextId, turns };
-    let body = JSON.stringify(history);
-    let trimmed = false;
-
-    if (Buffer.byteLength(body, "utf8") > MAX_BYTES) {
-      trimmed = true;
-      // Keep the newest turns only: sum each turn's own serialised size from
-      // the newest backward until the running total would cross MAX_BYTES,
-      // rather than re-serialising the whole remaining array on every drop.
-      const sizes = turns.map((turn) => Buffer.byteLength(JSON.stringify(turn), "utf8"));
-      let kept = 0;
-      let total = 0;
-      for (let i = turns.length - 1; i >= 0; i--) {
-        // +1 accounts for the comma joining this turn to the ones already kept.
-        const next = total + sizes[i] + (kept > 0 ? 1 : 0);
-        if (next > MAX_BYTES) break;
-        total = next;
-        kept++;
-      }
-      const keptTurns = turns.slice(turns.length - kept);
-      if (keptTurns.length === 0) {
-        // Not even the newest turn fits on its own: nothing safe to keep.
-        try { fs.unlinkSync(file); } catch { /* absent or not removable: load is still best-effort */ }
-        return true;
-      }
-      history = { version: VERSION, contextId, turns: keptTurns };
-      body = JSON.stringify(history);
-      // The running-sum estimate leaves a margin for structural overhead; verify
-      // the actual assembled body and drop one more turn if it is still over.
-      while (Buffer.byteLength(body, "utf8") > MAX_BYTES && history.turns.length > 1) {
-        history = { version: VERSION, contextId, turns: history.turns.slice(1) };
-        body = JSON.stringify(history);
-      }
-      if (Buffer.byteLength(body, "utf8") > MAX_BYTES) {
-        try { fs.unlinkSync(file); } catch { /* absent or not removable: load is still best-effort */ }
-        return true;
-      }
-    }
-
+    if (own.every((turn) => held?.has(turn.message.taskId))) return false;
+    const file = historyPath(workdir, contextId);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temp, body, { mode: 0o600 });
-    fs.renameSync(temp, file);
+    const trimmed = withHistoryLock(workdir, () => mergeTurns(file, contextId, own, held));
+    for (const turn of own) held?.add(turn.message.taskId);
     return trimmed;
   } catch {
-    if (temp) {
-      try { fs.unlinkSync(temp); } catch { /* best-effort cleanup */ }
-    }
     // Presentation enrichment is optional and must never block a session.
     return false;
   }
+}
+
+/** The read, merge and write of `savePresentationHistory`, run under the history lock. */
+function mergeTurns(
+  file: string,
+  contextId: string,
+  own: ReadonlyArray<Omit<StoredTurn, "index">>,
+  held: ReadonlySet<string> | undefined,
+): boolean {
+  const saved = decodeHistory(readHistoryFile(file), contextId);
+  const turns = saved ?? [];
+  const at = new Map(turns.map((turn, i) => [turn.message.taskId, i]));
+  let index = turns.reduce((max, turn) => Math.max(max, turn.index), -1) + 1;
+  let changed = false;
+  for (const turn of own) {
+    const { taskId } = turn.message;
+    const known = at.get(taskId);
+    if (known !== undefined) {
+      // Only a turn another window saw cut short gains from being saved again.
+      if (!turns[known].message.interrupted || turn.message.interrupted) continue;
+      turns[known] = { index: turns[known].index, ...turn };
+    } else {
+      // With no file there is nothing the cap dropped, so everything is written again.
+      if (saved && held?.has(taskId)) continue;
+      at.set(taskId, turns.length);
+      turns.push({ index: index++, ...turn });
+    }
+    changed = true;
+  }
+  if (!changed) return false;
+
+  const head = `{"version":${VERSION},"contextId":${JSON.stringify(contextId)},"turns":[`;
+  const tail = "]}";
+  const room = MAX_BYTES - Buffer.byteLength(head + tail, "utf8");
+  const parts = turns.map((turn) => JSON.stringify(turn));
+  // The newest turns that fit, with no gap: a turn too large for any file is passed over.
+  const kept: string[] = [];
+  let total = 0;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const size = Buffer.byteLength(parts[i], "utf8");
+    if (size > room) continue;
+    const next = total + size + (kept.length > 0 ? 1 : 0);
+    if (next > room) break;
+    total = next;
+    kept.push(parts[i]);
+  }
+  if (kept.length > 0) writeHistoryFile(file, head + kept.reverse().join(",") + tail);
+  return kept.length < parts.length;
 }
 
 /**
