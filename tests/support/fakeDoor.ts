@@ -52,6 +52,13 @@ export interface FakeDoorOptions {
    * door without the right token; 404 for an unknown task or hash; 405 for any method but GET.
    */
   attachments?: readonly FakeDoorAttachment[];
+  /**
+   * True: each `SendMessage` the door accepts writes a {@link promptFrame} to every held watch
+   * before it answers, and before it waits on `holdSend()`. A message naming a task is an
+   * `answer` under that task, which the door then answers with; a refused or rejected message
+   * writes none. Absent: no prompt is written.
+   */
+  prompts?: boolean;
 }
 
 /** One image the door serves. */
@@ -209,6 +216,29 @@ function taskStreamFrame(taskId: string, payload: Record<string, unknown>): stri
       contextId: "ctx_team",
       status: { state: "TASK_STATE_WORKING" },
       metadata: { [STREAM_URI]: payload },
+    },
+  });
+}
+
+/** A watch frame: the message a client sent `taskId`, as murmur's `task-prompt` frame. */
+export function promptFrame(
+  taskId: string,
+  text: string,
+  {
+    contextId = "ctx_team",
+    kind = "task",
+    images = 0,
+    origin = "event",
+    caller = "public",
+    callerName = null,
+  }: { contextId?: string; kind?: string; images?: number; origin?: string; caller?: string | null; callerName?: string | null } = {},
+): string {
+  return sse({
+    statusUpdate: {
+      taskId,
+      contextId,
+      status: { state: kind === "answer" ? "TASK_STATE_WORKING" : "TASK_STATE_SUBMITTED", timestamp: new Date().toISOString() },
+      metadata: { [STREAM_URI]: { frame: "task-prompt", kind, text, images, origin, caller, callerName } },
     },
   });
 }
@@ -392,14 +422,33 @@ export function startFakeDoor(opts: FakeDoorOptions): Promise<FakeDoor> {
         else error(-32004, "this door serves no extended agent card");
         return;
       case "SendMessage": {
+        const message = (entry.params?.message ?? {}) as { taskId?: string; contextId?: string; parts?: { text?: string }[] };
+        const answered = opts.prompts === true ? message.taskId : undefined;
+        const accept = () => {
+          const stateOpt = opts.sendMessageState;
+          const state = typeof stateOpt === "function" ? stateOpt() : (stateOpt ?? "TASK_STATE_SUBMITTED");
+          const taskId = answered ?? (opts.distinctTaskIds === true ? `tsk_${++sent}` : "tsk_1");
+          return { state, taskId };
+        };
+        let accepted: ReturnType<typeof accept> | undefined;
+        // A prompt names its task, so the task is taken before the answer is held.
+        if (opts.prompts === true && !opts.sendMessageError) {
+          accepted = accept();
+          if (accepted.state !== "TASK_STATE_REJECTED") {
+            const text = (message.parts ?? []).map((part) => part.text ?? "").join("");
+            const frame = promptFrame(accepted.taskId, text, {
+              contextId: message.contextId,
+              kind: answered === undefined ? "task" : "answer",
+            });
+            for (const watch of heldWatches) watch.write(frame);
+          }
+        }
         if (sendHeld) await sendHeld;
         if (opts.sendMessageError) {
           error(opts.sendMessageError.code, opts.sendMessageError.message);
           return;
         }
-        const stateOpt = opts.sendMessageState;
-        const state = typeof stateOpt === "function" ? stateOpt() : (stateOpt ?? "TASK_STATE_SUBMITTED");
-        const taskId = opts.distinctTaskIds === true ? `tsk_${++sent}` : "tsk_1";
+        const { state, taskId } = accepted ?? accept();
         // murmur refuses a message it has no room for with a `TASK_STATE_REJECTED` task it never
         // enqueues (`start_task` in murmur's crates/capsule-runtime/src/identity.rs; agent-card.md,
         // "Status timestamps": "a refused TASK_STATE_REJECTED task the door never took"), so a

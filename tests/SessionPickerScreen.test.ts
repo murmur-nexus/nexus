@@ -405,6 +405,13 @@ describe("SessionPickerScreen", () => {
     assert.ok(joined.includes("read the manifest"));
     assert.ok(!joined.includes("untrusted-content"));
   });
+
+  test("control characters in a first prompt never reach its row", () => {
+    const { screen } = setup([session({ firstPrompt: "read\x1b[2J the\x1b]0;x\x07 whole\x07\x9b\r\nmanifest" })]);
+    const rows = screen.render(80).map((row) => row.replace(/\x1b\[[0-9;]*m/g, ""));
+    for (const row of rows) assert.doesNotMatch(row, /[\x00-\x1f\x7f-\x9f]/);
+    assert.ok(rows.includes("    read the whole manifest"), rows.join("\n"));
+  });
 });
 
 describe("S4: the Teams section", () => {

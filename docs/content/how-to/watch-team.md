@@ -28,7 +28,8 @@ Each member's row says what it is doing: `● working`, `● waiting for input`,
 ## Step 2 — watch a member
 
 Move to a running member with Up/Down or Tab, and press `w`. The session view shows what the
-member's door still holds of its recent work, then everything live. Nothing you type is sent.
+member's door still holds of its recent work, then everything live, with the messages the member is
+sent above its replies. Nothing you type is sent.
 
 Tab moves the watch to the team's next running member. Ctrl+C goes back to the member list; it
 never cancels the member's task.
@@ -42,7 +43,8 @@ While watching, press `s`, then `y`. The question before `y` says what the membe
 | Keeps its conversation (`lifecycle.conversation: threaded`) | Joins the conversation of the task it is working on, or of its last task |
 | Any other | Starts from nothing, so say everything it needs |
 
-Then type the message and press Enter.
+Then type the message and press Enter. It is shown as queued until the member starts on it, then
+above the member's reply. With `mur` 0.18.0 and earlier it goes into the transcript at once.
 
 A member held by a [safety check](../concepts/sessions.md#safety-checks) shows it in the
 transcript, with its screenshot. Press `s`, then `y`, and the safety check panel opens: `y` allows

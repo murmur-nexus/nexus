@@ -50,7 +50,7 @@ function noHistoryNotice(folder: string): string {
 function partialHistoryNotice(folder: string, missing: number): string {
   return (
     `Part of this conversation is not saved in ${folder}: ${missing} of its turns. ` +
-    "Those the capsule still holds follow, without the messages that started them."
+    "Those the capsule still holds follow."
   );
 }
 

@@ -456,6 +456,16 @@ describe("formatSessionsList", () => {
     assert.doesNotMatch(lines[0], /untrusted-content/);
   });
 
+  test("control characters in a first prompt never reach the line", () => {
+    const lines = formatSessionsList(
+      [row({ firstPrompt: "read\x1b[2J the\x1b]0;x\x07 whole\x07\x9b\r\nmanifest" })],
+      new Date("2026-01-02T00:00:00Z"),
+    );
+    assert.equal(lines.length, 1);
+    assert.doesNotMatch(lines[0], /[\x00-\x1f\x7f-\x9f]/);
+    assert.match(lines[0], /read the whole manifest$/);
+  });
+
   test("strips a truncated fenced firstPrompt (no closing tag) so no raw opener tag leaks through", () => {
     const lines = formatSessionsList([
       row({ sessionId: "ses_truncated", firstPrompt: "<untrusted-content source=file:notes.txt>\nexplain the record store" }),

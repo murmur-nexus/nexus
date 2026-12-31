@@ -67,6 +67,10 @@ export type Message =
       refused?: true;
       /** A send a `/` entry made: the transcript shows `line · source` in place of `text`. */
       invocation?: SlashInvocation;
+      /** The task this message started or answered, once known. */
+      taskId?: TaskId;
+      /** A reply to a task's question: no turn is saved under it. */
+      answer?: true;
     }
   | {
       id: string;
@@ -90,8 +94,8 @@ export type Message =
        */
       interrupted?: true;
       /**
-       * A task this window joined and did not send, so it does not know the prompt: shown,
-       * never saved as presentation history.
+       * A turn that is not saved in this conversation's file, because its prompt is unknown
+       * or it ran in another conversation.
        */
       observed?: true;
     };

@@ -134,7 +134,8 @@ export function enrichPresentationHistory(
 /**
  * Adds this window's rich agent turns to the context's history file, beside the turns
  * other windows saved there; authoritative user messages are never persisted. A turn is
- * one capsule task, so a task two windows followed is kept once.
+ * one capsule task, so a task two windows followed is kept once. A turn's prompt is the
+ * user message naming its task; where none does, the last message naming no task above it.
  *
  * `held` is the task ids this window knows the file has held, and grows with each save.
  * One of them missing from the file was dropped by the cap, and is not added again.
@@ -150,12 +151,17 @@ export function savePresentationHistory(
 ): boolean {
   try {
     const own: Array<Omit<StoredTurn, "index">> = [];
-    let userText = "";
+    let untagged = "";
+    const prompts = new Map<string, string>();
     for (const message of messages) {
       if (message.role === "user") {
-        // A refused message never reached the capsule, so no turn answers it.
-        if (!message.refused) userText = message.text;
+        // A refused message never reached the capsule, so no turn answers it, and an
+        // answer to a question is not what the turn was asked.
+        if (message.refused || message.answer) continue;
+        if (message.taskId === undefined) untagged = message.text;
+        else prompts.set(message.taskId, message.text);
       } else if (!message.replayed && !message.observed) {
+        const userText = prompts.get(message.taskId) ?? untagged;
         own.push({ userText, assistantText: assistantText(message), message });
       }
     }

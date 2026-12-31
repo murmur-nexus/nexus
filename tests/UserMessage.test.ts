@@ -1,7 +1,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { UserMessage } from "../src/components/UserMessage.js";
+import { printableText, UserMessage } from "../src/components/UserMessage.js";
 
 const BG = "\x1b[48;2;40;46;62m";
 const RESET = "\x1b[0m";
@@ -37,5 +37,27 @@ describe("UserMessage", () => {
     assert.ok(mark > 2, rows.join("\n"));
     assert.ok(rows[mark - 1].includes("six"), rows.join("\n"));
     assert.equal(rows[mark + 1].trim(), "");
+  });
+});
+
+describe("control characters in a message", () => {
+  const WIRE = "one\x1b[2J two\x1b]0;x\x07 three\x07\r\nfour\x9b\rfive\tsix \x1b[12";
+
+  test("printableText keeps the visible characters and the line breaks, and nothing a terminal acts on", () => {
+    assert.equal(printableText(WIRE), "one two]0;x three\nfour\nfive\tsix [12");
+  });
+
+  test("the rows hold none of them, and the message's own breaks still break rows", () => {
+    const message = "one\x1b[2J two\x1b]0;x\x07\x07\r\nthree\x9b\rfour";
+    for (const source of [undefined, "claude"]) {
+      const rows = new UserMessage(message, { source }).render(60);
+      const text = rows.map(plain);
+      // nexus's own styling apart, which `plain` takes out.
+      for (const row of text) assert.doesNotMatch(row, /[\x00-\x1f\x7f-\x9f]/);
+      assert.deepEqual(
+        text.slice(1, -2).map((row) => row.trim()),
+        ["› one two]0;x", "three", source === undefined ? "four" : "four · claude"],
+      );
+    }
   });
 });
