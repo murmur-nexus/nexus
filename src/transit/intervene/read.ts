@@ -23,6 +23,7 @@ import {
   pushWaitText,
   utcMinute,
 } from "../run/index.js";
+import { HOLD_KINDS, mergeQueueOf, queueCheckKey, standingHold } from "../run/mergeQueue.js";
 import { isResolvedStalled, resolvedHint, resolvedMoves, resolvedSince } from "../resolved.js";
 import { notOfferedLines, stalledOffer, type NotOffered } from "../needs.js";
 import { readForwardFacts } from "../forwardMove.js";
@@ -50,6 +51,8 @@ export interface LsRow {
   open: NeedsHumanEntry | null;
   /** `cardTrack`: the card's track, or null; worked out only when `loadLs` is asked for tracks. */
   track: string | null;
+  /** Why a merge queue holds the card out of its tests (`standingHold`), else null. */
+  held: string | null;
 }
 
 /**
@@ -76,6 +79,7 @@ export function sortForLs<T extends { card: Card }>(rows: readonly T[], preset: 
 function statusColumn(row: LsRow): string {
   const parts: string[] = [row.card.status];
   if (row.card.running) parts.push("running");
+  if (row.held !== null) parts.push("held");
   if (row.open !== null) parts.push("needs a person");
   if (row.card.archivedAt !== null) parts.push("archived");
   return parts.join(", ");
@@ -97,6 +101,14 @@ export function formatLs(rows: readonly LsRow[]): string[] {
   return rows.map((row) => formatCardLine(row, widths));
 }
 
+/** Why the merge queue at the card's stage holds it, or null; no event is read for a card anywhere else. */
+async function heldReason(board: BoardService, preset: Preset | null, card: Card): Promise<string | null> {
+  const stage = preset?.stages.find((s) => s.name === card.stage);
+  const queue = stage === undefined ? null : mergeQueueOf(stage);
+  if (queue === null || card.status !== "idle" || card.running || card.archivedAt !== null) return null;
+  return standingHold(await board.listEvents({ cardId: card.cardId, kinds: HOLD_KINDS }), queueCheckKey(queue))?.reason ?? null;
+}
+
 export async function loadLs(
   board: BoardService,
   preset: Preset | null,
@@ -111,7 +123,7 @@ export async function loadLs(
   const rows: LsRow[] = [];
   for (const card of cards) {
     const track = opts.tracks === true ? cardTrack(card, await board.visitCounts(card.cardId), preset) : null;
-    rows.push({ card, open: open.get(card.cardId) ?? null, track });
+    rows.push({ card, open: open.get(card.cardId) ?? null, track, held: await heldReason(board, preset, card) });
   }
   return sortForLs(rows, preset);
 }

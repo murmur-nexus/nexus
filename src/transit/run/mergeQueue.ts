@@ -5,6 +5,7 @@
 // exactly its candidate, only while the target is still the commit the candidate
 // was built on. The engine keeps the order (engine.ts); this module holds the git
 // work, the queue's order and what the board says about it.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -15,11 +16,14 @@ import type { MergeQueueExecutor, Preset, Stage } from "../preset/index.js";
 import { WorkspaceError, type WorkspaceHandle, type WorkspaceProvider } from "../workspace/index.js";
 import { redactUrl, resolveCommit, runGit, oneLine, type GitCtx, type GitResult } from "../workspace/git.js";
 import { errorMessage } from "../../util.js";
+import { WAIT_SUPERSEDING_KINDS } from "./fetchWait.js";
 
 /**
  * `{ state, stage, target, ... }`: `entered` (a run started; `base`, `head`, `candidate`, `ahead`),
  * `tested` (its run ended behind another card), `waiting` (not tested yet, `reason`), `landed`
- * (`commit`), `left` (`reason`, `conflict`) or `requeued` (`reason`). Never raises needs_human.
+ * (`commit`, `check`), `left` (`reason`, `conflict`) or `requeued` (`reason`); and of the trunk a failed
+ * candidate was built on, `checking-trunk` (`trunk`, `check`, `output`), `trunk-checked` (`trunk`, `check`,
+ * `passed`) and `held` (`trunk`, `check`, `reason`). `check` is a `queueCheckKey`. Never raises needs_human.
  */
 export const MERGE_QUEUE_EVENT = "merge-queue";
 
@@ -30,7 +34,11 @@ export const QUEUE_TARGET_REF = "refs/remotes/nexus-transit/queue-target";
 export const QUEUE_CHECK_SCRIPT =
   'if [ -n "$TRANSIT_PRECHECK" ]; then (cd "$workspace" && /bin/sh -c "$TRANSIT_PRECHECK") || { echo "the precheck failed" >&2; exit 1; }; fi\n' +
   'cd "$TRANSIT_CANDIDATE_DIR" || exit 1\n' +
+  ': > .git/nexus-transit-check\n' +
   'exec /bin/sh -c "$TRANSIT_CHECK"';
+
+/** What `QUEUE_CHECK_SCRIPT` leaves in the checkout once it is past the precheck. */
+const CHECK_STARTED_FILE = path.join(".git", "nexus-transit-check");
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -139,10 +147,90 @@ export async function prepareCandidate(input: {
     if (name.startsWith(`${card.cardId}-`)) fs.rmSync(path.join(runs, name), { recursive: true, force: true });
   }
   const runDir = path.join(runs, `${card.cardId}-${input.fence}`);
-  await ok(plain, runs, ["clone", "--quiet", "--shared", "--no-checkout", repo, runDir]);
-  await ok(plain, runDir, ["remote", "remove", "origin"]);
-  await ok(plain, runDir, ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", candidate]);
+  await checkOut(repo, runDir, candidate);
   return { ...made, kind: "ready", candidate, runDir };
+}
+
+/** A checkout of `commit` alone in the new directory `runDir`. */
+export async function checkOut(repo: string, runDir: string, commit: string): Promise<void> {
+  const plain: GitCtx = { env: process.env };
+  await ok(plain, path.dirname(runDir), ["clone", "--quiet", "--shared", "--no-checkout", repo, runDir]);
+  await ok(plain, runDir, ["remote", "remove", "origin"]);
+  await ok(plain, runDir, ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", commit]);
+}
+
+/** Where the check runs on what the candidate was built on, alone; its name starts like the run's, so it is removed with a card's leftovers. */
+export function trunkRunDir(slot: { runDir: string }): string {
+  return `${slot.runDir}-trunk`;
+}
+
+/** Whether the candidate's run got past its precheck. */
+export function checkStarted(prepared: Prepared): boolean {
+  return prepared.kind === "ready" && fs.existsSync(path.join(prepared.runDir, CHECK_STARTED_FILE));
+}
+
+/** The target's tip on origin now, or null when origin does not say. */
+export async function readTargetTip(provider: WorkspaceProvider, target: string): Promise<string | null> {
+  try {
+    const remote = await provider.queueRemote!();
+    const ran = await git({ env: process.env }, path.join(remote.dir, "queue.git"), ["ls-remote", remote.fetchUrl, `refs/heads/${target}`]);
+    return ran.code === 0 ? ran.stdout.split(/\s/)[0] || null : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Names what a queue runs on a commit: a kept result holds for this check only. */
+export function queueCheckKey(executor: Pick<MergeQueueExecutor, "check" | "timeoutSecs">): string {
+  return createHash("sha256").update(JSON.stringify([executor.check, executor.timeoutSecs])).digest("hex").slice(0, 16);
+}
+
+/** The event kinds `standingHold` reads. */
+export const HOLD_KINDS: readonly string[] = [MERGE_QUEUE_EVENT, ...WAIT_SUPERSEDING_KINDS];
+
+/** A person asking for a card's stage again, which drops a failure kept for the trunk it is held on. */
+const ASKED_AGAIN: ReadonlySet<string> = new Set(["card-retried", "card-rerun"]);
+
+/** The event kinds `trunkPassed` reads. */
+export const TRUNK_KINDS: readonly string[] = [MERGE_QUEUE_EVENT, ...ASKED_AGAIN];
+
+export interface QueueHold {
+  trunk: string;
+  reason: string;
+}
+
+/** The card's hold on a failing trunk while it stands. Give it the card's events, oldest first. Pure. */
+export function standingHold(events: readonly BoardEvent[], check: string): QueueHold | null {
+  let hold: QueueHold | null = null;
+  for (const e of events) {
+    if (e.kind === MERGE_QUEUE_EVENT) {
+      const p = e.payload as Record<string, unknown>;
+      hold = p.state === "held" && p.check === check ? { trunk: String(p.trunk), reason: String(p.reason) } : null;
+    } else if (WAIT_SUPERSEDING_KINDS.has(e.kind)) hold = null;
+  }
+  return hold;
+}
+
+/**
+ * What `check` last said of `commit`, or null when nothing kept says it. A retry or rerun of a
+ * card held on it drops a failure. Give it the board's events, oldest first. Pure.
+ */
+export function trunkPassed(events: readonly BoardEvent[], commit: string, check: string): boolean | null {
+  let passed: boolean | null = null;
+  const heldOnIt = new Set<string>();
+  for (const e of events) {
+    if (e.kind === MERGE_QUEUE_EVENT) {
+      const p = e.payload as Record<string, unknown>;
+      if (e.cardId !== null) heldOnIt.delete(e.cardId);
+      if (p.check !== check) continue;
+      if (p.state === "trunk-checked" && p.trunk === commit) passed = p.passed === true;
+      else if (p.state === "landed" && p.commit === commit) passed = true;
+      else if (p.state === "held" && p.trunk === commit && e.cardId !== null) heldOnIt.add(e.cardId);
+    } else if (ASKED_AGAIN.has(e.kind) && e.cardId !== null && heldOnIt.delete(e.cardId) && passed === false) {
+      passed = null;
+    }
+  }
+  return passed;
 }
 
 /** The commit a card queued behind this one is merged onto. */
@@ -232,7 +320,7 @@ export interface QueueRow {
   /** From 1, the next to land. */
   position: number;
   card: Card;
-  state: "testing" | "tested" | "waiting";
+  state: "testing" | "tested" | "waiting" | "held";
   /** Why it has not landed yet. */
   why: string;
 }
@@ -247,7 +335,9 @@ export async function readMergeQueue(board: BoardService, preset: Preset): Promi
   const needsHuman = new Set((await board.needsHuman()).map((i) => i.cardId));
   const rows: QueueRow[] = [];
   for (const stage of stages) {
-    const target = mergeQueueOf(stage)!.target;
+    const executor = mergeQueueOf(stage)!;
+    const { target } = executor;
+    const check = queueCheckKey(executor);
     const here = cards.filter((c) => c.stage === stage.name && c.status === "idle" && c.archivedAt === null && !needsHuman.has(c.cardId));
     const running = leases.filter((l) => l.track === stage.name && here.some((c) => c.cardId === l.cardId)).sort((a, b) => a.acquiredAt! - b.acquiredAt!);
     const entered = new Map<string, number>();
@@ -260,13 +350,19 @@ export async function readMergeQueue(board: BoardService, preset: Preset): Promi
     const ordered = [...running.map((l) => byId.get(l.cardId)!), ...waiting];
     for (const [i, card] of ordered.entries()) {
       const lease = running.find((l) => l.cardId === card.cardId);
-      const event = lastQueueEvent(await board.listEvents({ cardId: card.cardId, kinds: [MERGE_QUEUE_EVENT] }));
+      const events = await board.listEvents({ cardId: card.cardId, kinds: HOLD_KINDS });
+      const event = lastQueueEvent(events);
+      const hold = standingHold(events, check);
       const behind = i === 0 ? "" : `behind card ${ordered[i - 1].number}`;
       let state: QueueRow["state"] = "waiting";
       let why: string;
       if (lease !== undefined) {
         state = event?.state === "tested" && event.fence === lease.fence ? "tested" : "testing";
-        why = state === "testing" ? `its check is running${behind === "" ? "" : `, ${behind}`}` : `tested; lands or leaves once the cards ahead have, ${behind}`;
+        if (event?.state === "checking-trunk" && event.fence === lease.fence) why = String(event.reason);
+        else why = state === "testing" ? `its check is running${behind === "" ? "" : `, ${behind}`}` : `tested; lands or leaves once the cards ahead have, ${behind}`;
+      } else if (hold !== null) {
+        state = "held";
+        why = hold.reason;
       } else {
         const stacked = stacksDependencies(stage) ? ordered.slice(0, i) : [];
         const unmet = card.dependsOn

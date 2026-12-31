@@ -117,7 +117,7 @@ export const TRANSIT_USAGE = `
              warnings. Exit 0 only when all are ready. --json prints one document. Never opens the board.
     attach   Watch the card's live capsule (a team's lead, or --member); s then y steers, Ctrl+C leaves it running.
     resume   Continue the card's stopped session, its conversation replayed, as nexus --resume does.
-    ls       One line per card, in preset order: number, stage, status, running, needs a person.
+    ls       One line per card, in preset order: number, stage, status, running, held, needs a person.
              --stage keeps one stage; --all includes archived cards.
     show     Everything about one card: its run at its stage (for a team, each member's status, the
              lead marked), fields, dependencies, deliverables, notes, last report (the capsule's own

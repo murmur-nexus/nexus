@@ -11,7 +11,7 @@ import { PassThrough } from "node:stream";
 import { openBoard, type BoardLogEntry, type BoardService, type Card, type Deliverable, type StoredCard } from "../src/transit/board/index.js";
 import { runTransitCli } from "../src/transit/cli.js";
 import { formatHistoryLine, UNCOMMITTED_HISTORY_LINE } from "../src/transit/intervene/history.js";
-import { formatEventLine, utcMinute, utcSecond, type LsRow, type ShowView } from "../src/transit/intervene/read.js";
+import { formatEventLine, formatLs, utcMinute, utcSecond, type LsRow, type ShowView } from "../src/transit/intervene/read.js";
 import { lsJson, runState, showJson, showRunJson } from "../src/transit/intervene/readJson.js";
 import {
   cardJson,
@@ -189,7 +189,7 @@ test("S1: ls and ls --all: the text unchanged, the JSON the same rows in the sam
   const rows = await json<{ card: Record<string, unknown>; track: string | null; needsPerson: Record<string, unknown> | null }[]>(pA.dir, ["ls"]);
   assert.deepEqual(rows.map((r) => r.card.number), [1, 2]);
   for (const row of rows) {
-    assert.deepEqual(keys(row), ["card", "track", "needsPerson"]);
+    assert.deepEqual(keys(row), ["card", "track", "needsPerson", "held"]);
     assert.deepEqual(keys(row.card), CARD_KEYS);
     assert.equal(row.track, null);
   }
@@ -844,8 +844,9 @@ test("S5: the shared builders keep stored strings raw and list every key, null w
   assert.equal(dj.state, "superseded");
   assert.equal(dj.supersededBy, "trn_1");
 
-  const rows: LsRow[] = [{ card: CARD, open, track: "fast" }];
-  assert.deepEqual(lsJson(rows), [{ card, track: "fast", needsPerson: needsPersonJson(open) }]);
+  const rows: LsRow[] = [{ card: CARD, open, track: "fast", held: null }];
+  assert.deepEqual(lsJson(rows), [{ card, track: "fast", needsPerson: needsPersonJson(open), held: null }]);
+  assert.match(formatLs([{ card: { ...CARD, status: "idle", running: false, archivedAt: null }, open: null, track: null, held: "why" }])[0], / {2}idle, held/);
 
   assert.deepEqual(errorDocument("no-card", "m"), { error: { code: "no-card", message: "m" } });
   assert.equal(jsonRequested(["1", "--json"]), true);

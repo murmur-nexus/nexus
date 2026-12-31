@@ -1424,6 +1424,10 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
       ev("merge-queue", { state: "landed", stage: "Land", target: "main", commit: "0123456789abcdef" }),
       `${TS}  merge-queue  Land · landed · target main · commit 0123456789ab`,
     ],
+    [
+      ev("merge-queue", { state: "trunk-checked", stage: "Land", target: "main", trunk: "0123456789abcdef", check: "k", passed: false }),
+      `${TS}  merge-queue  Land · trunk-checked · target main · trunk 0123456789ab · failed`,
+    ],
   ],
   "limits-not-read": [
     [

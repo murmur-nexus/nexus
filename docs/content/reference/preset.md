@@ -1621,7 +1621,8 @@ stages:
 
 With `stack`, `until` names a `merge_queue` stage with [`stack_dependencies`](#stacking). A card that
 starts a run in the lock, at or before the last `merge_dependencies` stage, gets a dependency on each
-overlapping card that is idle in that queue (a `touch-stacked` event). From then on it is an ordinary
+overlapping card that is idle in that queue (a `touch-stacked` event), except one
+[held because the target fails its own check](#merge-queue-trunk). From then on it is an ordinary
 dependency: the card merges that card's pushed branch, queues behind it, and follows it when it is
 sent back. Under `on_dropped_dependency: rebuild`, a card stacked on a card that is then archived
 unfinished is built again without that card's commits.
@@ -2169,14 +2170,59 @@ for any other reason, such as a branch protection rule or an origin that cannot 
 
 | What happens | The card |
 |---|---|
-| `precheck` or `check` exits non-zero | Takes `on_outcome.rejected`; its last output is a note for that stage. Stalls without that exit |
+| `precheck` exits non-zero, or `check` does and passes on the target alone | Takes `on_outcome.rejected`; its last output is a note for that stage. Stalls without that exit |
+| `check` fails or times out, and also on the target alone | Stays in the queue, [held](#merge-queue-trunk) |
 | Its branch does not merge into the target | The same. The target's tip is in its clone as `refs/remotes/nexus-transit/queue-target`, and the note says to merge it |
 | It merges into the target but not with the cards ahead | Waits at the tail, is not tested, and no card passes it, until they have landed or left |
-| It runs past `timeout_secs` | Takes `on_outcome.failed`, else stalls |
+| It runs past `timeout_secs`, in `precheck`, or in a `check` that passes on the target alone | Takes `on_outcome.failed`, else stalls |
 | Its branch holds nothing the target lacks, and the queue did not put it there | Takes `on_outcome.failed`, else stalls |
 | A person moves, stops or parks it before its own push has started | Stays where the person put it |
 
 Moving a card back later does not take its commit off the target.
+
+#### When the target fails its own check { #merge-queue-trunk }
+
+When a card's `check` fails, or its run times out after reaching `check`, nexus runs `check` once
+more on the commit the card was merged onto, alone, to tell whose failure it is. That run has a
+fresh checkout of the commit, the card's [script variables](#script-variables) and `$workspace`, and
+`timeout_secs` of its own. `TRANSIT_CANDIDATE`, `TRANSIT_BASE_COMMIT` and `TRANSIT_TARGET_COMMIT`
+all name that commit. `precheck` is not run.
+
+| On that commit | What happens |
+|---|---|
+| `check` passes | The failure is the card's own, as in the table above |
+| `check` fails or times out | The card is held |
+| The run cannot be started, or a signal other than its time-out kills it | The failure counts as the card's; no result is kept. A run that cannot be started is a `warning` of the tick |
+
+A held card keeps its place and its branch. It gets no transition, note or needs-a-person item, so
+`max_rounds` does not count it. `status` and `why` say
+`held: <target> at <commit> fails its own check, so the queue is held until <target> moves`.
+
+- **One check per commit.** The result is kept on the board for that commit and that `check` and
+  `timeout_secs`, also for the next driver. A commit the queue tested and landed counts as passed.
+- **It goes on by itself.** While a card is held, a running driver asks origin every 15 seconds
+  where the target is, and at once after it lands a card. When the target has moved, the held cards
+  are tested again, in queue order. An origin that cannot be reached leaves the hold.
+- **Keep a `daemon` running** to have held cards land with no further command. `run` ends once
+  only held cards are left, and `tick` makes one pass; after the target moves, start either again.
+- **A fix can land.** Every card that is not held is still tested. One that passes lands, which moves
+  the target.
+- **Asking again.** For a target that failed because of the machine, such as a full disk,
+  `nexus transit retry <card>` or `rerun` tests the held card again, and the target's commit again
+  if it fails.
+- **Changing the queue.** A new `check` or `timeout_secs` ends the holds and drops the kept results.
+
+Limits:
+
+- A card that depends on a held card waits with it, because its branch holds that card's commits. If
+  the dependent card is the fix, take the dependency away with
+  `nexus transit dep rm <card> --on <held card>`, or fix the target directly.
+  [`touch_lock.stack`](#stacking) adds no dependency on a card that is already held.
+- "The same check" means the same command, not the same failing test. A card that breaks something
+  else while the target fails is held too, and is sent back once the target passes.
+- A held card is still in its stage, so it counts for `stage_slots` and a workspace budget.
+- The first failure on an untested target commit takes up to `timeout_secs` longer, and a driver
+  that is stopping waits for it.
 
 `preset pack` lists each `merge_queue` stage in the summary's `merge_queues`, with its `target`, `precheck`,
 `check`, `timeout_secs`, `stack_dependencies`, `purpose` and the stage's `concurrency` (`null` for one that is not
@@ -2199,8 +2245,9 @@ A card whose lease expired while no driver ran is stalled for a person. Run one 
 
 `nexus transit status` lists each queue with every card's position and why it has not landed, and
 `why <card>` says the same for one. `log` and `logs` show `merge-queue` events: `entered`, `tested`,
-`waiting`, `landed`, `left` and `requeued`. Each check is a script run, so `logs --output` prints its
-output.
+`waiting`, `landed`, `left`, `requeued`, `checking-trunk`, `trunk-checked` and `held`. Each check of a
+card is a script run, so `logs --output` prints its output. The output of the target's check is in
+the file the `checking-trunk` event names.
 
 ### Queueing behind a dependency: `stack_dependencies` { #stacking }
 

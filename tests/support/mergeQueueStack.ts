@@ -84,7 +84,7 @@ export async function world(name: string, opts: Options) {
   const board: BoardService = await openBoard({ projectDir: project.dir });
   const preset = await loadTestPreset(project.presetFile);
   const newEngine = () =>
-    createTickEngine({ board, preset, projectDir: project.dir, launcher: opts.model ?? fakeLauncher(), reports: NO_REPORT_STORE, daemonId: dmn(1), preflight: PASSING_PREFLIGHT });
+    createTickEngine({ board, preset, projectDir: project.dir, launcher: opts.model ?? fakeLauncher(), reports: NO_REPORT_STORE, daemonId: dmn(1), preflight: PASSING_PREFLIGHT, trunkPollMs: 0 });
   const cards = await seedCards(
     board,
     opts.titles.map((title, i) => ({ title, stage: "Build", dependsOn: opts.deps?.[i] })),
