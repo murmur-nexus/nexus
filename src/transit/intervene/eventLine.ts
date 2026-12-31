@@ -516,8 +516,11 @@ export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> =
       label("target", str(p.target)),
       label("candidate", str(p.candidate) === null ? null : short(p.candidate)),
       label("commit", str(p.commit) === null ? null : short(p.commit)),
+      label("trunk", str(p.trunk) === null ? null : short(p.trunk)),
+      typeof p.passed === "boolean" && (p.passed ? "passed" : "failed"),
       label("ahead", num(p.ahead)),
       str(p.reason),
+      label("output", str(p.output)),
     ),
   }),
   error: (p) => {

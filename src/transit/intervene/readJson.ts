@@ -33,11 +33,12 @@ interface LsJsonRow {
   card: CardJson;
   track: string | null;
   needsPerson: NeedsPersonJson | null;
+  held: string | null;
 }
 
 /** `ls --json`: one row per card, in `ls`'s order. */
 export function lsJson(rows: readonly LsRow[]): LsJsonRow[] {
-  return rows.map((row) => ({ card: cardJson(row.card), track: row.track, needsPerson: row.open === null ? null : needsPersonJson(row.open) }));
+  return rows.map((row) => ({ card: cardJson(row.card), track: row.track, needsPerson: row.open === null ? null : needsPersonJson(row.open), held: row.held }));
 }
 
 // ── show ────────────────────────────────────────────────────────────────────

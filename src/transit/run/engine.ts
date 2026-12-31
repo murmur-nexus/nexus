@@ -152,6 +152,15 @@ import {
 } from "../dependencyMerge.js";
 import { currentTrack } from "./addressing.js";
 import {
+  checkOut,
+  checkStarted,
+  HOLD_KINDS,
+  queueCheckKey,
+  readTargetTip,
+  standingHold,
+  TRUNK_KINDS,
+  trunkPassed,
+  trunkRunDir,
   enteredAt,
   inQueueOrder,
   isPast,
@@ -303,6 +312,8 @@ const RESULT_SUMMARY_MAX = 2000;
 
 /** How often `drain` looks at a merge queue while its checks run. */
 const QUEUE_POLL_MS = 1000;
+/** How often origin is asked whether a failing trunk has moved, while a card is held on it. */
+const TRUNK_POLL_MS = 15_000;
 /** The origin of the stage note a parent reset leaves. */
 const PARENT_RESET_NOTE = "parent-reset";
 const BRIEFING_DIR = "nexus-transit-briefings";
@@ -323,6 +334,8 @@ export interface TickEngineOptions {
   machine?: MachineCapsuleBudget | null;
   /** Default LEASE_GRACE_MS. */
   leaseGraceMs?: number;
+  /** Default TRUNK_POLL_MS. */
+  trunkPollMs?: number;
   /** Default `createWorkspaceProvider`. */
   workspace?: typeof createWorkspaceProvider;
   murBinary?: string;
@@ -501,6 +514,10 @@ interface QueueSlot {
   landed: boolean | null;
   /** Why the target refused the push; the run is then a failure. */
   refused: string | null;
+  /** The check run again on what the candidate was built on, to tell whose failure it is; null when none is running. */
+  trunk: { launched: LaunchedScript; runDir: string; commit: string; check: string } | null;
+  /** Set while another run's check of that same commit is awaited instead. */
+  awaiting: Promise<void> | null;
 }
 
 /** A run the kernel killed a process of at its memory limit, and which signal saw it. */
@@ -572,7 +589,12 @@ interface MoveFrom {
 
 /** What an ended run still waits for before its result is written; undefined when nothing is pending. */
 function pendingWork(flight: Flight): Promise<void> | undefined {
-  return flight.sweeping?.done ?? flight.measuring?.done;
+  return flight.sweeping?.done ?? flight.measuring?.done ?? trunkWait(flight);
+}
+
+/** The trunk check an ended queue run waits for, or undefined. */
+function trunkWait(flight: Flight): Promise<void> | undefined {
+  return flight.queue?.trunk?.launched.ended.then(() => undefined) ?? flight.queue?.awaiting ?? undefined;
 }
 
 type RunColumns =
@@ -879,6 +901,9 @@ class Engine implements TickEngine {
   private capGate: CapGate | null = null;
   /** Per merge_queue stage, the card this dispatch pass left waiting at the queue's tail: nothing passes it. */
   private readonly queueDeferred = new Map<string, number>();
+  /** Per merge_queue stage with a held card, the target's tip as last read from origin. */
+  private readonly trunkTips = new Map<string, { at: number; tip: string | null }>();
+  private readonly trunkPollMs: number;
 
   constructor(opts: TickEngineOptions, boardId: string, daemonId: string) {
     this.board = opts.board;
@@ -889,6 +914,7 @@ class Engine implements TickEngine {
     this.launcher = opts.launcher ?? sdkRunLauncher({ murBinary: opts.murBinary, clock: opts.clock });
     this.machine = opts.machine ?? null;
     this.leaseGraceMs = opts.leaseGraceMs ?? LEASE_GRACE_MS;
+    this.trunkPollMs = opts.trunkPollMs ?? TRUNK_POLL_MS;
     this.workspace = opts.workspace ?? createWorkspaceProvider;
     this.reports = opts.reports ?? sdkReportReader({ murBinary: opts.murBinary });
     this.preflight = opts.preflight ?? defaultProbes(opts.murBinary === undefined ? {} : { mur: opts.murBinary });
@@ -949,7 +975,7 @@ class Engine implements TickEngine {
       contextId: f.contextId,
       deadlineSecs: f.deadlineSecs,
       ended: f.launched.ended,
-      done: f.end !== null && f.queue?.held !== true,
+      done: f.end !== null && f.queue?.held !== true && trunkWait(f) === undefined,
     }));
   }
 
@@ -1239,6 +1265,21 @@ class Engine implements TickEngine {
         const slot = head.queue!;
         if (head.end === null) break;
         if (slot.landed === null) {
+          const fault = await this.trunkFault(head, head.end, entries);
+          if (fault === "unknown") {
+            // Whatever the answer, the card does not land, and what is behind it holds its work.
+            entries.push(...(await this.requeue(chain.slice(1), `card ${head.number} ahead of it did not pass`)));
+            chain = [head];
+            break;
+          }
+          if (fault !== null) {
+            entries.push(...(await this.requeue([head], fault.reason, "held", fault)));
+            entries.push(...(await this.requeue(chain.slice(1), `card ${head.number} ahead of it left the queue`)));
+            // A tip read before this hold may be older than the commit held on.
+            this.trunkTips.clear();
+            chain = [];
+            break;
+          }
           const passed = head.end.exitCode === 0 && head.end.stoppedByTransit === null;
           slot.landed = false;
           if (passed && slot.prepared.kind === "ready") {
@@ -1288,10 +1329,19 @@ class Engine implements TickEngine {
           tx.appendEvent({
             cardId: head.cardId,
             kind: MERGE_QUEUE_EVENT,
-            payload: { state: "landed", stage, target: slot.prepared.target, commit, actor: this.daemonId },
+            payload: {
+              state: "landed",
+              stage,
+              target: slot.prepared.target,
+              commit,
+              // Only a tested candidate tells anything of how the check fares on its commit.
+              ...(slot.prepared.kind === "ready" ? { check: queueCheckKey(mergeQueueOf(head.stage)!) } : {}),
+              actor: this.daemonId,
+            },
             needsHuman: false,
           }),
         );
+        this.trunkTips.clear();
         entries.push({ kind: "landed", cardId: head.cardId, number: head.number, stage, address: head.run.track, target: slot.prepared.target, commit });
       }
       for (const [i, flight] of chain.entries()) {
@@ -1309,6 +1359,127 @@ class Engine implements TickEngine {
       }
     }
     return entries;
+  }
+
+  /**
+   * Whether the head's failed check is the trunk's doing: null when it is not (or
+   * the run did not fail its check), "unknown" while the trunk is being checked,
+   * else the hold. The trunk is what the candidate was built on, and each commit
+   * is checked once.
+   */
+  private async trunkFault(flight: Flight, end: RunEnd, entries: TickEntry[]): Promise<"unknown" | { reason: string; trunk: string; check: string } | null> {
+    const slot = flight.queue!;
+    const { prepared } = slot;
+    const executor = mergeQueueOf(flight.stage)!;
+    const check = queueCheckKey(executor);
+    const trunk = prepared.base;
+    const at = `${prepared.target} at ${trunk.slice(0, 12)}`;
+    slot.awaiting = null;
+    if (slot.trunk === null) {
+      const failed = end.stoppedByTransit === "deadline" || (end.stoppedByTransit === null && end.exitCode !== 0);
+      if (!failed || prepared.kind !== "ready" || !checkStarted(prepared)) return null;
+      const known = trunkPassed(await this.board.listEvents({ kinds: TRUNK_KINDS }), trunk, check);
+      if (known === null) {
+        // Another queue's head may be having the same commit checked.
+        const other = [...this.flights.values()].find((f) => f.queue?.trunk?.commit === trunk && f.queue.trunk.check === check);
+        if (other !== undefined) {
+          slot.awaiting = trunkWait(other)!;
+          return "unknown";
+        }
+        const problem = await this.checkTrunk(flight, prepared, executor, check);
+        if (problem === null) return "unknown";
+        entries.push({ kind: "warning", stage: flight.stage.name, message: `card ${flight.number}: the check could not be run on ${at} alone, so its failure counts as the card's: ${problem}` });
+        return null;
+      }
+      if (known) return null;
+    } else {
+      const done = await settledEnd(slot.trunk.launched.ended);
+      if (done === NOT_YET) return "unknown";
+      removeRunDir(slot.trunk.runDir);
+      slot.trunk = null;
+      // The lease named the trunk's script while it ran.
+      await this.board.recordRun(flight.run, flight.launched.runId);
+      // Killed, by `stop` or from outside: that says nothing about the trunk.
+      if (done.stoppedByTransit !== "deadline" && done.signal !== null) return null;
+      const passed = done.exitCode === 0 && done.stoppedByTransit === null;
+      await this.board.write((tx) =>
+        tx.appendEvent({
+          cardId: flight.cardId,
+          kind: MERGE_QUEUE_EVENT,
+          payload: { state: "trunk-checked", stage: flight.stage.name, target: prepared.target, trunk, check, passed, actor: this.daemonId },
+          needsHuman: false,
+        }),
+      );
+      if (passed) return null;
+    }
+    return { trunk, check, reason: `${at} fails its own check, so the queue is held until ${prepared.target} moves` };
+  }
+
+  /** Starts the queue's check on what the candidate was built on, under the card's lease. Returns why it did not start, or null. */
+  private async checkTrunk(flight: Flight, prepared: Prepared & { kind: "ready" }, executor: MergeQueueExecutor, check: string): Promise<string | null> {
+    const card = (await this.board.findCard({ cardId: flight.cardId }))!;
+    const fields = await this.board.getFields(card.cardId);
+    const runDir = trunkRunDir(prepared);
+    const output = flight.scriptOutput!.replace(/\.log$/, "-trunk.log");
+    const trunk = prepared.base;
+    let launched: LaunchedScript;
+    try {
+      await checkOut(prepared.repo, runDir, trunk);
+      launched = await this.scripts.launch({
+        script: QUEUE_CHECK_SCRIPT,
+        cwd: flight.workspace ?? this.projectDir,
+        env: {
+          ...scriptEnv(card, fields, flight.workspace, process.env, null, null, this.commitIdentity),
+          TRANSIT_CHECK: executor.check,
+          TRANSIT_PRECHECK: "",
+          TRANSIT_CANDIDATE_DIR: runDir,
+          TRANSIT_CANDIDATE: trunk,
+          TRANSIT_BASE_COMMIT: trunk,
+          TRANSIT_TARGET_COMMIT: trunk,
+          TRANSIT_CONFLICT: "",
+        },
+        deadlineSecs: flight.deadlineSecs,
+        outputFile: output,
+      });
+    } catch (err) {
+      removeRunDir(runDir);
+      return message(err);
+    }
+    flight.queue!.trunk = { launched, runDir, commit: trunk, check };
+    // A driver that restarts, and `stop`, end the script the lease names.
+    await this.board.recordRun(flight.run, launched.runId);
+    await this.board.write((tx) =>
+      tx.appendEvent({
+        cardId: flight.cardId,
+        kind: MERGE_QUEUE_EVENT,
+        payload: {
+          state: "checking-trunk",
+          stage: flight.stage.name,
+          target: prepared.target,
+          fence: flight.run.fence,
+          trunk,
+          check,
+          output,
+          reason: `its check failed; the check is running on ${prepared.target} at ${trunk.slice(0, 12)} alone`,
+          actor: this.daemonId,
+        },
+        needsHuman: false,
+      }),
+    );
+    return null;
+  }
+
+  /** Why a card held on a failing trunk stays out of the queue, or null once the trunk has moved. */
+  private async trunkHold(candidate: Candidate, executor: MergeQueueExecutor): Promise<string | null> {
+    const hold = standingHold(await this.board.listEvents({ cardId: candidate.card.cardId, kinds: HOLD_KINDS }), queueCheckKey(executor));
+    if (hold === null) return null;
+    let seen = this.trunkTips.get(candidate.stage.name);
+    if (seen === undefined || this.clock() - seen.at >= this.trunkPollMs) {
+      const provider = await this.providerFor(candidate.provider).catch(() => null);
+      seen = { at: this.clock(), tip: provider === null ? null : await readTargetTip(provider, executor.target) };
+      this.trunkTips.set(candidate.stage.name, seen);
+    }
+    return seen.tip === null || seen.tip === hold.trunk ? hold.reason : null;
   }
 
   /**
@@ -1370,13 +1541,22 @@ class Engine implements TickEngine {
    * Ends each run, drops its result and releases its lease. The card is left as
    * it is: still in the queue's stage it is tested again.
    */
-  private async requeue(flights: readonly Flight[], reason: string, state: "requeued" | "left" = "requeued"): Promise<TickEntry[]> {
+  private async requeue(
+    flights: readonly Flight[],
+    reason: string,
+    state: "requeued" | "left" | "held" = "requeued",
+    held: { trunk: string; check: string } | null = null,
+  ): Promise<TickEntry[]> {
     const entries: TickEntry[] = [];
     for (const flight of flights) {
       await flight.launched.stop();
       const end = await flight.launched.ended;
       const slot = flight.queue!;
       removeRunDir(slot.prepared.runDir);
+      if (slot.trunk !== null) {
+        await slot.trunk.launched.stop();
+        removeRunDir(slot.trunk.runDir);
+      }
       await this.board.write((tx) => {
         if (tx.getCard(flight.cardId) === null) return;
         tx.appendEvent({
@@ -1395,7 +1575,7 @@ class Engine implements TickEngine {
         tx.appendEvent({
           cardId: flight.cardId,
           kind: MERGE_QUEUE_EVENT,
-          payload: { state, stage: flight.stage.name, target: slot.prepared.target, reason, actor: this.daemonId },
+          payload: { state, stage: flight.stage.name, target: slot.prepared.target, ...(held === null ? {} : { trunk: held.trunk, check: held.check }), reason, actor: this.daemonId },
           needsHuman: false,
         });
       });
@@ -1528,7 +1708,7 @@ class Engine implements TickEngine {
       deadlineSecs: input.deadlineSecs,
       ttlMs: input.ttlMs,
       env,
-      queue: { prepared, held: false, landed: null, refused: null },
+      queue: { prepared, held: false, landed: null, refused: null, trunk: null, awaiting: null },
     });
     if (entry.kind !== "dispatched") {
       removeRunDir(prepared.runDir);
@@ -4116,6 +4296,12 @@ class Engine implements TickEngine {
       }
       const queue = executor.type === "merge_queue" ? executor : null;
       if (queue !== null) {
+        // No `waiting` event: it would be written over the `held` one.
+        const standing = await this.trunkHold(candidate, queue);
+        if (standing !== null) {
+          entries.push({ kind: "queued", ...ref, address: candidate.address, reason: standing });
+          continue;
+        }
         const hold = await this.queueHold(candidate, live);
         if (hold !== null) {
           entries.push(await this.queued(ref, candidate.address, queue.target, hold));
@@ -4291,7 +4477,13 @@ class Engine implements TickEngine {
     const merging = preset.stages.filter((s) => s.mergeDependencies).at(-1);
     if (preset.touchLock?.stack !== true || merging === undefined || stage.index > merging.index || !inTouchSpan(preset, stage.name)) return card;
     const needsHuman = new Set((await this.board.needsHuman()).map((i) => i.cardId));
-    const ahead = queuedOverlaps(card, await this.board.listCards(), preset).filter((c) => !needsHuman.has(c.cardId));
+    const queue = mergeQueueOf(preset.stages.find((s) => s.name === preset.touchLock!.until)!)!;
+    const ahead: Card[] = [];
+    for (const other of queuedOverlaps(card, await this.board.listCards(), preset)) {
+      if (needsHuman.has(other.cardId)) continue;
+      // The card may be what makes a failing trunk pass, so it does not wait for one held on it.
+      if (standingHold(await this.board.listEvents({ cardId: other.cardId, kinds: HOLD_KINDS }), queueCheckKey(queue)) === null) ahead.push(other);
+    }
     if (ahead.length === 0) return card;
     await this.board.writeFenced(run, (tx) => {
       for (const other of ahead) {

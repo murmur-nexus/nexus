@@ -30,6 +30,7 @@ after(async () => {
   for (const w of worlds) {
     // Whatever a failed test left waiting on a gate ends.
     for (const n of [1, 2, 3]) w.go(n);
+    w.holdTrunk(false);
     await w.engine.drain().catch(() => undefined);
     await w.board.close();
   }
@@ -54,13 +55,17 @@ export interface World {
   fail: (n: number) => void;
   /** The commits card `n`'s check was run on, oldest first. */
   tested: (n: number) => string[];
+  /** The commits the check was run on alone, oldest first. */
+  trunkChecks: () => string[];
+  /** Keeps the trunk's check running until called with false. */
+  holdTrunk: (on: boolean) => void;
   /** Origin's main. */
   main: () => string;
   /** The files of origin's main. */
   files: () => string[];
   commit: (i: number, name: string, text?: string) => void;
   card: (i: number) => Promise<StoredCard>;
-  other: (name: string) => string;
+  other: (name: string, remove?: boolean) => string;
 }
 
 export interface WorldOptions {
@@ -107,9 +112,13 @@ export async function world(name: string, opts: WorldOptions = {}): Promise<Worl
   });
   made.push(project.dir, project.workspaceRoot);
   const check =
+    // The trunk alone: recorded apart, held while `hold-trunk` is there, and red while it holds red.txt.
+    `if [ "$TRANSIT_CANDIDATE" = "$TRANSIT_TARGET_COMMIT" ]; then echo "$(git rev-parse HEAD)" >> ${gates}/trunk; ` +
+    `while [ -e ${gates}/hold-trunk ]; do sleep 0.05; done; [ ! -e red.txt ] || { echo "the trunk is red" >&2; exit 1; }; exit 0; fi; ` +
     `echo "$(git rev-parse HEAD)" >> ${gates}/tested.$number; ` +
     `while [ ! -e ${gates}/go.$number ]; do sleep 0.05; done; ` +
-    `[ ! -e ${gates}/fail.$number ] || { echo "card $number is broken" >&2; exit 1; }` +
+    `[ ! -e ${gates}/fail.$number ] || { echo "card $number is broken" >&2; exit 1; }; ` +
+    `[ ! -e red.txt ] || { echo "red.txt is here" >&2; exit 1; }` +
     (opts.check === undefined ? "" : `; ${opts.check}`);
   patchPreset(project.presetFile, (stages, doc) => {
     const land = stages.find((s) => s.name === "Land")!;
@@ -135,6 +144,7 @@ export async function world(name: string, opts: WorldOptions = {}): Promise<Worl
       reports: NO_REPORT_STORE,
       daemonId: dmn(1),
       preflight: PASSING_PREFLIGHT,
+      trunkPollMs: 0,
     });
   const cards = await seedCards(board, opts.cards ?? [1, 2, 3].map((n) => ({ title: `card ${n}`, stage: "Land" })));
   const provider = await GitCloneProvider.create({ repo: repo.dir, base, ...config }, { projectDir: project.dir });
@@ -176,14 +186,19 @@ export async function world(name: string, opts: WorldOptions = {}): Promise<Worl
         return [];
       }
     },
+    trunkChecks: () => (fs.existsSync(path.join(gates, "trunk")) ? fs.readFileSync(path.join(gates, "trunk"), "utf8").trim().split("\n") : []),
+    holdTrunk: (on) => (on ? fs.writeFileSync(path.join(gates, "hold-trunk"), "") : fs.rmSync(path.join(gates, "hold-trunk"), { force: true })),
     main: () => repo.git(["rev-parse", "main"], bare),
     files: () => repo.git(["ls-tree", "--name-only", "main"], bare).split("\n"),
     commit,
     card: async (i) => (await board.findCard({ cardId: cards[i].cardId }))!,
-    other: (file) => {
+    other: (file, remove = false) => {
       repo.git(["pull", "-q", "origin", "main"], otherDir);
-      fs.writeFileSync(path.join(otherDir, file), `${file}\n`);
-      repo.git(["add", file], otherDir);
+      if (remove) repo.git(["rm", "-q", file], otherDir);
+      else {
+        fs.writeFileSync(path.join(otherDir, file), `${file}\n`);
+        repo.git(["add", file], otherDir);
+      }
       repo.git(["commit", "-q", "-m", file], otherDir);
       repo.git(["push", "-q", "origin", "HEAD:refs/heads/main"], otherDir);
       return repo.git(["rev-parse", "HEAD"], otherDir);
