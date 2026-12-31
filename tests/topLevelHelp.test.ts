@@ -29,7 +29,7 @@ test("S11: TRANSIT_HELP_LINES holds one single-line preset install line, one pro
   assert.equal(lines[0], "    $ nexus transit --help      Every Transit board command");
 });
 
-test("S11: nexus --help prints the Transit lines", async () => {
+test("S11: nexus --help prints the Transit lines, and S14: the attach lines", async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-help-")));
   try {
     const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
@@ -47,6 +47,13 @@ test("S11: nexus --help prints the Transit lines", async () => {
     });
     assert.equal(result.code, 0, result.stderr);
     const out = result.stdout.split("\n");
+    // S14: the command and both of its forms.
+    for (const line of [
+      "$ nexus attach              List the capsules running on this machine",
+      "$ nexus attach <session>    Open a window on one: @1, a ses_ id, or its last 4 or more characters",
+    ]) {
+      assert.ok(out.some((l) => l.trim() === line), `no line ${JSON.stringify(line)} in:\n${result.stdout}`);
+    }
     for (const line of TRANSIT_HELP_LINES.split("\n")) {
       // meow trims the help's common indent; the line's text is there, whole, on one line.
       assert.ok(out.some((l) => l.trim() === line.trim()), `no line ${JSON.stringify(line.trim())} in:\n${result.stdout}`);

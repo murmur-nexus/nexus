@@ -68,3 +68,4 @@ press `x` twice on its row in `nexus --resume`.
 | List | `nexus --resume`, one row per conversation in this folder |
 | Continue | Enter on a row, `nexus --continue`, or `nexus --resume <id>` |
 | Remote capsule | `nexus --url <host:port>` replays the conversation when this folder holds its record |
+| Capsule from another folder | `nexus attach` lists this machine's running capsules, and `nexus attach <session>` opens a window on one. See [`nexus attach`](../reference/cli.md#nexus-attach) |

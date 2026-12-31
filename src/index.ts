@@ -4,6 +4,7 @@ import path from "node:path";
 import meow from "meow";
 import { Terminal, TUI, wrapStyled } from "./tui/index.js";
 import { App } from "./App.js";
+import { reattachPlan } from "./capsuleConversation.js";
 import { resolveManifest } from "./manifest.js";
 import { firstRunMurRefusal } from "./firstRunMur.js";
 import {
@@ -74,6 +75,10 @@ const topLevelCommands: { readonly [W in TopLevelWord]: (argv: string[]) => Prom
       stderr: process.stderr,
     });
   },
+  attach: async (argv) => {
+    const { runAttachCli } = await import("./attachCli.js");
+    return runAttachCli(argv, { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr, env: process.env });
+  },
   [TRIGGER_WORD]: (argv) => runTriggerCli(argv, {
     cwd: process.cwd(),
     stdout: process.stdout,
@@ -99,6 +104,8 @@ const cli = meow(
     $ nexus slash ls [--json]   List what / reaches here, and where each entry comes from
     $ nexus skills add <scope>/<name>[@<version>]   Install a skill artifact and declare it in murmur.yaml
     $ nexus skills rm <name>    Remove a skill artifact's declaration from murmur.yaml
+    $ nexus attach              List the capsules running on this machine
+    $ nexus attach <session>    Open a window on one: @1, a ses_ id, or its last 4 or more characters
 ${TRANSIT_HELP_LINES}
 ${TRIGGER_HELP_LINES}
 
@@ -391,6 +398,13 @@ if (relaunch?.kind === "refused") {
   process.exit(1);
 }
 
+// A reattach by --resume or --continue opens the capsule's most recent conversation and
+// shows other clients' work; with no plan it goes on the session as the catalog names it.
+const join =
+  attach && !cli.flags.url && resume.kind === "resume" && running && hasDoor(running)
+    ? await reattachPlan(running, resume.session, { workdir, named: cli.flags.resume })
+    : undefined;
+
 // A capsule this window's session hands work to was not launched from this manifest either.
 watchSlash ??= new SlashRegistry({ cwd: workdir, home: os.homedir(), env: process.env, config });
 const app = new App(tui, {
@@ -405,7 +419,8 @@ const app = new App(tui, {
   workdir,
   sealed:       cli.flags.sealed,
   unconfined:   cli.flags.unconfined,
-  resume:       resume.kind === "resume" ? resumeOptionsFor(resume) : undefined,
+  join,
+  resume:       join?.resume ?? (resume.kind === "resume" ? resumeOptionsFor(resume) : undefined),
   remoteHistoryWarning: resume.kind === "remoteNoHistory" ? formatRemoteNoHistory(resume) : undefined,
   runWizard,
 });

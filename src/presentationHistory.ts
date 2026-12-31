@@ -155,7 +155,7 @@ export function savePresentationHistory(
       if (message.role === "user") {
         // A refused message never reached the capsule, so no turn answers it.
         if (!message.refused) userText = message.text;
-      } else if (!message.replayed) {
+      } else if (!message.replayed && !message.observed) {
         own.push({ userText, assistantText: assistantText(message), message });
       }
     }

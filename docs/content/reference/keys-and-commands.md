@@ -12,7 +12,7 @@
 | Ctrl+Z / Ctrl+Y | Undo / redo the last edit of the input line |
 | Page Up / Page Down, mouse wheel | Scroll the transcript |
 | `q`, at an empty prompt | Detach: leave the capsule running. In a Transit chat (footer `[q] leave`) it leaves and the capsule stops. Like Ctrl+C it takes two presses: the first shows a notice and a second press within 3 seconds leaves |
-| Ctrl+C | Cancels the task under way; when idle, twice stops the capsule |
+| Ctrl+C | Cancels the task under way; when idle, twice stops the capsule. In an [attached window](#attached-windows) it never stops it |
 | Ctrl+L | Repaints the screen |
 
 With text in the prompt, `q` types like any other letter. To start a message with "q", type a
@@ -32,6 +32,19 @@ The first `q` shows one of these notices:
 A pending Ctrl+C does not count as the first press, and Ctrl+C during a turn still cancels it.
 [Leaving and coming back](../concepts/sessions.md#leaving-and-coming-back) says what the next
 window shows for a turn you left.
+
+## Attached windows
+
+In a window `nexus attach` opened, the capsule is never stopped:
+
+| Key | What it does |
+|---|---|
+| `q` twice, at an empty prompt | Leaves; the capsule keeps running |
+| Ctrl+C | Discards your queued messages first. Then cancels the turn this window sent. With none, twice leaves, after `Press Ctrl+C again to leave — the capsule keeps running` |
+
+Ctrl+C never cancels a task another client sent, in an attached window or in one `--resume` or
+`--continue` reattached. In a reattached window with no turn of its own, Ctrl+C twice stops the
+capsule.
 
 ## Team keys
 

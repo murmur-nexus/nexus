@@ -251,3 +251,28 @@ describe("interruptedTurnMessages", () => {
       + "The capsule's own record: mur trace show ses_one --workdir=/work/dir");
   });
 });
+
+describe("S11: two windows' open turns", () => {
+  const ids = (dir: string) => loadOpenTurns(dir, "ctx_test", []).map((t) => t.taskId);
+
+  test("S11: with `mine`, another window's turns are kept, and each keeps its place", () => {
+    const dir = tempDir();
+    saveOpenTurns(dir, "ctx_test", [turn({ taskId: "tsk_a" })], new Set(["tsk_a"]));
+    saveOpenTurns(dir, "ctx_test", [turn({ taskId: "tsk_b" })], new Set(["tsk_b"]));
+    assert.deepEqual(ids(dir), ["tsk_a", "tsk_b"]);
+    saveOpenTurns(dir, "ctx_test", [turn({ taskId: "tsk_a" })], new Set(["tsk_a"]));
+    assert.deepEqual(ids(dir), ["tsk_a", "tsk_b"]);
+    // This window's turn settled: only its own entry goes.
+    saveOpenTurns(dir, "ctx_test", [], new Set(["tsk_a"]));
+    assert.deepEqual(ids(dir), ["tsk_b"]);
+    saveOpenTurns(dir, "ctx_test", [], new Set(["tsk_b"]));
+    assert.ok(!fs.existsSync(openFile(dir)));
+  });
+
+  test("S11: without `mine` the file is replaced", () => {
+    const dir = tempDir();
+    saveOpenTurns(dir, "ctx_test", [turn({ taskId: "tsk_a" })]);
+    saveOpenTurns(dir, "ctx_test", [turn({ taskId: "tsk_b" })]);
+    assert.deepEqual(ids(dir), ["tsk_b"]);
+  });
+});

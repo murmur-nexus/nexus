@@ -89,6 +89,11 @@ export type Message =
        * build that does not know this field still reads and shows the turn.
        */
       interrupted?: true;
+      /**
+       * A task this window joined and did not send, so it does not know the prompt: shown,
+       * never saved as presentation history.
+       */
+      observed?: true;
     };
 
 // ── State-transition helpers ─────────────────────────────────────────────────
