@@ -14,6 +14,7 @@ export {
   type CapacityCeiling,
   type CardHolding,
   type GoneDeliverable,
+  type LockWait,
 } from "./types.js";
 export {
   admit,
@@ -31,6 +32,7 @@ export {
   holdsTouchLock,
   touchLockHolders,
   touchLockStart,
+  waitsForTakenLock,
   skipsStage,
 } from "./rules.js";
 export { formatWait } from "./format.js";

@@ -9,6 +9,8 @@ import {
   type AdmissionFacts,
   type AdmissionPoint,
   type CardHolding,
+  inTouchSpan,
+  type LockWait,
   type WorkspaceCount,
 } from "../admission/index.js";
 import type { BoardEvent, BoardService, Card, Lease, MachineCapsuleBudget } from "../board/index.js";
@@ -29,6 +31,7 @@ import { cardWorkspacePaths, goneRequiredPath, requiredKinds } from "./deliverab
 import { declaredMemberCount } from "./launcher.js";
 import { launchMemoryFor } from "./launchMemory.js";
 import { defaultPresetLibrary } from "../presetPackage/source.js";
+import { standingLockWait } from "./lockWait.js";
 import { errorMessage } from "../../util.js";
 
 // The I/O side of admission: the facts the pure rules read, gathered from the
@@ -178,7 +181,58 @@ export async function gatherAdmissionFacts(opts: {
     host = { facts: opts.host.read(), limits: preset.capacity, running, now: (opts.now ?? Date.now)() };
   }
   const held = await readHeld(board, preset, cards);
-  return { preset, cards, live, machine: machineFacts, workspaces, holdings, host, held };
+  const lockWaits = await readLockWaits(board, preset, cards);
+  return { preset, cards, live, machine: machineFacts, workspaces, holdings, host, held, lockWaits };
+}
+
+/** The standing touch-lock waits of the cards that can still take the lock: `complete`, or idle inside it. */
+async function readLockWaits(board: BoardService, preset: Preset, cards: readonly Card[]): Promise<Map<string, LockWait>> {
+  const waits = new Map<string, LockWait>();
+  if (preset.touchLock === null) return waits;
+  const waiting = cards.filter(
+    (c) =>
+      c.archivedAt === null &&
+      !isFinished(preset, c) &&
+      c.touches.length > 0 &&
+      (c.status === "complete" || (c.status === "idle" && inTouchSpan(preset, c.stage))),
+  );
+  if (waiting.length === 0) return waits;
+  const needsHuman = new Set((await board.needsHuman()).map((item) => item.cardId));
+  for (const card of waiting) {
+    const events = await board.listEvents({ cardId: card.cardId });
+    const standing = standingLockWait(events);
+    if (standing === null) continue;
+    waits.set(card.cardId, { since: standing.eventId, next: needsHuman.has(card.cardId) ? null : await nextOf(board, preset, card, events) });
+  }
+  return waits;
+}
+
+/** The stage a waiting card would enter, or start in when idle. */
+async function nextOf(board: BoardService, preset: Preset, card: Card, events: readonly BoardEvent[]): Promise<LockWait["next"]> {
+  if (card.status === "idle") {
+    const stage = preset.stages.find((s) => s.name === card.stage);
+    return stage === undefined ? null : { destination: stage, provider: (await idleClaim(board, stage, card.cardId)).provider };
+  }
+  const promotion = promotionOf(preset, card, events);
+  return promotion === null ? null : { destination: promotion.to, provider: providerAt(promotion.to, promotion.toTrack) };
+}
+
+/**
+ * The key the tick would claim for an idle card in `stage`: the stage's own, a
+ * branch card's current track, or a fan-out stage's first track.
+ */
+async function idleClaim(
+  board: BoardService,
+  stage: Stage,
+  cardId: string,
+): Promise<{ executor: Executor | null; provider: PresetWorkspaceProvider; address: string }> {
+  const own = { executor: null, provider: stage.effectiveWorkspaceProvider, address: stage.name };
+  if (stage.work.kind === "none") return own;
+  if (stage.work.kind === "single") return { ...own, executor: stage.work.executor };
+  const chosen = stage.work.mode === "branch" ? currentTrack(stage, await board.visitCounts(cardId)) : { track: stage.work.tracks[0] ?? null };
+  if (!("track" in chosen) || chosen.track === null) return own;
+  const { executor, effectiveWorkspaceProvider, name } = chosen.track;
+  return { executor, provider: effectiveWorkspaceProvider, address: `${stage.name}.${name}` };
 }
 
 /** This board's live leases that carry a demand, as the host rules read them without a machine file. */
@@ -504,21 +558,7 @@ async function admissionIn(board: BoardService, preset: Preset, card: Card, fact
   if (current.status === "idle") {
     const stage = preset.stages.find((s) => s.name === current.stage);
     if (stage === undefined || stage.work.kind === "none") return null;
-    // The key the tick would claim: the stage's own, a branch card's current
-    // track, or a fan-out stage's first track.
-    let executor: Executor | null = null;
-    let provider = stage.effectiveWorkspaceProvider;
-    let address = stage.name;
-    if (stage.work.kind === "single") {
-      executor = stage.work.executor;
-    } else {
-      const chosen = stage.work.mode === "branch" ? currentTrack(stage, await board.visitCounts(current.cardId)) : { track: stage.work.tracks[0] ?? null };
-      if ("track" in chosen && chosen.track !== null) {
-        executor = chosen.track.executor;
-        provider = chosen.track.effectiveWorkspaceProvider;
-        address = `${stage.name}.${chosen.track.name}`;
-      }
-    }
+    const { executor, provider, address } = await idleClaim(board, stage, current.cardId);
     let capsules = 1;
     try {
       if (executor !== null) capsules = reservationFor(executor);

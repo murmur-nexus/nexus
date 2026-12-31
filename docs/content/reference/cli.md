@@ -3488,7 +3488,8 @@ subscriber ops  recovered: delivered to http://127.0.0.1:47123 after failing for
 
 The board's log also shows `subscriber-registered` and `subscriber-removed`, with who ran the
 command. Drivers write `preset-reloaded` on each reload, `card-capacity-held` when a card starts
-waiting on the machine count, memory, CPU or spacing, [`memory-raised`](#memory-limits-the-board-learns)
+waiting on the machine count, memory, CPU or spacing, `touch-waiting` when a card starts waiting for
+the [touch lock](preset.md#which-waiting-card-gets-a-freed-lock) and no `card-waiting` entry says so, [`memory-raised`](#memory-limits-the-board-learns)
 when they raise a capsule's memory limit, and [`limits-not-read`](#limits-reached) when they cannot read what
 a run reached of its limits, whether or not anyone subscribes.
 
@@ -3666,7 +3667,7 @@ A key that ends in `_bytes` is in bytes, one that ends in `_percent` in percent 
 | `waitingOnPerson` | `{computed: true, cards: [...]}`, or `{computed: false, why}` when the preset could not be read. Each card: `card`, `track`, `kind` (`manual`, `awaiting` or `unconfirmable`), `since`, `detail` (the line the text prints under the card), `next` (the stage `mv` moves it to; `null` for `awaiting`), `confirmedBy`, `timeoutSecs`, `confirmedAt`, `checkEverySecs` (the last four `null` unless `awaiting`) |
 | `resolved` | `[{card, track, since, moves, hint}]`: `moves` lists the commands that move the card on, `hint` is the line the text prints |
 | `waitingOnDependencies` | `{computed: true, cards: [...]}`, or `{computed: false, why}`. Each card: `card`, `track`, `reason` (the wait as the text prints it), `rule` (`dependencies`), `summary`, `release`, `heldBy`: `[{cardId, number, title, stage, archived}]`, the dependencies still open |
-| `waitingOnLocks` | `{computed: true, cards: [...]}`, or `{computed: false, why}`. Each card: `card`, `track`, `point` (`dispatch` for an idle card waiting to start in its stage, `enter` for a finished card waiting to move on), `to` (the stage it waits for), `reason` (the wait as the text prints it), `rule` (`touch-lock`), `summary`, `release`, `paths` (its paths that overlap), `heldBy`: `[{cardId, number, title, stage, archived}]`, the cards holding the lock. `{computed: true, cards: []}` when the preset has no `touch_lock` |
+| `waitingOnLocks` | `{computed: true, cards: [...]}`, or `{computed: false, why}`. Each card: `card`, `track`, `point` (`dispatch` for an idle card waiting to start in its stage, `enter` for a finished card waiting to move on), `to` (the stage it waits for), `reason` (the wait as the text prints it), `rule` (`touch-lock`), `summary`, `release`, `paths` (its paths that overlap), `heldBy`: `[{cardId, number, title, stage, archived}]`, the cards holding the lock, or those that have waited longer for it. `{computed: true, cards: []}` when the preset has no `touch_lock` |
 | `waitingOnCapacity` | `{computed: true, cards: [...]}`, or `{computed: false, why}`. Each card: `card`, `track`, `reason` (the wait as the text prints it), `rule`, `summary`, `release`, `ceiling` (`stage`, `project`, `machine`, `memory`, `cpu`, `spacing` or `null`), `heldBy`: `[{cardId, number, title, stage, archived}]` |
 | `running` | `[{card, address, since, ageMs, runId: RunIdJson \| null, output, progress}]`, by card number then address. `output` is a script's output file; `progress` is the text's progress words |
 | `mergeQueue` | `[{card, stage, target, position, state, why}]`, head first; `state` is `testing`, `tested`, `waiting` or `held`. Absent when no card is in a merge queue |

@@ -708,6 +708,7 @@ export const EVENT_FORMATTERS: Readonly<Record<FormattedKind, EventFormatter>> =
     actor: actorOf(p),
   }),
   "touch-stacked": (p) => ({ fields: fields(str(p.stage), `behind card ${num(p.number) ?? "?"}`), actor: actorOf(p) }),
+  "touch-waiting": (p) => ({ fields: fields(str(p.from) === str(p.to) ? `to start in ${str(p.to) ?? "?"}` : arrow(p.from, p.to, "none"), str(p.reason)), actor: actorOf(p) }),
   "card-parent-reset": (p) => {
     const parents = Array.isArray(p.parents) ? p.parents.filter(isRecord) : [];
     return {

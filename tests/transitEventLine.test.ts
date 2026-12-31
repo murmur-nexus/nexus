@@ -844,6 +844,16 @@ const FIXTURES: Record<FormattedKind, Fixture[]> = {
       `${TS}  touch-stacked  Build · behind card 4  by ${DAEMON}`,
     ],
   ],
+  "touch-waiting": [
+    [
+      ev("touch-waiting", { from: "Plan", to: "Build", reason: "touch-lock: held", actor: DAEMON }),
+      `${TS}  touch-waiting  Plan → Build · touch-lock: held  by ${DAEMON}`,
+    ],
+    [
+      ev("touch-waiting", { from: "Build", to: "Build", reason: "touch-lock: held", actor: DAEMON }),
+      `${TS}  touch-waiting  to start in Build · touch-lock: held  by ${DAEMON}`,
+    ],
+  ],
   "dependency-rebuilt": [
     [
       ev("dependency-rebuilt", { stage: "Build", previous: "0123456789abcdef", base: "fedcba9876543210", actor: DAEMON }),

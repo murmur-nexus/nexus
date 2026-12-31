@@ -18,6 +18,7 @@ import {
   skipRuleHolds,
   moveInFacts,
   withHolding,
+  waitsForTakenLock,
   type AdmissionFacts,
   type AdmissionRequest,
   type AdmissionWait,
@@ -246,6 +247,7 @@ import {
 } from "./script.js";
 import { readScriptDeliverables } from "./scriptDeliverables.js";
 import { readRefusalNote } from "./refusal.js";
+import { TOUCH_WAITING_EVENT, standingLockWait } from "./lockWait.js";
 import { readTouchesFrom, type TouchesFromRead } from "./touchesFrom.js";
 import { selectCandidates, trackBelongsTo, type Candidate, type RunMode, type RunnableRoster } from "./select.js";
 import { readSelectInput } from "./selectInput.js";
@@ -4127,8 +4129,10 @@ class Engine implements TickEngine {
       const facts = await this.facts();
       const current = facts.cards.find((c) => c.cardId === card.cardId);
       if (current === undefined || current.status !== "complete" || current.stage !== from.name) continue;
-      const admission = admit({ card: current, destination: to, point: "enter", capsules: 0, provider: providerAt(to, toTrack) }, facts);
+      const request: AdmissionRequest = { card: current, destination: to, point: "enter", capsules: 0, provider: providerAt(to, toTrack) };
+      const admission = admit(request, facts);
       if (!admission.admitted) {
+        await this.noteLockWait(request, admission.wait, facts, address);
         const reason = formatWait(admission.wait);
         const reported = entries.some((e) => e.kind === "waiting" && e.cardId === card.cardId && e.reason === reason);
         if (!reported) entries.push(waitingEntry(ref, from.name, admission.wait, address));
@@ -4231,6 +4235,26 @@ class Engine implements TickEngine {
     done.push(...(await shelveWorkspaces(opts)));
     entries.push(...done);
     if (done.some((e) => e.kind === "released" || e.kind === "shelved")) this.holders.reset();
+  }
+
+  /**
+   * Records that a card started waiting for the touch lock, once per wait: the
+   * entry's place in the log decides who gets the lock first.
+   */
+  private async noteLockWait(request: AdmissionRequest, wait: AdmissionWait, facts: AdmissionFacts, to: string): Promise<void> {
+    const { card } = request;
+    if (facts.lockWaits?.has(card.cardId) || !waitsForTakenLock(request, wait, facts)) return;
+    await this.board.write((tx) => {
+      const now = tx.getCard(card.cardId);
+      if (now === null || now.stage !== card.stage || now.status !== card.status || now.archivedAt !== null) return;
+      if (standingLockWait(tx.listEvents({ cardId: card.cardId })) !== null) return;
+      tx.appendEvent({
+        cardId: card.cardId,
+        kind: TOUCH_WAITING_EVENT,
+        payload: { from: card.stage, to, reason: formatWait(wait), actor: this.daemonId },
+        needsHuman: false,
+      });
+    });
   }
 
   private facts(): Promise<AdmissionFacts> {
@@ -4339,6 +4363,7 @@ class Engine implements TickEngine {
       const request: AdmissionRequest = { card: current, destination: stage, point: "dispatch", capsules, provider: candidate.provider, demand };
       const admission = admit(request, facts);
       if (!admission.admitted) {
+        await this.noteLockWait(request, admission.wait, facts, stage.name);
         entries.push(waitingEntry(ref, candidate.address, admission.wait, null));
         continue;
       }

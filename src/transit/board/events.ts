@@ -129,6 +129,13 @@ export const TRANSIT_EVENT_KINDS = [
    * needs_human.
    */
   "touch-stacked",
+  /**
+   * A card started waiting for the touch lock and no `card-waiting` entry says so:
+   * payload { from, to, reason, actor }, `from` equal to `to` for an idle card
+   * waiting to start in its stage. Written once per wait; the oldest one goes first
+   * when the lock is free. Never raises needs_human.
+   */
+  "touch-waiting",
   "card-retried",
   "card-parked",
   /** A preset's notify command ran for a card: payload { state, key, reason, ok, exitCode, signal, timedOut, firstError }. */

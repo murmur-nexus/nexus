@@ -71,6 +71,14 @@ export interface CardHolding {
   gone: readonly GoneDeliverable[];
 }
 
+/** A card's standing wait for the touch lock. */
+export interface LockWait {
+  /** The id of the event that began the wait. Ids sort in the order they were written. */
+  since: string;
+  /** The stage the card would enter, or start in when idle; null while a person must resolve something first. */
+  next: { destination: Stage; provider: WorkspaceProvider } | null;
+}
+
 /** Everything the rules read. Gathered fresh before each decision; the rules never read anything else. */
 export interface AdmissionFacts {
   preset: Preset;
@@ -96,6 +104,8 @@ export interface AdmissionFacts {
   host: { facts: HostFacts; limits: HostLimits; running: readonly RunningDemand[]; now: number } | null;
   /** By card id, what each card's branch holds of its dependencies' unmerged work (dependencyMerge.ts). */
   held?: ReadonlyMap<string, readonly HeldCommit[]>;
+  /** By card id, the cards waiting for the touch lock; absent leaves waiting time out of the order. */
+  lockWaits?: ReadonlyMap<string, LockWait>;
 }
 
 /** A card in the way, as a wait names it. */

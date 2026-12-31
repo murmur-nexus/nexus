@@ -1661,16 +1661,34 @@ the lock and never holds it. A card is never held back by:
 | Card | Why it does not count |
 |---|---|
 | A card behind it, in an earlier stage of the lock | The card further along goes first |
-| An idle card queued behind it in the same stage, which has not started | The same: the card ahead in the stage starts first |
+| An idle card queued behind it in the same stage, which has not started | The card that has [waited longest for the lock](#which-waiting-card-gets-a-freed-lock) starts first, then the one ahead in the stage |
 | A card that depends on it, directly or through other cards | A dependent must not hold the paths its own dependency needs, so the lock cannot deadlock with `depends_on` |
 
-When several cards wait for the same paths, one pass lets one of them in and the others keep waiting
-for it. [`queue_order`](#which-waiting-card-goes-first-queue_order) sets which one.
+### Which waiting card gets a freed lock
+
+When several cards wait for the same paths, one pass lets one of them in and the others keep waiting.
+The card that has waited longest for the lock goes first, whatever its position or the line of cards
+behind it. A card whose run ends in the pass that frees the lock queues behind the
+cards already waiting. The others say whom they wait for:
+
+```text
+touch-lock: the card's paths overlap 1 card that has waited longer for the touch lock (Build to Done): "src/a.rs"; held by #2 "two" (Plan); released when each has had the lock, or stops waiting for it
+```
+
+| Case | What happens |
+|---|---|
+| When a wait starts | When the lock is first the reason a card cannot go on. The card's log has a `card-waiting` or a `touch-waiting` entry from that moment, so the wait survives a restart of the driver |
+| When a wait ends | When the card moves or starts a run, or a person moves, retries, reruns, parks or archives it |
+| The card that waited longest cannot go yet, because another card holds one of its other paths, or a dependency, a slot or something [that needs you](cli.md#what-needs-you) holds it | It keeps its place in the line, and the next card that can go does |
+| The card that waited longest is idle and its capsule is [not ready](cli.md#nexus-transit-doctor) on this host | Newer idle cards in its stage whose paths overlap wait too, until the capsule is ready or the card moves |
+| One card depends on the other, directly or through other cards | Neither waits for the other's turn |
+| `nexus transit mv` | Ignores the line. A card that holds the lock still refuses the move |
 
 ### Which waiting card goes first (`queue_order`)
 
 `queue_order`, at the top level of the preset, orders the cards that finished their stage and wait to
-enter the next one:
+enter the next one. Among cards that wait for the same touch lock, the [longest
+wait](#which-waiting-card-gets-a-freed-lock) goes before it:
 
 ```yaml
 queue_order: longest_chain
@@ -1684,11 +1702,8 @@ queue_order: longest_chain
 The line is counted by its length: a card with three cards in a row behind it goes before a card with
 five cards that each depend on it directly.
 
-Two kinds of card do not follow `longest_chain`:
-
-- Idle cards waiting to start a run in the stage they are in start by position, then number. When
-  `from` is the stage new cards start in, the cards waiting there for the lock are of this kind.
-- A card whose run ends in the pass that releases the lock can enter before the cards already waiting.
+Idle cards waiting to start a run in the stage they are in do not follow `longest_chain`: they start
+by longest wait for the touch lock, then position, then number.
 
 ### Cards that skip stages of the lock
 
