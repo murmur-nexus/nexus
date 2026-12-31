@@ -2142,6 +2142,10 @@ without these variables, and `changes` names each one:
 - A variable whose name starts with a digit, or holds anything but letters, digits and `_`.
 - A variable whose value holds a Unicode noncharacter, such as U+FFFF.
 
+Do not restart the daemon with `systemctl --user restart`: it stops the daemon and does not start it
+again, because the file is gone. Stop the daemon when no card is running (`kill <pid>`) and run
+`provision` again.
+
 Where a Linux host cannot run the unit, provision starts the daemon in a session and process group
 of its own instead, with no terminal, and `handOver` holds a `no-own-unit` item. A capsule run that
 stays in that daemon's control group is not measured, and its limits are not learned; a run that `mur`
