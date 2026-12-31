@@ -1,6 +1,18 @@
 import type { Component } from "../tui/index.js";
 import { wrapTextWithAnsi, padToWidth } from "../tui/index.js";
 
+/**
+ * `text` with nothing in it that a terminal acts on: line breaks become `\n`, CSI sequences
+ * go, then every other C0 or C1 character but `\n` and `\t`. The visible characters stay,
+ * those after an unfinished sequence included.
+ */
+export function printableText(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+}
+
 // User messages in the scroll buffer are rendered as a full-width background
 // bar.  The › prefix is at column 1, matching the input box exactly, so both
 // visually sit on the same vertical rail.
@@ -30,7 +42,8 @@ export class UserMessage implements Component {
 
     const paddingLine = BG + " ".repeat(width) + RESET;
 
-    const text = this.opts.source === undefined ? this.text : `${this.text}\x1b[2m · ${this.opts.source}\x1b[22m`;
+    const body = printableText(this.text);
+    const text = this.opts.source === undefined ? body : `${body}\x1b[2m · ${this.opts.source}\x1b[22m`;
     const wrapped = wrapTextWithAnsi(text, innerWidth);
     const lines: string[] = [];
 

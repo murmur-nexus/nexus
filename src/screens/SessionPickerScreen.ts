@@ -11,6 +11,7 @@ import { formatAge, formationCounts, formationStartedAt, formationSummary, membe
 import { FormationScreen } from "./FormationScreen.js";
 import { stripUntrustedFence } from "../untrustedFence.js";
 import { stripTurnReminder } from "../turnReminder.js";
+import { sanitizeWireText } from "../handoffs.js";
 
 // The list `nexus --resume` opens with no id: this project's sessions, newest at the
 // top and selected, so a bare Enter continues where the user last was. Shown in place
@@ -357,7 +358,7 @@ export class SessionPickerScreen implements Component {
     // Stripped again here, not only where the catalog read it: a fence tag drawn
     // into the list would be text the user never wrote, offered as their own.
     const prompt = session.firstPrompt
-      ? truncate(stripTurnReminder(stripUntrustedFence(session.firstPrompt)), Math.max(8, width - 6))
+      ? truncate(sanitizeWireText(stripTurnReminder(stripUntrustedFence(session.firstPrompt))), Math.max(8, width - 6))
       : "(no recorded prompt)";
     rows.push(`\x1b[2m    ${prompt}\x1b[0m`);
     return rows;

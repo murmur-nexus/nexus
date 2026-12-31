@@ -944,7 +944,9 @@ record holds each turn once it finishes, and the open-turns file is not read.
 
 Two windows can be open on one conversation, through `nexus --resume`:
 
-- each window shows its own turns, and those it picked up when it opened;
+- windows that joined the same running capsule show the same messages and replies, in the order
+  the capsule ran them;
+- a window that launched its capsule shows its own turns, and those it picked up when it opened;
 - the turns of both are saved, each once and in the order they finished;
 - the next `nexus --resume` shows them all.
 
@@ -963,11 +965,15 @@ Leaving a `--url` window never stops the capsule.
   `scope: set when the capsule was launched`, since nexus reads no manifest for it.
 - It continues the capsule's most recent conversation. What you type is sent at once, with no
   question first.
-- The agent's side of a task another client sends appears as it happens, under
-  `── task <id> · from another client ──`. The message that started it is not shown: nexus did not
-  send it.
+- A message another client sends appears as a message of yours does, directly above the reply to
+  it, when the capsule starts on it. The reply appears as it happens.
+- An answer anyone gives to a task's question appears the same way, yours included.
+- `── task <id> · from another client ──` stands in place of the message when the window has none
+  for the task: the message held no text and no image, the capsule no longer holds it, the runtime
+  started the task itself, or `mur` sends no prompts. `mur` 0.18.0 and earlier send none.
 - A question such a task asks opens as usual, and you can answer it.
-- What you type while another client's task runs waits in the queue until your own task starts.
+- What you type waits in the queue until your own task starts, so it stands where it ran. With a
+  `mur` that sends no prompts, it waits only while another client's task runs.
 - It runs the [triggers](#who-runs-a-trigger) of the capsule's folder, as any window does.
 - It never stops the capsule, however you leave, and never cancels another client's task.
 
@@ -978,14 +984,15 @@ The window shows the turns `mur` records for the conversation, and those nexus s
 holds no history of the conversation, nexus uses the folder above. After these come the turns only
 the capsule still holds. A turn another window has open is shown under its prompt.
 
-Turns of another client's task are not saved. Two windows on one conversation keep each other's
-saved turns.
+A turn another client's message started is saved when the window has that message, under the
+conversation the turn ran in. A turn without it is not saved. Two windows on one conversation keep
+each other's saved turns.
 
 | The window says | When |
 |---|---|
 | `This capsule has run no task yet, so there is no history. What you send starts a new conversation.` | The capsule has run no task |
 | `No history of this conversation is saved in <folder>. What follows is only what the capsule still holds of its recent work.` | Nothing is recorded or saved, and turns have ended |
-| `Part of this conversation is not saved in <folder>: <n> of its turns. Those the capsule still holds follow, without the messages that started them.` | Some ended turns are not saved |
+| `Part of this conversation is not saved in <folder>: <n> of its turns. Those the capsule still holds follow.` | Some ended turns are not saved |
 | `The capsule keeps only its last 512 stream events, so earlier steps are missing here.` | The capsule has dropped events, and turns are unsaved or a task was running when you joined |
 | `nexus could not read murmur's record of this conversation: <reason>` | `mur` could not show the record |
 

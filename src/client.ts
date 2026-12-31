@@ -17,6 +17,7 @@ export {
   type TaskStatus,
   type TaskSnapshot,
   type TaskStatusUpdateEvent,
+  type TaskPromptEvent,
   type TaskArtifactUpdateEvent,
   type RequestOptions,
   type ResidueItem,

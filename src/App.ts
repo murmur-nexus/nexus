@@ -95,6 +95,7 @@ import { classifyToolArtifact, parseArtifactOutcome } from "./components/toolReg
 import { conversationToMessages } from "./components/conversationToMessages.js";
 import { enrichPresentationHistory, presentationHistoryMessages, savePresentationHistory } from "./presentationHistory.js";
 import { EventQueue } from "./eventQueue.js";
+import { promptText } from "./taskPrompt.js";
 import { stripUntrustedFence } from "./untrustedFence.js";
 import { SlashRegistry, type CommandContext } from "./components/commandRegistry.js";
 import { DEFAULT_CONFIG, saveConfig, type NexusConfig } from "./config.js";
@@ -241,12 +242,14 @@ export interface ResumeOptions {
   conversation?: Conversation;
 }
 
+type UserEntry = Extract<Message, { role: "user" }>;
+
 // A message already handed to the capsule whose task has not started yet. Its
 // transcript entry is withheld until the task starts, so the transcript stays in
 // execution order rather than in typing order.
 interface QueuedSend {
   readonly text: string;
-  readonly userMsg: Message;
+  readonly userMsg: UserEntry;
   readonly invocation?: SlashInvocation;
   /** Lines shown under the row once it is committed. */
   readonly notes?: readonly string[];
@@ -259,6 +262,11 @@ interface QueuedSend {
   taskId?: string;
   /** Dropped from the queue by the person; its task is cancelled and never shown. */
   discarded?: boolean;
+  /**
+   * Nothing this window knows of was ahead of it, but another client's message may have
+   * reached the capsule first: it waits in the strip until its own task starts.
+   */
+  heldForOrder?: boolean;
 }
 
 /**
@@ -616,6 +624,21 @@ export class App {
   private pendingSends = 0;
   private heldEvents: A2AEvent[] = [];
   private joinGapSaid = false;
+
+  // ── Other clients' messages ──
+  // Set by the first prompt on the stream: this capsule's `mur` sends them.
+  private promptsSeen = false;
+  // Steering messages accepted and still in the strip, by the task each started.
+  private readonly steerSends = new Map<string, QueuedSend>();
+
+  // ── Turn order (opts.join, opts.watch) ──
+  // Each task has its own follower, and a burst of events (a replay, or events held back)
+  // can outrun an earlier one. So the event a task begins with, and its final one, wait for
+  // every task whose final event was routed before it to be drawn.
+  private ranBefore: Promise<unknown> = Promise.resolve();
+  private readonly waitsFor = new WeakMap<A2AEvent, Promise<unknown>>();
+  private readonly drawn = new WeakMap<AsyncIterable<A2AEvent>, () => void>();
+  private readonly begun = new WeakSet<EventQueue>();
 
   // ── Open turns ──
   // Every turn sent or adopted and not yet settled, in execution order: the capsule runs
@@ -2092,7 +2115,7 @@ export class App {
     wakeOutcome?: (outcome: WakeOutcome) => void,
   ): void {
     if (!this.sessionScreen) return;
-    const userMsg: Message = { id: `u-${++this.msgCounter}`, role: "user", text, ...(invocation ? { invocation } : {}) };
+    const userMsg: UserEntry = { id: `u-${++this.msgCounter}`, role: "user", text, ...(invocation ? { invocation } : {}) };
     const entry: QueuedSend = {
       text,
       userMsg,
@@ -2107,7 +2130,10 @@ export class App {
     // Behind another client's work counts as waiting too.
     const startsNow = this.sendsInFlight === 0 && !(this.opts.join && this.observedInFlight > 0);
     this.sendsInFlight++;
-    if (startsNow) {
+    // Once the capsule is known to send prompts, a joined window puts its own message in
+    // where its task starts: another client's may be running ahead of it.
+    if (startsNow && this.opts.join && this.promptsSeen) entry.heldForOrder = true;
+    if (startsNow && !entry.heldForOrder) {
       // Nothing ahead of it, so it is not queued behind anything — it goes into
       // the transcript now, before the line reporting the turn it starts. Held
       // back until the first event, it appeared *after* that line, and what the
@@ -2186,13 +2212,17 @@ export class App {
     if (!watch || this.detached) return;
     for (const queue of this.taskQueues.values()) queue.close();
     this.taskQueues.clear();
+    // Delivered, and no event is left to put them in: they go in now.
+    for (const entry of this.steerSends.values()) this.commitSteering(entry);
+    this.steerSends.clear();
     if (this.watchEndNoticed) return;
     this.watchEndNoticed = true;
     this.sessionScreen?.showSystemMessage(closedNotice(watch.member, reason, watch.exit).join("\n"));
     this.tui.requestRender();
   }
 
-  private routeWatchEvent(event: A2AEvent): void {
+  /** `held` marks an event routed before, then held back while a send was unanswered. */
+  private routeWatchEvent(event: A2AEvent, held = false): void {
     if (event.type === "CapsuleClosedEvent") {
       // The alive-poll would find this too, a beat later; this is the capsule
       // saying so itself.
@@ -2247,11 +2277,14 @@ export class App {
       return;
     }
 
+    // Before the skip below, so that the replayed prompt of a saved turn counts.
+    if (event.type === "TaskPromptEvent") this.promptsSeen = true;
+
     // A task this session did not send: another client's, or a replayed event
     // from before this watch connected. Not ours to render — except in a watch,
     // where every task the member runs is what there is to see, and in a window that
     // joined a capsule, which shows what is not on screen already.
-    if (this.opts.watch) {
+    if (this.opts.watch && !held) {
       this.knownTasks.noteEvent(event.taskId, event.type === "TaskStatusUpdateEvent" ? !event.final : undefined);
     }
     const join = this.opts.join;
@@ -2259,12 +2292,10 @@ export class App {
     let queue = this.taskQueues.get(event.taskId);
     if (!queue) {
       if (!(this.opts.watch || join) || event.taskId === "") return;
-      if (join) {
-        if (this.finishedTasks.has(event.taskId)) return;
-        if (this.pendingSends > 0) {
-          this.heldEvents.push(event);
-          return;
-        }
+      if (join && this.finishedTasks.has(event.taskId)) return;
+      if (this.pendingSends > 0) {
+        this.heldEvents.push(event);
+        return;
       }
       queue = new EventQueue();
       this.taskQueues.set(event.taskId, queue);
@@ -2273,6 +2304,7 @@ export class App {
 
     const adoption = this.adoptedTasks.get(event.taskId);
     if (adoption) adoption.heardFrom = true;
+    if (this.opts.watch || join) this.holdOrder(event, queue);
     queue.push(event);
     if (event.type === "TaskStatusUpdateEvent" && event.final) {
       // The task is over, so its consumer's iteration should end with it.
@@ -2282,13 +2314,27 @@ export class App {
     }
   }
 
+  /** Marks what `event` waits for before its follower draws it (see `ranBefore`). */
+  private holdOrder(event: A2AEvent, queue: EventQueue): void {
+    const status = event.type === "TaskStatusUpdateEvent" ? event : undefined;
+    const begins =
+      !this.begun.has(queue) && event.type !== "TaskPromptEvent" && status?.status.state !== "submitted";
+    if (begins) this.begun.add(queue);
+    if (!begins && !status?.final) return;
+    this.waitsFor.set(event, this.ranBefore);
+    if (status?.final) {
+      const done = new Promise<void>((resolve) => this.drawn.set(queue, resolve));
+      this.ranBefore = Promise.all([this.ranBefore, done]);
+    }
+  }
+
   /**
    * Routes the held events whose task now has a queue, and, once no send is unanswered,
    * the rest too: those are other clients'.
    */
   private routeHeldEvents(): void {
     const held = this.heldEvents.splice(0);
-    for (const event of held) this.routeWatchEvent(event);
+    for (const event of held) this.routeWatchEvent(event, true);
   }
 
   /**
@@ -2317,7 +2363,7 @@ export class App {
 
     void (async () => {
       let taskId: string;
-      let events: AsyncIterable<A2AEvent>;
+      let following: Promise<void>;
       try {
         // `sendTask` submits the task and names it; the watch already running
         // carries its events. Splitting the two is what lets the capsule hold a
@@ -2337,13 +2383,16 @@ export class App {
         // Open from here until it settles. It reads as queued until its first event
         // takes the live frame.
         entry.taskId = taskId;
+        entry.userMsg.taskId = taskId;
         entry.wakeOutcome?.({ kind: "started", taskId });
         if (entry.discarded) this.cancelQueuedTask(taskId);
         this.openTurns.set(taskId, { taskId, userText: entry.text, state: "queued", items: () => [] });
         this.persistOpenTurns();
         const queue = new EventQueue();
         this.taskQueues.set(taskId, queue);
-        events = queue;
+        // Waiting on its queue before the held events go out, so this task's are read in
+        // the order the door sent them beside the others'.
+        following = this.followTask(taskId, queue, entry);
         this.routeHeldEvents();
         // From here there is a turn to report on, whether or not it has sent
         // anything back yet — the wait before the first event is the one most
@@ -2352,12 +2401,16 @@ export class App {
       } catch (err) {
         this.routeHeldEvents();
         this.dropQueued(entry);
+        // No turn follows to count it off. Left counted, the next message would read as
+        // waiting behind another, and one of those is not shown when refused.
+        if (entry.heldForOrder) this.sendsInFlight = Math.max(0, this.sendsInFlight - 1);
         if (err instanceof A2ARefusedError) {
           // The capsule understood and declined — a full queue answers this way.
           // That is a refusal of the message, not a failed task, so it never
           // reaches the transcript as one. A message already committed is marked
           // where it sits; a queued one was never committed, and stays out.
           if (this.messages.includes(entry.userMsg)) screen.markRefused(entry.userMsg.id);
+          else if (entry.heldForOrder && !entry.discarded) this.commitRefused(entry);
           const manifestNote = this.lifecycleStatus ? queueRefusalManifestNote(this.lifecycleStatus) : undefined;
           if (entry.wakeOutcome) {
             // The wake queue says this one, with what becomes of its trigger.
@@ -2381,7 +2434,7 @@ export class App {
         return;
       }
 
-      await this.followTask(taskId, events, entry);
+      await following;
     })();
   }
 
@@ -2399,8 +2452,17 @@ export class App {
     const screen = this.sessionScreen;
     const watch = this.opts.watch;
     if (!capsule || !screen || !watch) return;
-    const id = `u-${++this.msgCounter}`;
-    this.commitUserMessage({ id, role: "user", text, ...(invocation ? { invocation } : {}) }, notes);
+    const userMsg: UserEntry = { id: `u-${++this.msgCounter}`, role: "user", text, ...(invocation ? { invocation } : {}) };
+    const entry: QueuedSend = { text, userMsg, ...(invocation ? { invocation } : {}), ...(notes?.length ? { notes } : {}) };
+    // With prompts on the stream the member's other messages are drawn, so this one waits
+    // for its task to start, to stand in execution order among them.
+    if (this.promptsSeen) {
+      entry.heldForOrder = true;
+      this.queuedSends.push(entry);
+      this.showQueuedSends();
+    } else {
+      this.commitUserMessage(userMsg, notes);
+    }
     this.tui.requestRender();
     this.steerChain = this.steerChain.then(async () => {
       const threaded = this.memberConversation === "threaded";
@@ -2417,24 +2479,54 @@ export class App {
         this.tui.requestRender();
       }
       this.announcedTarget = target;
+      let taskId: string;
       try {
-        const taskId = await capsule.sendTask(text, {
-          contextId: target.contextId,
-          ...this.tokenOption(),
-        });
-        this.ownTaskIds.add(taskId);
-        this.knownTasks.noteSent(taskId, target.contextId);
+        this.pendingSends++;
+        try {
+          taskId = await capsule.sendTask(text, {
+            contextId: target.contextId,
+            ...this.tokenOption(),
+          });
+        } finally {
+          this.pendingSends--;
+        }
       } catch (err) {
+        this.routeHeldEvents();
+        this.dropQueued(entry);
         // Only a refusal is marked: a transport failure may have delivered the message.
         if (err instanceof A2ARefusedError) {
-          screen.markRefused(id);
+          if (entry.heldForOrder) this.commitRefused(entry);
+          else screen.markRefused(userMsg.id);
           screen.showRefusal(`Capsule would not accept the message: ${describeError(err, this.doorContext)}`);
           this.tui.requestRender();
           return;
         }
         this.showError(describeError(err, this.doorContext), capsule.sessionId);
+        return;
       }
+      userMsg.taskId = taskId;
+      entry.taskId = taskId;
+      this.ownTaskIds.add(taskId);
+      this.knownTasks.noteSent(taskId, target.contextId);
+      if (this.queuedSends.includes(entry)) {
+        // A watch that is over brings no event to put it in.
+        if (this.watchEndNoticed) this.commitSteering(entry);
+        else this.steerSends.set(taskId, entry);
+      }
+      this.routeHeldEvents();
     });
+  }
+
+  /** Moves a steering message from the strip into the transcript. */
+  private commitSteering(entry: QueuedSend): void {
+    this.dropQueued(entry);
+    this.commitUserMessage(entry.userMsg, entry.notes);
+  }
+
+  /** A message held in the strip that the capsule refused: shown, so the person sees what was. */
+  private commitRefused(entry: QueuedSend): void {
+    entry.userMsg.refused = true;
+    this.commitUserMessage(entry.userMsg, entry.notes);
   }
 
   /**
@@ -2451,6 +2543,9 @@ export class App {
    *
    * `adopted` without `own` is an open turn shown and not taken over: it is observed, its
    * saved `prompt` stands where the line naming the task would, and its settled turn is saved.
+   *
+   * An observed task's prompt off the stream stands there too. A joined window saves such a
+   * turn under the conversation the prompt names.
    */
   private async followTask(
     taskId: string,
@@ -2468,16 +2563,27 @@ export class App {
       if (join) this.observedTasks.add(taskId);
       screen.setTurnActive(true);
     }
-    // A joined window does not know the prompt of a task it only observed, so never saves it.
-    const unsaved = join && !own && !adopted?.prompt ? { observed: true as const } : {};
-    // The line naming an observed task, or an adopted turn's prompt, has been committed.
+    // Another client's message that started this task, off the stream, and its conversation.
+    let prompt: UserEntry | undefined;
+    let promptContext = "";
+    // Whether the capsule has begun on the task, as far as its events say.
+    let started = false;
+    // What opens an observed turn (its prompt, or the line naming it) has been committed.
     let announced = false;
     const announce = () => {
       if (own || announced) return;
       announced = true;
+      const steered = this.steerSends.get(taskId);
       if (adopted?.prompt) this.commitUserMessage(adopted.prompt);
+      else if (steered) {
+        this.steerSends.delete(taskId);
+        this.commitSteering(steered);
+      } else if (prompt) this.commitUserMessage(prompt);
       else if (!this.ownTaskIds.has(taskId)) screen.showSystemMessage(`── task ${taskId}${join ? " · from another client" : ""} ──`);
     };
+
+    // In a watch, whether there is a message to put above this turn.
+    const hasOpening = (): boolean => prompt !== undefined || this.steerSends.has(taskId);
 
     let settled = false;
     // Timed from when the capsule started the task, not from the send: a task
@@ -2559,7 +2665,7 @@ export class App {
     // goes in above its answer, and a gap is said.
     const beforeSettle = () => {
       // Another client's task may still hold the live frame: what opens this turn goes in first.
-      if (join) {
+      if (join || (watch && hasOpening())) {
         enterTranscript();
         announce();
       }
@@ -2580,6 +2686,20 @@ export class App {
     const setTaskNow = () => {
       setTask();
       this.tui.requestRender();
+    };
+
+    // Puts the settled turn in the transcript and saves it. A joined window does not save
+    // an observed turn with no prompt, and saves one from another conversation there.
+    const commitTurn = (turn: Extract<Message, { role: "agent" }>) => {
+      const mine = !!own || !!adopted?.prompt || promptContext === this.conversationId;
+      const msg: typeof turn = join && !mine ? { ...turn, observed: true } : turn;
+      this.messages.push(msg);
+      screen.addSettledMessage(msg);
+      this.persistPresentationHistory();
+      const workdir = this.historyWorkdir();
+      if (join && !mine && prompt && promptContext !== "" && workdir) {
+        savePresentationHistory(workdir, promptContext, [prompt, turn], this.heldTurns);
+      }
     };
 
     const finalizeOpen = () => {
@@ -2605,6 +2725,8 @@ export class App {
 
     try {
       for await (const event of events) {
+        const earlier = this.waitsFor.get(event);
+        if (earlier) await earlier;
         if (
           event.type === "TaskToolCallStartedEvent" ||
           event.type === "TaskArtifactUpdateEvent" ||
@@ -2612,6 +2734,27 @@ export class App {
         ) {
           this.noteHandoff({ kind: "session" }, event);
         }
+        if (event.type === "TaskPromptEvent") {
+          const text = promptText(event);
+          if (text === undefined) continue;
+          if (event.kind === "task") {
+            // Kept, not drawn: it goes in when the turn does. This window's own is on screen.
+            if (!own && !adopted?.prompt && !prompt && !this.ownTaskIds.has(taskId)) {
+              prompt = { id: `p-${taskId}`, role: "user", text, taskId };
+              promptContext = event.contextId;
+            }
+          } else if (event.kind === "answer" && (join || watch)) {
+            enterTranscript();
+            announce();
+            this.commitUserMessage({ id: `u-${++this.msgCounter}`, role: "user", text, taskId, answer: true });
+            this.tui.requestRender();
+          }
+          continue;
+        }
+        if (event.type !== "TaskStatusUpdateEvent" || (event.status.state !== "submitted" && event.status.state !== "canceled")) {
+          started = true;
+        }
+
         if (event.type === "TaskThinkingOutputEvent") {
           const last = items[items.length - 1];
           if (last?.kind === "thinking" && !last.complete) {
@@ -2723,7 +2866,14 @@ export class App {
         } else {
           const { state } = event.status;
           // Waiting in the capsule's queue: it must not take the live frame from the task running.
-          if (join && state === "submitted") continue;
+          if (state === "submitted" && (join || (watch && hasOpening()))) continue;
+          // Another client's message, cancelled before the capsule began on it: nothing ran.
+          if (state === "canceled" && prompt && !started) {
+            settled = true;
+            this.releaseLive(token);
+            this.tui.requestRender();
+            continue;
+          }
           // TaskStatusUpdateEvent — flush any pending throttled render first
           finalizeOpen();
           // A later status says another client's question, replayed or asked earlier, is no
@@ -2788,10 +2938,8 @@ export class App {
               let settledItems = reconcileAnswer(finalizeItems([...shown().items]), response);
               // Settled from the door's answer alone: the answer never streamed, so it closes the turn here.
               if (adoption?.noReplay) settledItems = withClosingAnswer(settledItems, response);
-              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "completed", durationMs: startedAt ? Date.now() - startedAt : undefined, items: settledItems, response, ...unsaved };
-              this.messages.push(msg);
-              screen.addSettledMessage(msg);
-              this.persistPresentationHistory();
+              const msg: Extract<Message, { role: "agent" }> = { id: `a-${taskId}`, role: "agent", taskId, finalState: "completed", durationMs: startedAt ? Date.now() - startedAt : undefined, items: settledItems, response };
+              commitTurn(msg);
               this.settleOpenTurn(taskId);
               settled = true;
               this.releaseLive(token);
@@ -2803,10 +2951,8 @@ export class App {
             case "rejected": {
               const reason = stripUntrustedFence((event.status as { reason?: string }).reason ?? "unknown");
               beforeSettle();
-              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "failed", durationMs: startedAt ? Date.now() - startedAt : undefined, reason, items: finalizeItems([...shown().items]), ...unsaved };
-              this.messages.push(msg);
-              screen.addSettledMessage(msg);
-              this.persistPresentationHistory();
+              const msg: Extract<Message, { role: "agent" }> = { id: `a-${taskId}`, role: "agent", taskId, finalState: "failed", durationMs: startedAt ? Date.now() - startedAt : undefined, reason, items: finalizeItems([...shown().items]) };
+              commitTurn(msg);
               this.settleOpenTurn(taskId);
               settled = true;
               this.releaseLive(token);
@@ -2824,10 +2970,8 @@ export class App {
                 break;
               }
               beforeSettle();
-              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "cancelled", durationMs: startedAt ? Date.now() - startedAt : undefined, items: finalizeItems([...shown().items]), ...unsaved };
-              this.messages.push(msg);
-              screen.addSettledMessage(msg);
-              this.persistPresentationHistory();
+              const msg: Extract<Message, { role: "agent" }> = { id: `a-${taskId}`, role: "agent", taskId, finalState: "cancelled", durationMs: startedAt ? Date.now() - startedAt : undefined, items: finalizeItems([...shown().items]) };
+              commitTurn(msg);
               this.settleOpenTurn(taskId);
               settled = true;
               this.releaseLive(token);
@@ -2846,11 +2990,8 @@ export class App {
                 finalState: "failed",
                 reason: `The capsule reported a state this build of nexus does not recognise: "${raw}"`,
                 items: finalizeItems([...shown().items]),
-                ...unsaved,
               };
-              this.messages.push(msg);
-              screen.addSettledMessage(msg);
-              this.persistPresentationHistory();
+              commitTurn(msg);
               this.settleOpenTurn(taskId);
               settled = true;
               this.releaseLive(token);
@@ -2894,6 +3035,7 @@ export class App {
       this.showError(describeError(err, this.doorContext), this.capsule?.sessionId);
     } finally {
       settled = true;
+      this.drawn.get(events)?.();
       if (own) this.sendsInFlight = Math.max(0, this.sendsInFlight - 1);
       else this.observedInFlight = Math.max(0, this.observedInFlight - 1);
       screen.setTurnActive(this.sendsInFlight + this.observedInFlight > 0);
@@ -2920,7 +3062,8 @@ export class App {
   }
 
   private showQueuedSends(): void {
-    this.sessionScreen?.setQueuedSends(this.queuedSends.map(queuedLabel));
+    // Ctrl+C and Ctrl+S act on no queue in a watch.
+    this.sessionScreen?.setQueuedSends(this.queuedSends.map(queuedLabel), !this.opts.watch);
   }
 
   /** Commits a user message to the transcript, in execution order, with `notes` under it. */
@@ -3032,7 +3175,7 @@ export class App {
       this.adoptedTasks.set(turn.taskId, { turn, heardFrom: false, checked: false, settled: false, noReplay: false, interrupt: false });
       const send: QueuedSend = {
         text: turn.userText,
-        userMsg: { id: `history-open-u-${turn.taskId}`, role: "user", text: turn.userText },
+        userMsg: { id: `history-open-u-${turn.taskId}`, role: "user", text: turn.userText, taskId: turn.taskId },
       };
       return { turn, send, queue };
     });
@@ -3057,7 +3200,7 @@ export class App {
     for (const { turn, queue } of shown) {
       void this.followTask(turn.taskId, queue, undefined, {
         seed: turn.items,
-        prompt: { id: `history-open-u-${turn.taskId}`, role: "user", text: turn.userText },
+        prompt: { id: `history-open-u-${turn.taskId}`, role: "user", text: turn.userText, taskId: turn.taskId },
         running: turn.state === "running",
         ...(turn.startedAt !== undefined ? { startedAt: turn.startedAt } : {}),
       });

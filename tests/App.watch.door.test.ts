@@ -4,13 +4,15 @@
 // This file must never import the stream harness, which mocks the SDK away.
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 
 import { App } from "../src/App.js";
 import { TUI } from "../src/tui/tui.js";
 import type { Terminal } from "../src/tui/terminal.js";
 import { attachTarget } from "../src/capsuleRegistry.js";
 import type { MemberWatch, WatchOutcome } from "../src/watchMode.js";
-import { startFakeDoor, statusFrame, textFrame, toolCallStartedFrame, type FakeDoor, type FakeDoorOptions } from "./support/fakeDoor.js";
+import type { Message } from "../src/state.js";
+import { promptFrame, startFakeDoor, statusFrame, textFrame, toolCallStartedFrame, type FakeDoor, type FakeDoorOptions } from "./support/fakeDoor.js";
 import { capsuleRecord, formationId } from "./support/capsuleRecord.js";
 import { KeyTerminal } from "./support/keyTerminal.js";
 
@@ -381,5 +383,58 @@ describe("S10: answering a threaded member's question", () => {
     assert.equal(sends.length, 1);
     assert.equal((sends[0].params!.message as { taskId?: string }).taskId, "tsk_lead1");
     assert.deepEqual(w.door.requests.slice(atY).map((r) => r.rpcMethod), ["SendMessage"]);
+  });
+});
+
+describe("a watch shows the messages the member is sent", () => {
+  const replay = [
+    promptFrame("tsk_lead1", "Run the command."),
+    statusFrame("tsk_lead1", "TASK_STATE_WORKING"),
+    textFrame("tsk_lead1", "Running the command now."),
+  ];
+
+  async function steering() {
+    const w = await watchedWorker({ watchFrames: replay, prompts: true, distinctTaskIds: true });
+    await until(() => w.app.taskState.status === "working", "the lead's task");
+    w.term.press("s");
+    w.term.press("y");
+    w.term.type("and then stop");
+    w.term.press("enter");
+    await until(() => w.app.ownTaskIds.has("tsk_1"), "the send to be accepted");
+    return w;
+  }
+
+  test("S7: a steering message waits in the strip, then stands above its reply; nothing is saved", async (t) => {
+    const writes = t.mock.method(fs, "writeFileSync");
+    const w = await steering();
+    assert.match(w.frame(), /queued {2}and then stop/);
+    assert.doesNotMatch(w.frame(), /Ctrl\+C discards|Ctrl\+S sends/);
+    assert.ok(!w.said().includes("› and then stop"));
+    w.door.pushWatch(statusFrame("tsk_1", "TASK_STATE_SUBMITTED"));
+    w.door.pushWatch(statusFrame("tsk_lead1", "TASK_STATE_COMPLETED"));
+    w.door.pushWatch(statusFrame("tsk_1", "TASK_STATE_WORKING"));
+    w.door.pushWatch(textFrame("tsk_1", "Stopping."));
+    w.door.pushWatch(statusFrame("tsk_1", "TASK_STATE_COMPLETED"));
+    await until(() => (w.app.messages as Message[]).length === 4, "both turns");
+
+    assert.deepEqual(
+      (w.app.messages as Message[]).map((m) => (m.role === "user" ? m.text : m.taskId)),
+      ["Run the command.", "tsk_lead1", "and then stop", "tsk_1"],
+    );
+    for (const part of ["› Run the command.", "› and then stop", "Stopping."]) {
+      assert.equal(w.commits.join("\n").split(part).length - 1, 1, part);
+    }
+    assert.doesNotMatch(w.said(), /── task/);
+    assert.doesNotMatch(w.frame(), /queued/);
+    assert.equal(w.app.pendingSends, 0);
+    assert.equal(writes.mock.callCount(), 0, "a watch writes no file");
+  });
+
+  test("a watch that ends puts a delivered steering message in the transcript", async () => {
+    const w = await steering();
+    // The fixture's process is gone, so a closed stream would leave the watch instead.
+    w.app.endWatch("its door closed the watch");
+    assert.equal(w.commits.join("\n").split("› and then stop").length - 1, 1);
+    assert.doesNotMatch(w.frame(), /queued/);
   });
 });

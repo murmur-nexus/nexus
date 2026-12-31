@@ -14,6 +14,7 @@ import type { CapsuleRecord } from "./capsuleRegistry.js";
 import type { ResumableSession } from "./sessionCatalog.js";
 import { stripUntrustedFence } from "./untrustedFence.js";
 import { stripTurnReminder } from "./turnReminder.js";
+import { sanitizeWireText } from "./handoffs.js";
 import { adoptHarnessRuns } from "./launchProfile.js";
 
 // ── --continue / --resume resolution ────────────────────────────────────────
@@ -344,7 +345,7 @@ function formatSessionLines(
     const runs = s.sessionIds.length > 1 ? `  ${s.sessionIds.length} runs` : "";
     const root = path.resolve(s.workdir);
     const where = root !== project ? `  ${path.relative(project, root)}/` : "";
-    const prompt = s.firstPrompt ? truncate(stripTurnReminder(stripUntrustedFence(s.firstPrompt)), 60) : "(no recorded prompt)";
+    const prompt = s.firstPrompt ? truncate(sanitizeWireText(stripTurnReminder(stripUntrustedFence(s.firstPrompt))), 60) : "(no recorded prompt)";
     return `${s.sessionId}  ${age}${runs}${where}  ${prompt}`;
   });
 }

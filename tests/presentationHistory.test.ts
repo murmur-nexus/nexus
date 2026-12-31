@@ -493,3 +493,35 @@ describe("two windows on one conversation", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe("each answer is saved with its own task's prompt", () => {
+  const sent = (id: string, text: string, extra: Partial<Extract<Message, { role: "user" }>> = {}): Message =>
+    ({ id, role: "user", text, ...extra });
+  const prompts = (dir: string) =>
+    presentationHistoryMessages(dir, "ctx_test")!.map((m) => (m.role === "user" ? m.text : m.taskId));
+
+  test("prompts that stand before both answers pair by task id, an answer to a question never", () => {
+    const dir = tempDir();
+    savePresentationHistory(dir, "ctx_test", [
+      sent("u1", "own prompt", { taskId: "t1" }),
+      sent("u2", "other prompt", { taskId: "t2" }),
+      sent("u3", "main", { taskId: "t2", answer: true }),
+      richAgent("t2", "answer two"),
+      richAgent("t1", "answer one"),
+    ]);
+    assert.deepEqual(prompts(dir), ["other prompt", "t2", "own prompt", "t1"]);
+  });
+
+  test("prompts naming no task pair as before: the last one above the answer", () => {
+    const dir = tempDir();
+    savePresentationHistory(dir, "ctx_test", [
+      user("u1", "first"),
+      richAgent("t1", "answer one"),
+      user("u2", "second"),
+      sent("u3", "refused", { refused: true }),
+      sent("u4", "someone else's", { taskId: "t9" }),
+      richAgent("t2", "answer two"),
+    ]);
+    assert.deepEqual(prompts(dir), ["first", "t1", "second", "t2"]);
+  });
+});

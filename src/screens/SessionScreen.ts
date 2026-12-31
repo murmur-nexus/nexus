@@ -163,6 +163,7 @@ export class SessionScreen implements Component {
   // under the live task so a send made mid-turn is visibly accepted rather than
   // appearing to have been swallowed.
   private queuedSends: string[] = [];
+  private queuedKeysHint = true;
   private config: NexusConfig = DEFAULT_CONFIG;
   private entries: TranscriptEntry[] = [];
   // First scrollback row of each entry, parallel to `entries`.
@@ -679,8 +680,10 @@ export class SessionScreen implements Component {
     this.tui.requestRender();
   }
 
-  setQueuedSends(texts: string[]): void {
+  /** `keysHint` false leaves out the queue's keys, for a window where they do nothing. */
+  setQueuedSends(texts: string[], keysHint = true): void {
     this.queuedSends = texts;
+    this.queuedKeysHint = keysHint;
   }
 
   clearLiveTask(): void {
@@ -1034,7 +1037,9 @@ export class SessionScreen implements Component {
       lines.push(`\x1b[2m${label}${truncateToWidth(text.replace(/\s+/g, " "), Math.max(0, width - label.length))}\x1b[0m`);
     }
     if (this.queuedSends.length > 0) {
-      lines.push(`\x1b[2m${truncateToWidth("  Ctrl+C discards the queue · Ctrl+S sends the next message now", width)}\x1b[0m`);
+      if (this.queuedKeysHint) {
+        lines.push(`\x1b[2m${truncateToWidth("  Ctrl+C discards the queue · Ctrl+S sends the next message now", width)}\x1b[0m`);
+      }
       lines.push("");
     }
 

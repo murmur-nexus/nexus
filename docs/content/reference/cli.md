@@ -4215,7 +4215,7 @@ card 1  Design  stalled  since 2026-11-03 16:33 UTC  First design card
 
 | Command | What it does |
 |---|---|
-| `attach <card> [--member <name>] [--track <name>]` | Watches the card's live run. `s` then `y` steers; Ctrl+C leaves it running |
+| `attach <card> [--member <name>] [--track <name>]` | Watches the card's live run, with the messages sent to it above its replies. `s` then `y` steers; Ctrl+C leaves it running |
 | `resume <card> [--track <name>]` | Refused on every model stage, with a line that points at `retry`; exits 1 |
 
 Every model stage runs a team with `mur run --roster`, which takes no `--resume`, so there is no

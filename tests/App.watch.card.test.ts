@@ -14,7 +14,7 @@ import type { Formation, FormationMember } from "../src/capsuleRegistry.js";
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { watchMember } from "../src/memberWatch.js";
 import type { WatchOutcome } from "../src/watchMode.js";
-import { startFakeDoor, statusFrame, textFrame, type FakeDoor } from "./support/fakeDoor.js";
+import { promptFrame, startFakeDoor, statusFrame, textFrame, type FakeDoor } from "./support/fakeDoor.js";
 import { capsuleRecord, formationId } from "./support/capsuleRecord.js";
 import { KeyTerminal } from "./support/keyTerminal.js";
 
@@ -102,6 +102,38 @@ describe("a card's single capsule, watched", () => {
     const methods = new Set(d.requests.filter((r) => r.httpMethod === "POST").map((r) => r.rpcMethod));
     for (const m of methods) assert.ok(["GetExtendedAgentCard", "ListTasks", "murmur.WatchSession"].includes(m!), `sent ${m}`);
     assert.deepEqual(exits, []);
+  });
+});
+
+describe("the message a card's run was started with", () => {
+  test("S8: the launch's own prompt stands as a user turn above the run's work", async () => {
+    const d = await startFakeDoor({
+      sessionId: "ses_card12",
+      token: T,
+      tasks: [],
+      watchFrames: [
+        promptFrame("tsk_card1", "Implement card 12.", { origin: "user", caller: null }),
+        statusFrame("tsk_card1", "TASK_STATE_WORKING"),
+        textFrame("tsk_card1", "Reading the card."),
+        statusFrame("tsk_card1", "TASK_STATE_COMPLETED"),
+      ],
+      holdWatch: true,
+    });
+    doors.push(d);
+    const { tui, commits } = tuiWithCommits();
+    const record = capsuleRecord({ sessionId: "ses_card12", url: d.url.replace(/^http:\/\//, ""), pid: 0x7fffffff, doorToken: T });
+    const app = new App(tui, {
+      watch: { target: attachTarget(record), member: "card 12", formationId: null, exit: "leave", onDetach: () => {} },
+    });
+    tui.addChild(app.root);
+    await until(() => commits.some((l) => l.includes("Reading the card.")), "the run's work");
+
+    const rows = commits.join("\n");
+    assert.ok(rows.indexOf("› Implement card 12.") >= 0, rows);
+    assert.ok(rows.indexOf("› Implement card 12.") < rows.indexOf("Reading the card."), rows);
+    assert.doesNotMatch(rows, /── task/);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (app as any).detach({ kind: "detached" });
   });
 });
 

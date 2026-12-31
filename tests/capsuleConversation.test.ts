@@ -65,7 +65,7 @@ const NO_TASK = "This capsule has run no task yet, so there is no history. What 
 const none = (dir: string) =>
   `No history of this conversation is saved in ${dir}. What follows is only what the capsule still holds of its recent work.`;
 const part = (dir: string, n: number) =>
-  `Part of this conversation is not saved in ${dir}: ${n} of its turns. Those the capsule still holds follow, without the messages that started them.`;
+  `Part of this conversation is not saved in ${dir}: ${n} of its turns. Those the capsule still holds follow.`;
 
 describe("S7: what a plan says about the history", () => {
   test("S7: the newest task that names a conversation decides it", () => {
