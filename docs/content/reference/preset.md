@@ -2200,9 +2200,11 @@ A held card keeps its place and its branch. It gets no transition, note or needs
 
 - **One check per commit.** The result is kept on the board for that commit and that `check` and
   `timeout_secs`, also for the next driver. A commit the queue tested and landed counts as passed.
-- **It goes on by itself.** While a card is held, the driver asks origin every 15 seconds where the
-  target is, and at once after it lands a card. When the target has moved, the held cards are tested
-  again, in queue order. An origin that cannot be reached leaves the hold.
+- **It goes on by itself.** While a card is held, a running driver asks origin every 15 seconds
+  where the target is, and at once after it lands a card. When the target has moved, the held cards
+  are tested again, in queue order. An origin that cannot be reached leaves the hold.
+- **Keep a `daemon` running** to have held cards land with no further command. `run` ends once
+  only held cards are left, and `tick` makes one pass; after the target moves, start either again.
 - **A fix can land.** Every card that is not held is still tested. One that passes lands, which moves
   the target.
 - **Asking again.** For a target that failed because of the machine, such as a full disk,

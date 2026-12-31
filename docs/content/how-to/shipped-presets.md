@@ -95,11 +95,10 @@ commit, offline, and pushes the commit that passed to the trunk.
 | `queue_depth` | 4 (1 to 32) | How many cards are tested at once. Each one builds and tests at the same time as the others |
 | `land_timeout_secs` | 3600 (300 to 14400) | How long one card's test may run, a cold build included |
 
-A card that fails, or conflicts, goes back to Build. When
-the trunk fails the same test, the card waits in Ship [until the trunk
-moves](../reference/preset.md#merge-queue-trunk). Two cards that add a changelog entry at the same
-place conflict when the second one lands; a committed `.gitattributes` with `CHANGELOG.md merge=union`
-keeps both entries. The trunk must accept direct pushes: a project
+A card that fails, or conflicts, goes back to Build. When the trunk fails the same test, the card
+waits in Ship [until the trunk moves](../reference/preset.md#merge-queue-trunk). Two cards that add a
+changelog entry at the same place conflict when the second one lands; a committed `.gitattributes`
+with `CHANGELOG.md merge=union` keeps both entries. The trunk must accept direct pushes: a project
 whose trunk requires a pull request cannot use this preset.
 
 ### How cards run side by side
