@@ -1680,6 +1680,7 @@ touch-lock: the card's paths overlap 1 card that has waited longer for the touch
 | When a wait starts | When the lock is first the reason a card cannot go on. The card's log has a `card-waiting` or a `touch-waiting` entry from that moment, so the wait survives a restart of the driver |
 | When a wait ends | When the card moves or starts a run, or a person moves, retries, reruns, parks or archives it |
 | The card that waited longest cannot go yet, because another card holds one of its other paths, or a dependency, a slot or something [that needs you](cli.md#what-needs-you) holds it | It keeps its place in the line, and the next card that can go does |
+| The card that waited longest is idle and its capsule is [not ready](cli.md#nexus-transit-doctor) on this host | Newer idle cards in its stage whose paths overlap wait too, until the capsule is ready or the card moves |
 | One card depends on the other, directly or through other cards | Neither waits for the other's turn |
 | `nexus transit mv` | Ignores the line. A card that holds the lock still refuses the move |
 
@@ -1702,7 +1703,7 @@ The line is counted by its length: a card with three cards in a row behind it go
 five cards that each depend on it directly.
 
 Idle cards waiting to start a run in the stage they are in do not follow `longest_chain`: they start
-by position, then number.
+by longest wait for the touch lock, then position, then number.
 
 ### Cards that skip stages of the lock
 
