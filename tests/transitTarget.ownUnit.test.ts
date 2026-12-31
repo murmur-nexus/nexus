@@ -3,9 +3,10 @@
 // are answered here and no unit is made. Covered: the exact calls; every reason a unit cannot
 // be used, each with a detached daemon and one `no-own-unit` item; the unit another provision
 // of the board started; a daemon that exits at once; what a repeat provision, `status` and
-// `mv` say; and that no value of the environment is in an argument, an output or a file.
+// `mv` say; the file the daemon's variables go through; and that no value of the environment is
+// in an argument, a unit property, an output or a file of the board.
 // The real user manager is tests/transitTarget.ownUnit.cgroup.test.ts.
-import { after, test } from "node:test";
+import { after, afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -31,6 +32,14 @@ writePackage(LIBRARY, "startdemo", {
   "package.yaml": `format: 1\nname: startdemo\nversion: "0.1.0"\n`,
   "preset.yaml": `${DEMO_PRESET}start_command: "sh start.sh"\n`,
 });
+const RUNTIME = path.join(TMP, "run");
+fs.mkdirSync(RUNTIME);
+/** The arguments of `systemd-run` that would put a value in the unit. */
+const inUnitProperties: string[] = [];
+afterEach(() => {
+  assert.deepEqual(inUnitProperties.splice(0), [], "no value in a unit property");
+  assert.deepEqual(fs.readdirSync(RUNTIME), [], "no variables file is left");
+});
 after(() => {
   if (ORIGINAL_MACHINE === undefined) delete process.env.NEXUS_TRANSIT_MACHINE_FILE;
   else process.env.NEXUS_TRANSIT_MACHINE_FILE = ORIGINAL_MACHINE;
@@ -45,6 +54,14 @@ interface Unit {
   state: string;
   pid: number;
   folder: string;
+}
+
+/** The file `systemd-run` is told to read, as it is while the call runs. */
+function variablesFile(args: readonly string[]): { path: string; mode: number; text: string } {
+  const named = args.filter((a) => a.startsWith("EnvironmentFile="));
+  assert.equal(named.length, 1, args.join(" "));
+  const file = named[0]!.slice("EnvironmentFile=".length);
+  return { path: file, mode: fs.statSync(file).mode & 0o777, text: fs.readFileSync(file, "utf8") };
 }
 
 /** A host whose one unit is `unit`. Each hook replaces that program's answer. */
@@ -64,7 +81,13 @@ function fakeSystemd() {
   host.run = async (program, args, opts) => {
     calls.push({ program, args, env: opts.env, timeoutMs: opts.timeoutMs });
     if (program === "loginctl") return host.linger;
-    if (program === "systemd-run") return host.onRun(args);
+    if (program === "systemd-run") {
+      const own = args.slice(0, args.indexOf("--"));
+      const bad = own.filter((a) => /^(-E|--setenv)|^(-p|--property=)?Environment=/.test(a));
+      inUnitProperties.push(...bad);
+      assert.deepEqual(bad, [], "no value in a unit property");
+      return host.onRun(args);
+    }
     if (args[1] === "show-environment") return host.environment;
     if (args[1] === "stop") return host.onStop();
     const said = host.onShow?.() ?? null;
@@ -77,7 +100,7 @@ function fakeSystemd() {
 
 type FakeSystemd = ReturnType<typeof fakeSystemd>;
 
-const ENV = { PATH: "/usr/bin:/bin", HOME: TMP, XDG_RUNTIME_DIR: "/run/user/7" };
+const ENV = { PATH: "/usr/bin:/bin", HOME: TMP, XDG_RUNTIME_DIR: RUNTIME };
 const project = (board: string) => path.join(BOARDS, board);
 const logOf = (board: string) => path.join(boardPaths(project(board)).dir, "daemon.log");
 
@@ -115,6 +138,12 @@ test("provision starts the daemon in nexus-transit-<board>, with these arguments
   const host = fakeSystemd();
   const daemon = fakeDaemon();
   starts(host, daemon, "one", 5100);
+  const start = host.onRun;
+  let file: ReturnType<typeof variablesFile> | null = null;
+  host.onRun = (args) => {
+    file = variablesFile(args);
+    return start(args);
+  };
   host.environment = ok("HOME=/home/x\nLANG=C\nGTK_MODULES=a b\nODD-NAME=1\nXDG_RUNTIME_DIR=/run/user/7\nDBUS_SESSION_BUS_ADDRESS=unix:path=/x\n");
   const env = { ...ENV, SECRET_TOKEN: canary, "BASH_FUNC_x%%": canary, EMPTY: "" };
   const group = `/user.slice/app.slice/${ownUnitService("one")}`;
@@ -127,12 +156,18 @@ test("provision starts the daemon in nexus-transit-<board>, with these arguments
   assert.deepEqual(r.doc.daemon, { running: true, pid: 5100, env: [], group: { path: group, unit: "nexus-transit-one.service", shared: false, command: null } });
   assert.deepEqual(r.doc.changes.slice(-2), [
     "started the daemon (pid 5100) in nexus-transit-one.service",
-    "started it without BASH_FUNC_x%%, which systemd does not take as variable names",
+    "started it without BASH_FUNC_x%%: systemd does not take their names or values",
   ]);
   assert.equal(daemon.starts.length, 0, "no detached daemon");
 
   const show = ["--user", "show", "nexus-transit-one.service", "-p", "LoadState", "-p", "ActiveState", "-p", "MainPID", "-p", "WorkingDirectory"];
   const log = logOf("one");
+  const written = file!;
+  assert.equal(path.dirname(written.path), RUNTIME);
+  assert.match(path.basename(written.path), /^nexus-transit-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}\.env$/);
+  assert.equal(written.mode, 0o600);
+  assert.equal(written.text, `EMPTY=""\nHOME="${TMP}"\nPATH="/usr/bin:/bin"\nSECRET_TOKEN="${canary}"\nXDG_RUNTIME_DIR="${RUNTIME}"\n`);
+  assert.ok(!fs.existsSync(written.path), "deleted once systemd-run returned");
   assert.deepEqual(
     host.calls.map((c) => [c.program, c.args, c.timeoutMs]),
     [
@@ -145,7 +180,7 @@ test("provision starts the daemon in nexus-transit-<board>, with these arguments
           ...["--user", "--collect", "--service-type=exec", "--unit=nexus-transit-one", `--working-directory=${project("one")}`],
           ...["-p", "OOMPolicy=continue", "-p", `StandardOutput=append:${log}`, "-p", `StandardError=append:${log}`],
           ...["-p", "UnsetEnvironment=LANG GTK_MODULES"],
-          ...["-E", "EMPTY", "-E", "HOME", "-E", "PATH", "-E", "SECRET_TOKEN", "-E", "XDG_RUNTIME_DIR"],
+          ...["-p", `EnvironmentFile=${written.path}`],
           ...["--", "/opt/node", "/opt/nexus.js", "transit", "daemon", "--project", project("one")],
         ],
         30_000,
@@ -153,7 +188,7 @@ test("provision starts the daemon in nexus-transit-<board>, with these arguments
       ["systemctl", show, 10_000],
     ],
   );
-  assert.equal(host.calls[3]!.env.SECRET_TOKEN, canary, "-E takes the value from systemd-run's own environment");
+  assert.equal(host.calls[3]!.env.SECRET_TOKEN, canary, "systemd-run gets the daemon's environment as its own");
   assert.ok(!JSON.stringify(host.calls.map((c) => c.args)).includes(canary));
   assert.ok(!r.out.includes(canary) && !r.err.includes(canary));
   assert.deepEqual(filesHolding(project("one"), canary), []);
@@ -206,7 +241,15 @@ test("not Linux: no program is run, and provision is as it was", async () => {
 });
 
 const LINGER = "loginctl enable-linger";
-const REASONS: { board: string; set: (h: FakeSystemd) => void; because: string; command: string | null; ran: string[] }[] = [
+const NO_FOLDER = path.join(TMP, "no-such-folder");
+const NOT_A_FOLDER = path.join(TMP, "lib", "demo", "preset.yaml");
+const ASKED = ["systemctl show", "loginctl", "systemctl show-environment"];
+const unwritten = (where: string) => `nexus could not write the daemon's variables to a private file in ${where}`;
+const REASONS: { board: string; set?: (h: FakeSystemd) => void; env?: NodeJS.ProcessEnv; because: string; command: string | null; ran: string[] }[] = [
+  { board: "no-folder", env: { XDG_RUNTIME_DIR: NO_FOLDER }, because: unwritten(`${NO_FOLDER} (ENOENT)`), command: null, ran: ASKED },
+  { board: "not-a-folder", env: { XDG_RUNTIME_DIR: NOT_A_FOLDER }, because: unwritten(`${NOT_A_FOLDER} (ENOTDIR)`), command: null, ran: ASKED },
+  { board: "relative", env: { XDG_RUNTIME_DIR: "run" }, because: unwritten("XDG_RUNTIME_DIR, which names no absolute path"), command: null, ran: ASKED },
+  { board: "no-runtime", env: { XDG_RUNTIME_DIR: "" }, because: unwritten("XDG_RUNTIME_DIR, which names no absolute path"), command: null, ran: ASKED },
   { board: "no-systemctl", set: (h) => (h.onShow = () => MISSING), because: "this host has no systemctl", command: null, ran: ["systemctl show"] },
   { board: "no-loginctl", set: (h) => (h.linger = MISSING), because: "this host has no loginctl", command: null, ran: ["systemctl show", "loginctl"] },
   { board: "no-run", set: (h) => (h.onRun = () => MISSING), because: "this host has no systemd-run", command: null, ran: ["systemctl show", "loginctl", "systemctl show-environment", "systemd-run"] },
@@ -247,14 +290,19 @@ const REASONS: { board: string; set: (h: FakeSystemd) => void; because: string; 
 for (const c of REASONS) {
   test(`where no unit can be used (${c.board}), the daemon starts detached, with one no-own-unit item`, async () => {
     const host = fakeSystemd();
-    c.set(host);
+    c.set?.(host);
     const daemon = fakeDaemon(5300);
-    const io = ioWith(host, daemon);
+    const canary = `canary-${randomBytes(8).toString("hex")}`;
+    const env = { ...ENV, SECRET_TOKEN: canary, ...c.env };
+    // A uid with no folder under /run/user, so that an empty XDG_RUNTIME_DIR stays empty.
+    const io = ioWith(host, daemon, { env }, { uid: 4_000_000_000 });
     const r = await provision(c.board, io);
     assert.equal(r.code, 0, r.out + r.err);
     assert.deepEqual(host.names(), c.ran, "and no unit is stopped");
     assert.deepEqual([r.doc.daemon.running, r.doc.daemon.pid, r.doc.state], [true, 5300, "needs-person"]);
     assert.equal(daemon.starts.length, 1);
+    assert.equal(daemon.starts[0]!.env!.SECRET_TOKEN, canary, "with all its variables");
+    assert.ok(!r.out.includes(canary) && !r.err.includes(canary));
     assert.ok(r.doc.changes.includes("started the daemon (pid 5300)"));
     assert.equal(r.doc.handOver.length, 1, r.out);
     const { why, ...item } = r.doc.handOver[0];
@@ -409,13 +457,19 @@ test("the start command runs once and gives the unit's daemon its environment, i
     host.linger = ok(linger);
     const daemon = fakeDaemon(5900);
     starts(host, daemon, board, 5901);
+    const start = host.onRun;
+    let text = "";
+    host.onRun = (args) => {
+      text = variablesFile(args).text;
+      return start(args);
+    };
     const r = await provision(board, ioWith(host, daemon, { env: { ...ENV, PATH: process.env.PATH, SEED: secret } }), "startdemo");
     assert.equal(r.code, 0, r.out + r.err);
     assert.equal(fs.readFileSync(path.join(project(board), "runs"), "utf8"), "ran\n");
     assert.deepEqual([r.doc.daemon.running, r.doc.daemon.env], [true, ["FROM_START"]], r.out);
     const run = host.calls.find((c) => c.program === "systemd-run");
     if (linger === "yes\n") {
-      assert.ok(run!.args.includes("FROM_START"));
+      assert.match(text, new RegExp(`^FROM_START="${secret}"$`, "m"));
       assert.equal(run!.env.FROM_START, secret);
       assert.equal(daemon.starts.length, 0);
     } else {
@@ -456,4 +510,85 @@ test("stopDaemonUnit: gone, ended by itself, stopped, still running, and never a
   };
   assert.deepEqual(await stopWith(here, stops), { outcome: "stopped", stops: stop });
   assert.deepEqual(await stopWith(here), { outcome: "still-running", stops: stop });
+});
+
+const direct = (host: FakeSystemd, env: NodeJS.ProcessEnv = ENV) =>
+  startDaemonInUnit(
+    { board: "f", projectDir: TMP, presetFile: null, logFile: path.join(TMP, "f.log"), env, entry: ["/opt/node"], held: () => false },
+    { run: host.run, platform: "linux", uid: 7 },
+  );
+
+test("the file holds one quoted entry per variable, with only a quote, a backslash, a backtick and a dollar escaped", async () => {
+  const host = fakeSystemd();
+  let text = "";
+  host.onRun = (args) => ((text = variablesFile(args).text), ok());
+  await direct(host, { XDG_RUNTIME_DIR: RUNTIME, B: ` "q" 'q' \\ \` $HOME \${PATH} $$ %h \\n # `, A: "one\\\ntwo\t\u001b[31m\r end\\", EMPTY: "", UNSET: undefined });
+  assert.equal(text, `A="one\\\\\ntwo\t\u001b[31m\r end\\\\"\nB=" \\"q\\" 'q' \\\\ \\\` \\$HOME \\\${PATH} \\$\\$ %h \\\\n # "\nEMPTY=""\nXDG_RUNTIME_DIR="${RUNTIME}"\n`);
+});
+
+test("the file is gone after every outcome of systemd-run, and no two calls share one", async () => {
+  const outcomes: [string, HostCommandResult | Error][] = [
+    ["started", ok()],
+    ["refused", failed("no")],
+    ["timed out", failed("", null)],
+    ["no systemd-run", MISSING],
+    ["threw", new Error("boom")],
+    ["lost to another provision", failed("already loaded")],
+  ];
+  const files = new Set<string>();
+  for (const [what, outcome] of outcomes) {
+    const host = fakeSystemd();
+    host.onRun = (args) => {
+      files.add(variablesFile(args).path);
+      if (what === "lost to another provision") host.unit = { state: "active", pid: 8, folder: TMP };
+      if (outcome instanceof Error) throw outcome;
+      return outcome;
+    };
+    const lookedAt: string[][] = [];
+    host.onShow = () => (lookedAt.push(fs.readdirSync(RUNTIME)), null);
+    if (outcome instanceof Error) await assert.rejects(direct(host), outcome);
+    else await direct(host);
+    assert.deepEqual(fs.readdirSync(RUNTIME), [], what);
+    assert.ok(lookedAt.every((l) => l.length === 0), `${what}: gone before the unit is looked at again`);
+  }
+  assert.equal(files.size, outcomes.length);
+});
+
+test("a file that cannot be deleted is an error", async () => {
+  const host = fakeSystemd();
+  let file = "";
+  host.onRun = (args) => {
+    // A folder in the file's place, which a delete of a file does not remove.
+    file = variablesFile(args).path;
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    return ok();
+  };
+  try {
+    await assert.rejects(direct(host), { code: "ERR_FS_EISDIR" });
+  } finally {
+    fs.rmdirSync(file);
+  }
+});
+
+test("a variable whose value holds a noncharacter is left out, named, and unset where the manager has it", async () => {
+  const host = fakeSystemd();
+  const daemon = fakeDaemon();
+  starts(host, daemon, "nonchar", 6100);
+  const start = host.onRun;
+  let file = "";
+  let args: readonly string[] = [];
+  host.onRun = (a) => {
+    args = a;
+    file = variablesFile(a).text;
+    return start(a);
+  };
+  host.environment = ok("BAD_BMP=from-the-manager\nHOME=/home/x\n");
+  const env = { ...ENV, BAD_BMP: "a\uffff", BAD_ARABIC: "\ufdd0", BAD_LAST: "\u{10ffff}b", BAD_PLANE: "\u{1fffe}", KEPT: "\ufffd\u{1f600}" };
+  const r = await provision("nonchar", ioWith(host, daemon, { env }));
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.ok(r.doc.changes.includes("started it without BAD_ARABIC, BAD_BMP, BAD_LAST, BAD_PLANE: systemd does not take their names or values"), r.out);
+  assert.ok(args.includes("UnsetEnvironment=BAD_BMP"), args.join(" "));
+  assert.ok(!file.includes("BAD_"), file);
+  assert.ok(file.includes('KEPT="\ufffd\u{1f600}"\n'), file);
 });

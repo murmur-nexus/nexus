@@ -2134,9 +2134,17 @@ board's folder, with its output going to `.nexus/transit/board/daemon.log`.
 | What it needs | systemd 250 or later, and a systemd user manager that outlives a logout: `loginctl enable-linger`, once per user on that host |
 | What it gives | The daemon keeps running when the login or service that ran provision ends. Its capsules' memory is [measured](../concepts/transit.md#how-a-run-is-measured), so [`capacity`](#what-capacity-prints) counts their runs, and a run killed at its `auto` limit [teaches the board a higher one](#memory-limits-the-board-learns) |
 
-The unit's environment, credentials included, is readable by the same user with
-`systemctl --user show nexus-transit-<id>.service`. A variable whose name starts with a digit, or holds
-anything but letters, digits and `_`, is left out of it, and `changes` names each one left out.
+Provision gives the daemon its variables through a file in `$XDG_RUNTIME_DIR` that only that user can
+read, and deletes it once the daemon has started, so
+`systemctl --user show nexus-transit-<id>.service` prints none of their values. The daemon is started
+without these variables, and `changes` names each one:
+
+- A variable whose name starts with a digit, or holds anything but letters, digits and `_`.
+- A variable whose value holds a Unicode noncharacter, such as U+FFFF.
+
+Do not restart the daemon with `systemctl --user restart`: it stops the daemon and does not start it
+again, because the file is gone. Stop the daemon when no card is running (`kill <pid>`) and run
+`provision` again.
 
 Where a Linux host cannot run the unit, provision starts the daemon in a session and process group
 of its own instead, with no terminal, and `handOver` holds a `no-own-unit` item. A capsule run that
@@ -2150,6 +2158,7 @@ the reason:
 | No systemd user manager answers | `loginctl enable-linger` |
 | The user's systemd user manager ends at logout | `loginctl enable-linger` |
 | A unit of that name already runs for another folder | `systemctl --user status nexus-transit-<id>.service` |
+| Provision could not write the daemon's variables to a private file in `$XDG_RUNTIME_DIR` | `null` |
 | systemd did not start the unit, as on a host with systemd 249 or earlier; `why` quotes its error | `null` |
 
 Nexus never turns lingering on itself. Once the reason is dealt with, stop the daemon when no card is
@@ -2197,10 +2206,12 @@ kill <pid> 2>/dev/null; while kill -0 <pid> 2>/dev/null; do sleep 1; done; syste
 ```
 
 - Run it from a terminal on the host `runOn` names, with the same `NEXUS_TRANSIT_MACHINE_FILE` (when
-  you use one) as provision had. `-E` copies each named variable from that shell; no value is printed or stored.
+  you use one) as provision had. `-E` copies each named variable from that shell into the unit, where
+  `systemctl --user show` prints it.
 - `-E NEXUS_TRANSIT_MACHINE_FILE` is there only when provision's environment set it.
-- A board whose capsules sign in with a [setup token](#claude-code-with-a-setup-token) also needs
-  `-E CLAUDE_CODE_OAUTH_TOKEN`, added before the `--`.
+- For a board whose capsules sign in with a [setup token](#claude-code-with-a-setup-token), do not add
+  the token to the line. With lingering on, stop the daemon when no card is running (`kill <pid>`) and
+  run `provision` again, which keeps the token out of the unit.
 - `<daemon command>` is `/bin/sh -c '<start_command>'` when the preset names a
   [`start_command`](#starting-the-daemon-the-boards-own-way), else the `nexus transit daemon` line
   provision starts.
