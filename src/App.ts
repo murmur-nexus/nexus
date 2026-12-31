@@ -10,6 +10,7 @@ import {
   A2AUnauthorizedError,
   type CapsuleHandle,
   type A2AEvent,
+  type TaskPromptEvent,
   type Conversation,
 } from "./client.js";
 import { type Message, type TaskState, type DisplayItem, type SlashInvocation, finalizeItems, dedupeThinking, withoutPending } from "./state.js";
@@ -2399,6 +2400,9 @@ export class App {
         // worth showing.
         screen.setTurnActive(true);
       } catch (err) {
+        const refused = err instanceof A2ARefusedError;
+        // Before the held events go out, so that it stands above what they draw.
+        if (!refused) this.keepUnrefused(entry);
         this.routeHeldEvents();
         this.dropQueued(entry);
         // No turn follows to count it off. Left counted, the next message would read as
@@ -2491,6 +2495,8 @@ export class App {
           this.pendingSends--;
         }
       } catch (err) {
+        const refused = err instanceof A2ARefusedError;
+        if (!refused) this.keepUnrefused(entry);
         this.routeHeldEvents();
         this.dropQueued(entry);
         // Only a refusal is marked: a transport failure may have delivered the message.
@@ -2521,6 +2527,36 @@ export class App {
   private commitSteering(entry: QueuedSend): void {
     this.dropQueued(entry);
     this.commitUserMessage(entry.userMsg, entry.notes);
+  }
+
+  /**
+   * A message whose send failed other than by refusal. It may have been delivered all the
+   * same, so what was typed stays on screen: one held for its turn goes in now. A held
+   * prompt with its text is taken for this message, which keeps it from being drawn again
+   * above the task it started.
+   */
+  private keepUnrefused(entry: QueuedSend): void {
+    const shown = this.messages.includes(entry.userMsg);
+    // Discarded, or waiting behind another turn: it stays out.
+    if (entry.discarded || !(shown || entry.heldForOrder)) return;
+    const delivered = this.heldEvents.find(
+      (e): e is TaskPromptEvent =>
+        e.type === "TaskPromptEvent" &&
+        e.kind === "task" &&
+        promptText(e) === entry.text &&
+        !this.ownTaskIds.has(e.taskId) &&
+        !this.taskQueues.has(e.taskId) &&
+        !this.hasPrompt(e.taskId),
+    );
+    if (delivered) entry.userMsg.taskId = delivered.taskId;
+    if (shown) return;
+    this.dropQueued(entry);
+    this.commitUserMessage(entry.userMsg, entry.notes);
+  }
+
+  /** Whether the transcript holds a user message for this task. */
+  private hasPrompt(taskId: string): boolean {
+    return this.messages.some((m) => m.role === "user" && m.taskId === taskId);
   }
 
   /** A message held in the strip that the capsule refused: shown, so the person sees what was. */
@@ -2578,7 +2614,10 @@ export class App {
       else if (steered) {
         this.steerSends.delete(taskId);
         this.commitSteering(steered);
-      } else if (prompt) this.commitUserMessage(prompt);
+      } else if (prompt) {
+        // Already there when this window sent it and the send then failed.
+        if (!this.hasPrompt(taskId)) this.commitUserMessage(prompt);
+      }
       else if (!this.ownTaskIds.has(taskId)) screen.showSystemMessage(`── task ${taskId}${join ? " · from another client" : ""} ──`);
     };
 

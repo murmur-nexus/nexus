@@ -17,6 +17,7 @@ import type { Terminal } from "../src/tui/terminal.js";
 import { attachTarget } from "../src/capsuleRegistry.js";
 import { planJoin } from "../src/capsuleConversation.js";
 import { presentationHistoryMessages } from "../src/presentationHistory.js";
+import { saveOpenTurns } from "../src/openTurns.js";
 import type { Message } from "../src/state.js";
 import { capsuleRecord } from "./support/capsuleRecord.js";
 import {
@@ -157,14 +158,14 @@ async function capsule(doorOpts: Partial<FakeDoorOptions> = {}) {
   };
   const watches = () => door.requests.filter((r) => r.rpcMethod === "murmur.WatchSession").length;
 
-  /** A window that joined the capsule, as `nexus attach` opens one. */
-  const join = async () => {
+  /** A window that joined the capsule, as `nexus attach` opens one; `--resume` may stop it. */
+  const join = async ({ leaveOnly = true } = {}) => {
     const plan = await planJoin({ ...record, url: record.url, doorToken: T });
     const { term, tui, commits } = terminal();
     const before = watches();
     const app = new App(tui, {
       attach: attachTarget(record),
-      leaveOnly: true,
+      leaveOnly,
       join: plan,
       resume: plan.resume,
       workdir,
@@ -476,4 +477,92 @@ describe("S13: a refused message, once prompts are known", () => {
     assert.doesNotMatch(w.frame(), /queued/);
     assert.equal(w.app.pendingSends, 0);
   });
+});
+
+describe("a send that fails in transport, once prompts are known", () => {
+  /** Replaces the window's send with one that stays unanswered until the returned call fails it. */
+  function failingSend(w: { app: any }): () => Promise<void> {
+    let fail: ((err: Error) => void) | undefined;
+    w.app.capsule.sendTask = () => new Promise((_resolve, reject) => (fail = reject));
+    return async () => {
+      await until(() => fail !== undefined, "the send");
+      fail!(new Error("socket hang up"));
+      await settle();
+    };
+  }
+
+  for (const kind of ["join", "steering"] as const) {
+    async function sending() {
+      const c = await capsule();
+      const w = await c[kind]();
+      await seed(c, w);
+      const fail = failingSend(w);
+      w.send("lost words");
+      assert.match(w.frame(), /queued {2}lost words/);
+      return { c, w, fail };
+    }
+    const check = (w: Awaited<ReturnType<typeof sending>>["w"]) => {
+      assert.equal(count(w.said(), "› lost words"), 1);
+      assert.doesNotMatch(w.said(), /refused: not delivered/);
+      assert.deepEqual(w.users(), ["seeded", "lost words"]);
+      assert.equal(w.app.queuedSends.length, 0);
+      assert.equal(w.app.pendingSends, 0);
+      assert.equal(w.app.sendsInFlight, 0);
+    };
+
+    test(`${kind}: the message stays in the transcript`, async () => {
+      const { w, fail } = await sending();
+      await fail();
+      check(w);
+    });
+
+    test(`${kind}: a held prompt of it does not draw it a second time`, async () => {
+      const { c, w, fail } = await sending();
+      c.push(said_("tsk_lost", "lost words"));
+      await until(() => w.app.heldEvents.length === 1, "the prompt to be held");
+      await fail();
+      check(w);
+      c.push(working("tsk_lost"), textFrame("tsk_lost", "got them"), done("tsk_lost"));
+      await until(() => w.app.messages.length === 4, "the turn");
+      await settle();
+      assert.deepEqual(w.turns(), [...SEED, "user: lost words", "agent: completed got them"]);
+      assert.doesNotMatch(w.said(), /── task/);
+    });
+  }
+});
+
+describe("a window reattached to a running capsule", () => {
+  for (const [name, leaveOnly] of [["--resume", false], ["attach", true]] as const) {
+    test(`${name}: its own open turn and another client's are each shown once`, async () => {
+      const c = await capsule({
+        tasks: [{ id: "tsk_mine", contextId: CTX, state: "TASK_STATE_WORKING" }],
+        watchFrames: [
+          said_("tsk_mine", "asked before leaving"),
+          working("tsk_mine"),
+          said_("tsk_theirs", "asked by another"),
+          submitted("tsk_theirs"),
+          textFrame("tsk_mine", "mine done"),
+          done("tsk_mine"),
+          working("tsk_theirs"),
+          textFrame("tsk_theirs", "theirs done"),
+          done("tsk_theirs"),
+        ],
+      });
+      saveOpenTurns(c.workdir, CTX, [
+        { taskId: "tsk_mine", sessionId: "ses_join", userText: "asked before leaving", state: "running", items: [], savedAt: Date.now() },
+      ]);
+      const a = await c.join({ leaveOnly });
+      await until(() => a.agents().length === 2, "both turns");
+      await settle();
+      assert.deepEqual(a.turns(), [
+        "user: asked before leaving",
+        "agent: completed mine done",
+        "user: asked by another",
+        "agent: completed theirs done",
+      ]);
+      assert.equal(count(a.said(), "› asked before leaving"), 1);
+      assert.equal(count(a.said(), "› asked by another"), 1);
+      assert.doesNotMatch(a.said(), /── task/);
+    });
+  }
 });

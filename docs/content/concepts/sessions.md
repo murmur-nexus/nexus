@@ -945,7 +945,7 @@ record holds each turn once it finishes, and the open-turns file is not read.
 Two windows can be open on one conversation, through `nexus --resume`:
 
 - windows that joined the same running capsule show the same messages and replies, in the order
-  the capsule ran them;
+  the capsule ran them, apart from the [cases below](#where-two-windows-differ);
 - a window that launched its capsule shows its own turns, and those it picked up when it opened;
 - the turns of both are saved, each once and in the order they finished;
 - the next `nexus --resume` shows them all.
@@ -972,10 +972,23 @@ Leaving a `--url` window never stops the capsule.
   for the task: the message held no text and no image, the capsule no longer holds it, the runtime
   started the task itself, or `mur` sends no prompts. `mur` 0.18.0 and earlier send none.
 - A question such a task asks opens as usual, and you can answer it.
-- What you type waits in the queue until your own task starts, so it stands where it ran. With a
-  `mur` that sends no prompts, it waits only while another client's task runs.
+- What you type waits in the queue until your own task starts, so it stands where it ran. Until
+  the window has had a message from the capsule, and always with a `mur` that sends none, it waits
+  only while another task of yours or another client's is running.
 - It runs the [triggers](#who-runs-a-trigger) of the capsule's folder, as any window does.
 - It never stops the capsule, however you leave, and never cancels another client's task.
+
+#### Where two windows differ
+
+| Case | The window that sent the message | The other windows |
+|---|---|---|
+| The message holds a credential the capsule knows | Shows what you typed | Show `[redacted]` in its place |
+| A `/` command or skill sent the message | Shows the short command row | Show the full text |
+| Another program cancels the message before it starts | Shows it as cancelled | Show nothing |
+| The capsule refuses the message | Shows it marked `✗ refused: not delivered` | Show nothing |
+
+Two windows that send a new capsule its first messages at the same moment can each show their own
+first. Every later message is in order.
 
 ### Where its history comes from
 

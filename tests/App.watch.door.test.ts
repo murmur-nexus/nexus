@@ -386,6 +386,39 @@ describe("S10: answering a threaded member's question", () => {
   });
 });
 
+describe("an answer given to a member's question", () => {
+  test("shows as a user turn once in a watch", async () => {
+    const w = await watchedWorker({
+      prompts: true,
+      conversationMode: "threaded",
+      tasks: [{ id: "tsk_lead1", state: "TASK_STATE_INPUT_REQUIRED", prompt: "Which branch?" }],
+      watchFrames: [
+        promptFrame("tsk_lead1", "Push it."),
+        statusFrame("tsk_lead1", "TASK_STATE_WORKING"),
+        statusFrame("tsk_lead1", "TASK_STATE_INPUT_REQUIRED", "Which branch?"),
+      ],
+    });
+    await until(() => w.commits.some((l) => l.includes("press s")), "the question");
+    await until(() => w.app.memberConversation === "threaded", "the ack");
+    w.term.press("s");
+    await until(() => w.sent("ListTasks").length === 2, "the question's listing");
+    w.term.press("y");
+    w.term.type("main");
+    w.term.press("enter");
+    await until(() => (w.app.messages as Message[]).some((m) => m.role === "user" && m.answer === true), "the answer");
+    w.door.pushWatch(statusFrame("tsk_lead1", "TASK_STATE_WORKING"));
+    w.door.pushWatch(textFrame("tsk_lead1", "Pushed."));
+    w.door.pushWatch(statusFrame("tsk_lead1", "TASK_STATE_COMPLETED"));
+    await until(() => (w.app.messages as Message[]).some((m) => m.role === "agent"), "the turn");
+
+    assert.deepEqual(
+      (w.app.messages as Message[]).map((m) => (m.role === "user" ? m.text : m.taskId)),
+      ["Push it.", "main", "tsk_lead1"],
+    );
+    assert.equal(w.commits.join("\n").split("› main").length - 1, 1);
+  });
+});
+
 describe("a watch shows the messages the member is sent", () => {
   const replay = [
     promptFrame("tsk_lead1", "Run the command."),
