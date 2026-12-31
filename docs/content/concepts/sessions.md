@@ -968,6 +968,7 @@ Leaving a `--url` window never stops the capsule.
   send it.
 - A question such a task asks opens as usual, and you can answer it.
 - What you type while another client's task runs waits in the queue until your own task starts.
+- It runs the [triggers](#who-runs-a-trigger) of the capsule's folder, as any window does.
 - It never stops the capsule, however you leave, and never cancels another client's task.
 
 ### Where its history comes from

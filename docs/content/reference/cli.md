@@ -73,8 +73,8 @@ folder, and neither reads nor writes anything in the folder you run it in.
 @3  ses_…  nightly@1.0.0  /srv/jobs  4d ago  unreachable: it has no door
 ```
 
-Each row is the capsule's ordinal, session id, name, folder, age and first prompt, in the order
-`mur ps` lists capsules. The ordinal counts every running capsule, team members included, so a team
+Each row is the capsule's ordinal, session id, name, folder, age and first prompt, newest session
+first. The ordinal counts every running capsule, team members included, so a team
 member leaves a gap. The prompt is cut to 60 characters, or reads `(no recorded prompt)`.
 
 | A row ends with | When |

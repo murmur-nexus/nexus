@@ -42,9 +42,12 @@ In a window `nexus attach` opened, the capsule is never stopped:
 | `q` twice, at an empty prompt | Leaves; the capsule keeps running |
 | Ctrl+C | Discards your queued messages first. Then cancels the turn this window sent. With none, twice leaves, after `Press Ctrl+C again to leave — the capsule keeps running` |
 
-Ctrl+C never cancels a task another client sent, in an attached window or in one `--resume` or
-`--continue` reattached. In a reattached window with no turn of its own, Ctrl+C twice stops the
-capsule.
+An attached window never cancels a task another client sent.
+
+A window that `--resume` or `--continue` reattached takes over the turns left
+[unfinished](../concepts/sessions.md#a-turn-still-running-when-you-leave) on the capsule, and
+Ctrl+C cancels those as its own, including a turn of a window that is still open. Other clients'
+tasks it leaves alone. With no turn of its own, Ctrl+C twice stops the capsule.
 
 ## Team keys
 
