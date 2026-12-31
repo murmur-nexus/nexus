@@ -16,6 +16,7 @@ import { parse as parseYaml } from "yaml";
 import { runTransitCli } from "../src/transit/cli.js";
 import type { TransitCliIo } from "../src/transit/command.js";
 import { readZip } from "../src/transit/presetPackage/zip.js";
+import { installMurStub } from "./support/murStub.js";
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nexus-preset-pack-test-")));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -345,6 +346,8 @@ test("S5: an install from the shipped rust preset's archive places no proving ki
   const packed = await cli(["preset", "pack", path.join(REPO, "presets", "transit", "preset-runtime-rust-sdlc"), "--out", out]);
   assert.equal(packed.code, 0, packed.err);
   const archive = path.join(out, fs.readdirSync(out)[0]);
+  const stub = installMurStub({ murVersion: "99.0.0" });
+  after(() => stub.restore());
   const host = freshDir("host");
   fs.mkdirSync(path.join(host, "rustup", "toolchains"), { recursive: true });
   const project = freshDir("project");
