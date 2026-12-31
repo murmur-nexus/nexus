@@ -458,37 +458,118 @@ function listAtMost(names: readonly string[], max: number): string {
   return names.length > max ? `${shown}, and ${names.length - max} more` : shown;
 }
 
+/** Whether `card` at `destination` would hold the touch lock: a stage it skips before the lock starts is free. */
+function takesTouchLock(facts: AdmissionFacts, card: Card, destination: Stage): boolean {
+  if (card.touches.length === 0 || !inTouchSpan(facts.preset, destination.name)) return false;
+  const start = touchLockStart(facts.preset, facts.holdings.get(card.cardId));
+  return start !== null && destination.index >= start.index;
+}
+
+/** Idle with nothing running: in the stage, but not started. */
+function isQueued(card: Card, live: readonly Lease[]): boolean {
+  return card.status === "idle" && !isRunning(card, live);
+}
+
+/**
+ * When the card's wait for the touch lock began, or null when it has no turn to
+ * take: it does not wait, or a taken lock or another rule still holds it back.
+ * Capacity does not count, since it holds back whichever card is first.
+ */
+function lockTurn(card: Card, facts: AdmissionFacts): string | null {
+  const wait = facts.lockWaits?.get(card.cardId);
+  if (wait === undefined || wait.next === null) return null;
+  const { destination, provider } = wait.next;
+  if (touchLockHolders(card, destination.index, facts, (other) => isQueued(other, facts.live)).length > 0) return null;
+  const req: AdmissionRequest = { card, destination, point: "dispatch", capsules: 0, provider };
+  const held = ADMISSION_RULES.some((rule) => rule !== "touch-lock" && rule !== "capacity" && RULES[rule](req, facts) !== null);
+  return held ? null : wait.since;
+}
+
+/** Whether `a` starts before `b` in one stage: the older turn at the touch lock, then position, then number. */
+function startsBefore(a: Card, b: Card, facts: AdmissionFacts): boolean {
+  const turnA = lockTurn(a, facts);
+  const turnB = lockTurn(b, facts);
+  if (turnA !== turnB) return turnB === null || (turnA !== null && turnA < turnB);
+  return a.position < b.position || (a.position === b.position && a.number < b.number);
+}
+
+/**
+ * The cards a free touch lock belongs to before `req.card`: each has waited
+ * longer, declares an overlapping path, and could go this moment. One that
+ * something else still holds back does not count, nor does a dependency or a
+ * dependent of the card, so the line cannot deadlock. A person's move ignores it.
+ */
+function lockLineAhead(req: AdmissionRequest, facts: AdmissionFacts): Card[] {
+  const { card, destination, point } = req;
+  if (point !== "enter" || req.manual === true || facts.lockWaits === undefined) return [];
+  const own = facts.lockWaits.get(card.cardId)?.since ?? null;
+  const dependents = dependentsOf(facts.cards, card.cardId);
+  const withoutLine = { ...facts, lockWaits: undefined };
+  return facts.cards.filter((other) => {
+    const wait = facts.lockWaits!.get(other.cardId);
+    if (wait === undefined || wait.next === null || other.cardId === card.cardId) return false;
+    if (other.status !== "complete" || other.archivedAt !== null || isRunning(other, facts.live)) return false;
+    if (own !== null && own <= wait.since) return false;
+    if (overlapOf(card.touches, other.touches).length === 0) return false;
+    const { destination: next, provider } = wait.next;
+    // From an earlier stage the card would not keep `other` out.
+    if (destination.index < next.index || !takesTouchLock(facts, other, next)) return false;
+    if (dependents.has(other.cardId) || dependentsOf(facts.cards, other.cardId).has(card.cardId)) return false;
+    return admit({ card: other, destination: next, point: "enter", capsules: 0, provider }, withoutLine).admitted;
+  });
+}
+
+/**
+ * Whether a refusal starts a wait for the touch lock. At `dispatch` a card held
+ * only by idle cards ahead of it in its own stage does not wait: nobody has the
+ * lock yet, and its wait must not outrank theirs.
+ */
+export function waitsForTakenLock(req: AdmissionRequest, wait: AdmissionWait, facts: AdmissionFacts): boolean {
+  if (wait.rule !== "touch-lock") return false;
+  if (req.point === "enter") return true;
+  const byId = new Map(facts.cards.map((c) => [c.cardId, c]));
+  return wait.heldBy.some((h) => {
+    const holder = byId.get(h.cardId);
+    return holder === undefined || holder.stage !== req.destination.name || !isQueued(holder, facts.live);
+  });
+}
+
 /**
  * A card may not enter or be dispatched in a stage of the touch-lock span while
  * an unfinished card in that stage or a later one in the span declares an
  * overlapping path. Mirrors `epicSlots`: the same dependents guard and, at
- * `dispatch`, the same exemption for an idle, unclaimed card queued behind.
- * Applies to a person's move too. The lock applies from the card's first span
+ * `dispatch`, an exemption for an idle, unclaimed card queued behind, here by
+ * `startsBefore`. Applies to a person's move too. A lock nobody holds goes to
+ * the card that waited longest (`lockLineAhead`). The lock applies from the card's first span
  * stage it does not skip (`touchLockStart`); one skipping every span stage
  * neither waits nor holds.
  */
 function touchLock(req: AdmissionRequest, facts: AdmissionFacts): AdmissionWait | null {
   const { card, destination, point } = req;
   const lock = facts.preset.touchLock;
-  if (lock === null || card.touches.length === 0 || !inTouchSpan(facts.preset, destination.name)) return null;
-  // The lock starts at the first span stage the card does not skip: it enters a
-  // skipped stage before that freely.
-  const start = touchLockStart(facts.preset, facts.holdings.get(card.cardId));
-  if (start === null || destination.index < start.index) return null;
+  if (lock === null || !takesTouchLock(facts, card, destination)) return null;
   const holders = touchLockHolders(
     card,
     destination.index,
     facts,
-    (other) =>
-      point === "dispatch" &&
-      other.status === "idle" &&
-      !isRunning(other, facts.live) &&
-      (other.position > card.position || (other.position === card.position && other.number > card.number)),
+    (other) => point === "dispatch" && isQueued(other, facts.live) && startsBefore(card, other, facts),
   );
-  if (holders.length === 0) return null;
+  const span = lock.until === null ? `${lock.from} onward` : `${lock.from} to ${lock.until}`;
+  if (holders.length === 0) {
+    const ahead = lockLineAhead(req, facts);
+    if (ahead.length === 0) return null;
+    const paths = [...new Set(ahead.flatMap((c) => overlapOf(card.touches, c.touches)))].sort();
+    const n = ahead.length;
+    return {
+      rule: "touch-lock",
+      summary: `the card's paths overlap ${n} card${n === 1 ? " that has" : "s that have"} waited longer for the touch lock (${span}): ${listAtMost(paths, 5)}`,
+      heldBy: byNumber(ahead),
+      release: "when each has had the lock, or stops waiting for it",
+      paths,
+    };
+  }
   const paths = [...new Set(holders.flatMap((h) => overlapOf(card.touches, h.touches)))].sort();
   const n = holders.length;
-  const span = lock.until === null ? `${lock.from} onward` : `${lock.from} to ${lock.until}`;
   return {
     rule: "touch-lock",
     summary: `the card's paths overlap ${n} card${n === 1 ? "" : "s"} holding the touch lock (${span}): ${listAtMost(paths, 5)}`,

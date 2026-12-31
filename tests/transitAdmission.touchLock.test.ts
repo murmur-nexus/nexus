@@ -16,6 +16,7 @@ import {
   checkRule,
   formatWait,
   inTouchSpan,
+  waitsForTakenLock,
   type AdmissionDecision,
   type AdmissionFacts,
   type AdmissionPoint,
@@ -317,4 +318,88 @@ test("with until, a stage before until where nothing runs still holds; without u
 
   const open = await preset({ touchLock: { from: "Build" }, stages: { Review: manual, Ship: manual } });
   assert.deepEqual(decide(req(open, me, "Build", "enter"), facts(open, [me, inReview])), { admitted: true }, "without until, a terminal stage releases");
+});
+
+/** Facts with a standing wait per card number: when it began, and the stage the card would enter or start in. */
+function withWaits(p: Preset, f: AdmissionFacts, waits: Record<number, { since: string; to?: string }>): AdmissionFacts {
+  return {
+    ...f,
+    lockWaits: new Map(
+      Object.entries(waits).map(([n, w]) => [
+        `crd_${n}`,
+        { since: w.since, next: w.to === undefined ? null : { destination: stage(p, w.to), provider: stage(p, w.to).effectiveWorkspaceProvider } },
+      ]),
+    ),
+  };
+}
+
+test("a free lock at enter goes to the longer wait, whatever the positions", async () => {
+  const p = await preset();
+  const newer = card(2, "Plan", ["src/a.rs"], { status: "complete", position: 1 });
+  const older = card(3, "Plan", ["src"], { status: "complete" });
+  const f = withWaits(p, facts(p, [newer, older]), { 2: { since: "evt_2", to: "Build" }, 3: { since: "evt_1", to: "Build" } });
+  const wait = waitOf(decide(req(p, newer, "Build", "enter"), f));
+  assert.equal(
+    formatWait(wait),
+    'touch-lock: the card\'s paths overlap 1 card that has waited longer for the touch lock (Build to Ship): "src/a.rs"; held by #3 "Card 3" (Plan); released when each has had the lock, or stops waiting for it',
+  );
+  assert.deepEqual(wait.paths, ["src/a.rs"]);
+  assert.equal(decide(req(p, older, "Build", "enter"), f).admitted, true);
+  // A card with no wait of its own comes after every waiting one.
+  const fresh = withWaits(p, facts(p, [newer, older]), { 3: { since: "evt_1", to: "Build" } });
+  assert.equal(decide(req(p, newer, "Build", "enter"), fresh).admitted, false);
+  // A person's move is not held by the line.
+  assert.equal(decide(req(p, newer, "Build", "enter", { manual: true }), f).admitted, true);
+  // Without waits in the facts there is no line.
+  assert.equal(decide(req(p, newer, "Build", "enter"), facts(p, [newer, older])).admitted, true);
+});
+
+test("a longer wait that cannot be served now, or does not compete, holds nothing back", async () => {
+  const p = await preset();
+  const newer = card(2, "Plan", ["src/a.rs"], { status: "complete" });
+  const admittedBeside = (others: Card[], to: string | undefined = "Build", mine = newer, live: Lease[] = []) =>
+    decide(req(p, mine, "Build", "enter"), withWaits(p, facts(p, [mine, ...others], live), { 2: { since: "evt_2", to: "Build" }, 3: { since: "evt_1", to } })).admitted;
+  const older = (o: Partial<Card> = {}, touches = ["src/a.rs"]) => card(3, "Plan", touches, { status: "complete", ...o });
+  assert.equal(admittedBeside([older()]), false, "the control: the older card goes first");
+  assert.equal(admittedBeside([older({}, ["src/a.rs", "docs"]), card(4, "Build", ["docs"])]), true, "another holder keeps the older card out");
+  assert.equal(admittedBeside([older({}, ["docs"])]), true, "no path in common");
+  assert.equal(admittedBeside([older({ status: "stalled" })]), true, "stalled");
+  assert.equal(admittedBeside([older({ archivedAt: 1 })]), true, "archived");
+  assert.equal(admittedBeside([older()], undefined, newer, [lease("crd_3", "")]), true, "running");
+  assert.equal(admittedBeside([older({ dependsOn: ["crd_2"] })]), true, "it depends on the card");
+  assert.equal(admittedBeside([older({ dependsOn: ["crd_4"] }), card(4, "Plan", [], { dependsOn: ["crd_2"] })]), true, "it depends on the card through another");
+  const dependent = card(2, "Plan", ["src/a.rs"], { status: "complete", dependsOn: ["crd_3"] });
+  const beside = withWaits(p, facts(p, [dependent, older()]), { 3: { since: "evt_1", to: "Build" } });
+  assert.equal(checkRule("touch-lock", req(p, dependent, "Build", "enter"), beside), null, "the card depends on it, and `dependencies` decides");
+  const none = withWaits(p, facts(p, [newer, older()]), { 3: { since: "evt_1" } });
+  assert.equal(decide(req(p, newer, "Build", "enter"), none).admitted, true, "a person must resolve it first");
+});
+
+test("at dispatch the longer wait starts first, then position and number", async () => {
+  const p = await preset();
+  const first = card(2, "Build", ["src"], { position: 1 });
+  const second = card(3, "Build", ["src"], { position: 2 });
+  const starts = (waits: Record<number, { since: string; to?: string }>, others: Card[] = [], b = second) =>
+    [first, b].filter((c) => decide(req(p, c, "Build", "dispatch"), withWaits(p, facts(p, [first, b, ...others]), waits)).admitted).map((c) => c.number);
+  const at = (since: string) => ({ since, to: "Build" });
+  assert.deepEqual(starts({}), [2]);
+  assert.deepEqual(starts({ 3: at("evt_1") }), [3]);
+  assert.deepEqual(starts({ 2: at("evt_2"), 3: at("evt_1") }), [3]);
+  assert.deepEqual(starts({ 2: at("evt_1"), 3: at("evt_2") }), [2]);
+  // A longer wait that cannot start now does not outrank the card ahead of it.
+  const both = card(3, "Build", ["src", "docs"], { position: 2 });
+  assert.deepEqual(starts({ 3: at("evt_1") }, [card(4, "Review", ["docs"])], both), [2], "another card holds one of its paths");
+  assert.deepEqual(starts({ 3: at("evt_1") }, [card(4, "Plan", [])], { ...second, dependsOn: ["crd_4"] }), [2], "a dependency holds it");
+  assert.deepEqual(starts({ 3: { since: "evt_1" } }), [2], "a person must resolve it first");
+});
+
+test("only a lock somebody has taken starts a wait at dispatch", async () => {
+  const p = await preset();
+  const ahead = card(1, "Build", ["src"]);
+  const c = card(2, "Build", ["src"]);
+  const r = req(p, c, "Build", "dispatch");
+  const starts = (f: AdmissionFacts) => waitsForTakenLock(r, waitOf(decide(r, f)), f);
+  assert.equal(starts(facts(p, [ahead, c])), false, "the card ahead has not started");
+  assert.equal(starts(facts(p, [ahead, c], [lease("crd_1", "")])), true, "it runs");
+  assert.equal(starts(facts(p, [card(1, "Review", ["src"]), c])), true, "it is further along");
 });
