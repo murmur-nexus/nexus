@@ -973,8 +973,8 @@ Leaving a `--url` window never stops the capsule.
   started the task itself, or `mur` sends no prompts. `mur` 0.18.0 and earlier send none.
 - A question such a task asks opens as usual, and you can answer it.
 - What you type waits in the queue until your own task starts, so it stands where it ran. Until
-  the window has had a message from the capsule, and always with a `mur` that sends none, it waits
-  only while another task of yours or another client's is running.
+  the capsule has passed the window a first sent message, yours or another client's, and always with
+  a `mur` that passes none, it waits only while another task of yours or another client's is running.
 - It runs the [triggers](#who-runs-a-trigger) of the capsule's folder, as any window does.
 - It never stops the capsule, however you leave, and never cancels another client's task.
 
@@ -986,6 +986,7 @@ Leaving a `--url` window never stops the capsule.
 | A `/` command or skill sent the message | Shows the short command row | Show the full text |
 | Another program cancels the message before it starts | Shows it as cancelled | Show nothing |
 | The capsule refuses the message | Shows it marked `✗ refused: not delivered` | Show nothing |
+| Sending fails without a refusal, such as on a lost connection | Keeps the message above the error, unless it was queued behind another turn | Show it only if the capsule received it |
 
 Two windows that send a new capsule its first messages at the same moment can each show their own
 first. Every later message is in order.
