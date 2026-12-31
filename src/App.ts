@@ -126,6 +126,7 @@ import {
 import { memberLabel } from "./formationView.js";
 import { AttachmentStore, attachmentLine, defaultAttachmentsDir, readAttachments, type AttachmentRef } from "./attachments.js";
 import { parseSafetyCheckPrompt, type SafetyCheckPrompt } from "./safetyCheck.js";
+import type { JoinPlan } from "./capsuleConversation.js";
 import { openWithSystemViewer } from "./systemViewer.js";
 import { detectImageSupport, type ImageSupport } from "./tui/imageSupport.js";
 import { ImageViewer, undrawableReason, type ImageViewerExtras } from "./components/ImageViewer.js";
@@ -186,6 +187,8 @@ const ARM_QUIT_MS = 3000;
 const OPEN_TURN_SAVE_MS = 1000;
 // How long an adopted turn waits for the door's replay before its door is asked what became of it.
 const ADOPT_CHECK_MS = 3000;
+// Said once by a window that joined a running capsule, when the door's replay starts too late.
+const JOIN_GAP_NOTICE = "The capsule keeps only its last 512 stream events, so earlier steps are missing here.";
 
 // How many lines of the capsule's own stderr to show on the error screen when
 // a local capsule process is found dead by the alive-poll.
@@ -361,6 +364,18 @@ export interface AppOptions {
    */
   unconfined?: boolean;
   resume?: ResumeOptions;
+  /**
+   * This window joined a capsule that was already running (`planJoin`): it follows the
+   * tasks other clients send, never cancels them, and reads and writes its history
+   * files under `join.historyWorkdir`. Goes with `attach`.
+   */
+  join?: JoinPlan;
+  /**
+   * `nexus attach`: the capsule is not this window's to stop, so every way out leaves it
+   * running, and nothing of this window's current folder is read or written. Goes with
+   * `attach` and `join`.
+   */
+  leaveOnly?: boolean;
   /**
    * Set when `url` was probed and named a session this project has no local record
    * of — shown as a warning at the top of the session so an empty scrollback does
@@ -591,6 +606,17 @@ export class App {
   // since the message that started them is right above.
   private readonly ownTaskIds = new Set<string>();
 
+  // ── Joined capsule (opts.join) ──
+  // Tasks on screen that this window did not send: never cancelled by it.
+  private readonly observedTasks = new Set<string>();
+  // Tasks whose final event has been routed: a later event of one draws nothing.
+  private readonly finishedTasks = new Set<string>();
+  // Sends the door has not answered yet, and the events of tasks nobody is known to have
+  // sent that arrived meanwhile: one of them may be the answer's own task.
+  private pendingSends = 0;
+  private heldEvents: A2AEvent[] = [];
+  private joinGapSaid = false;
+
   // ── Open turns ──
   // Every turn sent or adopted and not yet settled, in execution order: the capsule runs
   // its queue in send order, and insertion order is send order. Written to the
@@ -701,11 +727,7 @@ export class App {
       });
       this.root = this.wizardScreen;
     } else {
-      this.startupScreen = new StartupScreen(tui, {
-        mode: opts.url || opts.watch ? "remote" : "local",
-        remoteUrl: opts.url ?? opts.watch?.target.url,
-        manifestPath: opts.manifestPath,
-      });
+      this.startupScreen = this.newStartupScreen();
       this.root = this.startupScreen;
     }
 
@@ -737,8 +759,12 @@ export class App {
         return { consume: true };
       }
       // Any turn in flight is cancelled, not only one that has already streamed: a turn
-      // the capsule has accepted but not yet answered has no live frame to read.
-      if (this.taskState.status !== "idle" || this.sendsInFlight + this.observedInFlight > 0) {
+      // the capsule has accepted but not yet answered has no live frame to read. In a
+      // window that joined a capsule, only a turn this window sent counts.
+      const inFlight = this.opts.join
+        ? this.sendsInFlight > 0
+        : this.taskState.status !== "idle" || this.sendsInFlight + this.observedInFlight > 0;
+      if (inFlight) {
         this.handleCancel();
         return { consume: true };
       }
@@ -753,7 +779,7 @@ export class App {
       // only leaves it.
       this.armQuit(
         "ctrl-c",
-        this.opts.url
+        this.opts.url || this.opts.leaveOnly
           ? "Press Ctrl+C again to leave — the capsule keeps running"
           : "Press Ctrl+C again to stop the capsule",
       );
@@ -795,6 +821,16 @@ export class App {
     }
   }
 
+  /** The screen shown while connecting or launching. */
+  private newStartupScreen(): StartupScreen {
+    const address = this.opts.url ?? this.opts.watch?.target.url ?? (this.opts.leaveOnly ? this.opts.attach?.url : undefined);
+    return new StartupScreen(this.tui, {
+      mode: address !== undefined ? "remote" : "local",
+      remoteUrl: address,
+      manifestPath: this.opts.manifestPath,
+    });
+  }
+
   // ── First-run wizard ─────────────────────────────────────────────────────────
 
   // Mirrors continueAfterInstall(): removes the wizard, mounts a fresh
@@ -810,11 +846,7 @@ export class App {
     }
 
     this.opts.manifestPath = manifestPath;
-    this.startupScreen = new StartupScreen(this.tui, {
-      mode: this.opts.url ? "remote" : "local",
-      remoteUrl: this.opts.url,
-      manifestPath: this.opts.manifestPath,
-    });
+    this.startupScreen = this.newStartupScreen();
     this.tui.addChild(this.startupScreen);
     this.tui.requestRender();
 
@@ -860,21 +892,26 @@ export class App {
         this.doorContext = { url: this.opts.url, via: "url", origin: this.opts.urlDoorToken?.origin ?? "none" };
         capsule = await connect(this.opts.url, this.tokenOption());
       } else if (this.opts.attach) {
-        // Its own project, so the scope is the one this manifest and config describe —
-        // the capsule was launched under them, by an earlier window of this same app.
-        const workdir = this.opts.workdir ?? process.cwd();
-        let attachedText = "";
-        try {
-          attachedText = fs.readFileSync(this.opts.manifestPath ?? "murmur.yaml", "utf8");
-          this.transport = readInferenceTransport(attachedText);
-        } catch {
-          // no readable manifest: keep the default, as the launch path does
+        if (this.opts.leaveOnly) {
+          // Launched elsewhere: no manifest here describes it, and none is read.
+          this.scope = { kind: "attached" };
+        } else {
+          // Its own project, so the scope is the one this manifest and config describe —
+          // the capsule was launched under them, by an earlier window of this same app.
+          const workdir = this.opts.workdir ?? process.cwd();
+          let attachedText = "";
+          try {
+            attachedText = fs.readFileSync(this.opts.manifestPath ?? "murmur.yaml", "utf8");
+            this.transport = readInferenceTransport(attachedText);
+          } catch {
+            // no readable manifest: keep the default, as the launch path does
+          }
+          this.scope = {
+            kind: "local",
+            profile: buildLaunchProfile(workdir, { sealed: !!this.opts.sealed }),
+            ...(this.transport === "process" ? { harness: readHarnessGrants(attachedText) } : {}),
+          };
         }
-        this.scope = {
-          kind: "local",
-          profile: buildLaunchProfile(workdir, { sealed: !!this.opts.sealed }),
-          ...(this.transport === "process" ? { harness: readHarnessGrants(attachedText) } : {}),
-        };
         // What mur listed for the capsule this window reattaches to. Only a listed
         // `unconfined: true` says anything; absent is unknown.
         if (this.opts.attach.unconfined === true) {
@@ -1068,7 +1105,7 @@ export class App {
       const reason = describeError(err, this.doorContext);
       // A missing-artifacts failure can only originate from this local `mur run`
       // invocation — a --url connect never spawns a capsule process at all.
-      const missingArtifacts = this.opts.url || this.opts.watch ? null : detectMissingArtifacts(reason);
+      const missingArtifacts = this.opts.url || this.opts.watch || this.opts.leaveOnly ? null : detectMissingArtifacts(reason);
       if (missingArtifacts) {
         // The interactive install prompt only makes sense with a real terminal on
         // the other end of stdin — piped/CI/scripted runs fall back to the
@@ -1091,7 +1128,7 @@ export class App {
     }
     // The record is the spine where there is one, enriched with what this window
     // saved; where murmur keeps none, the saved turns are the whole of it.
-    const resumeWorkdir = this.opts.workdir ?? process.cwd();
+    const resumeWorkdir = this.historyWorkdir() ?? process.cwd();
     const resumeMessages = !this.opts.resume
       ? null
       : this.opts.resume.conversation
@@ -1101,17 +1138,21 @@ export class App {
             conversationToMessages(this.opts.resume.conversation),
           )
         : presentationHistoryMessages(resumeWorkdir, this.opts.resume.contextId);
-    // Turns the last window left open. Only where murmur keeps no record: a record holds
-    // every turn once it settles. Those whose capsule is this one are taken over and
-    // followed; the rest ran on a capsule that has ended, and show as interrupted.
-    const openWorkdir = this.opts.resume && !this.opts.resume.conversation ? this.opts.workdir : undefined;
-    const openTurns = openWorkdir ? loadOpenTurns(openWorkdir, this.opts.resume!.contextId, resumeMessages ?? []) : [];
-    const adopt = openTurns.filter((turn) => turn.sessionId === capsule.sessionId);
-    const interrupted = openWorkdir
-      ? openTurns
-          .filter((turn) => turn.sessionId !== capsule.sessionId)
-          .flatMap((turn) => interruptedTurnMessages(turn, openWorkdir))
-      : [];
+    // Turns a window left open. Those whose capsule is this one are taken over and
+    // followed; the rest ran on a capsule that has ended, and show as interrupted. Only
+    // where murmur keeps no record, which holds every turn once it settles.
+    const recorded = !!this.opts.resume?.conversation;
+    const openWorkdir = this.opts.resume ? this.historyWorkdir() : undefined;
+    // `nexus attach` only shows the turns still on this capsule, since the window that
+    // sent them may still be open. A record does not hold a turn still running, so these
+    // are read whether there is one or not.
+    const loadsOpen = openWorkdir !== undefined && (this.opts.leaveOnly === true || !recorded);
+    const openTurns = loadsOpen ? loadOpenTurns(openWorkdir, this.opts.resume!.contextId, resumeMessages ?? []) : [];
+    const ofThisCapsule = openTurns.filter((turn) => turn.sessionId === capsule.sessionId);
+    const adopt = this.opts.leaveOnly ? [] : ofThisCapsule;
+    const shownTurns = this.opts.leaveOnly ? ofThisCapsule.filter((turn) => !this.opts.join?.skip.has(turn.taskId)) : [];
+    const ofEnded = recorded ? [] : openTurns.filter((turn) => turn.sessionId !== capsule.sessionId);
+    const interrupted = ofEnded.flatMap((turn) => interruptedTurnMessages(turn, openWorkdir!));
     const resumeHeaderInfo = this.opts.resume
       ? {
           sessionId: this.opts.resume.sessionId,
@@ -1138,7 +1179,7 @@ export class App {
     this.wireHandoffs(session);
     this.wireImages(session);
     session.setLeaveStops(this.conversationOnly());
-    session.setCtrlCLeaves(!!this.opts.url);
+    session.setCtrlCLeaves(!!this.opts.url || !!this.opts.leaveOnly);
 
     // Swap startup → session in the TUI child list.
     this.tui.removeChild(this.startupScreen!);
@@ -1151,6 +1192,7 @@ export class App {
     // Every adopted turn has its queue before the watch opens, so the door's replay of
     // what it did while no window was open finds it.
     const adopted = this.registerAdoptedTurns(adopt);
+    const shown = this.registerShownTurns(shownTurns);
     // Before anything is sent, so no task's opening events are missed. The
     // capsule replays its recent buffer on connect anyway, and events for tasks
     // this session neither sent nor adopted are ignored.
@@ -1181,15 +1223,17 @@ export class App {
       session.addSettledMessage(msg);
     }
     if (interrupted.length > 0) this.persistPresentationHistory();
+    for (const notice of this.opts.join?.notices ?? []) session.showSystemMessage(notice);
     if (!this.opts.watch) this.unregisterExitFlush = onProcessExit(() => this.persistOpenTurns(true));
     if (!this.opts.watch) this.startTriggers(session);
-    if (openTurns.length > 0) {
-      // This window takes over every turn it loaded: from here the file holds those
-      // adopted, and the interrupted ones leave it.
-      for (const turn of openTurns) this.openTurnIds.add(turn.taskId);
+    if (adopt.length > 0 || ofEnded.length > 0) {
+      // This window takes those turns over: from here the file holds those adopted, and
+      // the interrupted ones leave it.
+      for (const turn of [...adopt, ...ofEnded]) this.openTurnIds.add(turn.taskId);
       this.persistOpenTurns(true);
     }
     this.followAdoptedTurns(session, adopted);
+    this.followShownTurns(session, shown);
 
     // Only poll local processes for unexpected exit; remote capsules are managed
     // externally, and a lost connection surfaces on the watch instead.
@@ -1762,11 +1806,7 @@ export class App {
       this.githubTokenScreen = null;
     }
 
-    this.startupScreen = new StartupScreen(this.tui, {
-      mode: this.opts.url ? "remote" : "local",
-      remoteUrl: this.opts.url,
-      manifestPath: this.opts.manifestPath,
-    });
+    this.startupScreen = this.newStartupScreen();
     this.tui.addChild(this.startupScreen);
     this.tui.requestRender();
 
@@ -1783,11 +1823,7 @@ export class App {
       this.installPromptScreen = null;
     }
 
-    this.startupScreen = new StartupScreen(this.tui, {
-      mode: this.opts.url ? "remote" : "local",
-      remoteUrl: this.opts.url,
-      manifestPath: this.opts.manifestPath,
-    });
+    this.startupScreen = this.newStartupScreen();
     this.tui.addChild(this.startupScreen);
     this.tui.requestRender();
 
@@ -1818,6 +1854,8 @@ export class App {
    * launch is undone instead of detached.
    */
   async quit(mode: "detach" | "stop" = "stop"): Promise<void> {
+    // Not this window's capsule to stop, however it is left.
+    if (this.opts.leaveOnly) mode = "detach";
     this.stopHandoffs();
     this.stopTriggers();
     // Before the capsule is detached or stopped: whatever happens to it, the next
@@ -1961,7 +1999,7 @@ export class App {
    * open one. `undefined` while the capsule has not yet named the turn.
    */
   private cancellableTaskId(): string | undefined {
-    if (this.taskState.status !== "idle") return this.taskState.taskId;
+    if (this.taskState.status !== "idle" && !this.observedTasks.has(this.taskState.taskId)) return this.taskState.taskId;
     const open = [...this.openTurns.values()];
     return (open.find((turn) => turn.state === "running") ?? open[0])?.taskId;
   }
@@ -2066,7 +2104,8 @@ export class App {
     // Handed to the capsule immediately, whatever is running: with
     // lifecycle.task_acceptance: queue it accepts a task while one is in
     // progress and works through them in order.
-    const startsNow = this.sendsInFlight === 0;
+    // Behind another client's work counts as waiting too.
+    const startsNow = this.sendsInFlight === 0 && !(this.opts.join && this.observedInFlight > 0);
     this.sendsInFlight++;
     if (startsNow) {
       // Nothing ahead of it, so it is not queued behind anything — it goes into
@@ -2194,6 +2233,12 @@ export class App {
         this.sessionScreen?.showSystemMessage(gapNotice(this.opts.watch.member));
         this.tui.requestRender();
       }
+      const join = this.opts.join;
+      if (event.type === "SessionGapEvent" && join && !this.joinGapSaid && (join.missing > 0 || join.running)) {
+        this.joinGapSaid = true;
+        this.sessionScreen?.showSystemMessage(JOIN_GAP_NOTICE);
+        this.tui.requestRender();
+      }
       if (event.type === "SessionLaggedEvent") {
         this.tui.showNotice(
           `  \x1b[38;5;214m⚠\x1b[0m \x1b[2mConnection lagged: missed ${event.missed} frame${event.missed === 1 ? "" : "s"}\x1b[0m`,
@@ -2204,13 +2249,23 @@ export class App {
 
     // A task this session did not send: another client's, or a replayed event
     // from before this watch connected. Not ours to render — except in a watch,
-    // where every task the member runs is what there is to see.
+    // where every task the member runs is what there is to see, and in a window that
+    // joined a capsule, which shows what is not on screen already.
     if (this.opts.watch) {
       this.knownTasks.noteEvent(event.taskId, event.type === "TaskStatusUpdateEvent" ? !event.final : undefined);
     }
+    const join = this.opts.join;
+    if (join?.skip.has(event.taskId)) return;
     let queue = this.taskQueues.get(event.taskId);
     if (!queue) {
-      if (!this.opts.watch || event.taskId === "") return;
+      if (!(this.opts.watch || join) || event.taskId === "") return;
+      if (join) {
+        if (this.finishedTasks.has(event.taskId)) return;
+        if (this.pendingSends > 0) {
+          this.heldEvents.push(event);
+          return;
+        }
+      }
       queue = new EventQueue();
       this.taskQueues.set(event.taskId, queue);
       void this.followTask(event.taskId, queue);
@@ -2221,9 +2276,19 @@ export class App {
     queue.push(event);
     if (event.type === "TaskStatusUpdateEvent" && event.final) {
       // The task is over, so its consumer's iteration should end with it.
+      this.finishedTasks.add(event.taskId);
       this.taskQueues.delete(event.taskId);
       queue.close();
     }
+  }
+
+  /**
+   * Routes the held events whose task now has a queue, and, once no send is unanswered,
+   * the rest too: those are other clients'.
+   */
+  private routeHeldEvents(): void {
+    const held = this.heldEvents.splice(0);
+    for (const event of held) this.routeWatchEvent(event);
   }
 
   /**
@@ -2259,10 +2324,16 @@ export class App {
         // queue — a `streamTask` per task cannot, since the capsule closes
         // each one on the first final it forwards.
         // Exactly what the person typed (or the skill message): nothing is appended.
-        taskId = await capsule.sendTask(entry.text, {
-          contextId: this.conversationId,
-          ...this.tokenOption(),
-        });
+        this.pendingSends++;
+        try {
+          taskId = await capsule.sendTask(entry.text, {
+            contextId: this.conversationId,
+            ...this.tokenOption(),
+          });
+        } finally {
+          this.pendingSends--;
+        }
+        this.ownTaskIds.add(taskId);
         // Open from here until it settles. It reads as queued until its first event
         // takes the live frame.
         entry.taskId = taskId;
@@ -2273,11 +2344,13 @@ export class App {
         const queue = new EventQueue();
         this.taskQueues.set(taskId, queue);
         events = queue;
+        this.routeHeldEvents();
         // From here there is a turn to report on, whether or not it has sent
         // anything back yet — the wait before the first event is the one most
         // worth showing.
         screen.setTurnActive(true);
       } catch (err) {
+        this.routeHeldEvents();
         this.dropQueued(entry);
         if (err instanceof A2ARefusedError) {
           // The capsule understood and declined — a full queue answers this way.
@@ -2375,21 +2448,36 @@ export class App {
    * `adopted` is an open turn a resumed window took over: `seed` is what the window that
    * sent it saved, and what the turn shows is that joined to whatever the door replays
    * (mergeAdoptedItems). A running adopted turn takes the live frame with its seed at once.
+   *
+   * `adopted` without `own` is an open turn shown and not taken over: it is observed, its
+   * saved `prompt` stands where the line naming the task would, and its settled turn is saved.
    */
   private async followTask(
     taskId: string,
     events: AsyncIterable<A2AEvent>,
     own?: QueuedSend,
-    adopted?: { seed: DisplayItem[]; startedAt?: number },
+    adopted?: { seed: DisplayItem[]; startedAt?: number; prompt?: Message; running?: boolean },
   ): Promise<void> {
     const screen = this.sessionScreen;
     if (!screen) return;
     const token = {};
     const watch = this.opts.watch;
+    const join = this.opts.join;
     if (!own) {
       this.observedInFlight++;
+      if (join) this.observedTasks.add(taskId);
       screen.setTurnActive(true);
     }
+    // A joined window does not know the prompt of a task it only observed, so never saves it.
+    const unsaved = join && !own && !adopted?.prompt ? { observed: true as const } : {};
+    // The line naming an observed task, or an adopted turn's prompt, has been committed.
+    let announced = false;
+    const announce = () => {
+      if (own || announced) return;
+      announced = true;
+      if (adopted?.prompt) this.commitUserMessage(adopted.prompt);
+      else if (!this.ownTaskIds.has(taskId)) screen.showSystemMessage(`── task ${taskId}${join ? " · from another client" : ""} ──`);
+    };
 
     let settled = false;
     // Timed from when the capsule started the task, not from the send: a task
@@ -2432,7 +2520,7 @@ export class App {
         }
       }
       enterTranscript();
-      if (!own && !this.ownTaskIds.has(taskId)) screen.showSystemMessage(`── task ${taskId} ──`);
+      announce();
       return true;
     };
 
@@ -2454,7 +2542,7 @@ export class App {
     const setTask = () => {
       if (open) this.persistOpenTurns();
       if (!claimLive()) {
-        if (!own && !settled && !waitingForLive) {
+        if ((!own || join) && !settled && !waitingForLive) {
           waitingForLive = true;
           this.liveWaiters.push(() => {
             waitingForLive = false;
@@ -2470,6 +2558,11 @@ export class App {
     // Just before an adopted turn settles: its prompt, if still in the queued strip,
     // goes in above its answer, and a gap is said.
     const beforeSettle = () => {
+      // Another client's task may still hold the live frame: what opens this turn goes in first.
+      if (join) {
+        enterTranscript();
+        announce();
+      }
       if (!adopted) return;
       enterTranscript();
       noteGap();
@@ -2508,7 +2601,7 @@ export class App {
 
     // An adopted turn that was running shows what was saved for it straight away,
     // before the door's replay has said anything.
-    if (adopted && own && !this.queuedSends.includes(own)) setTaskNow();
+    if (adopted && (own ? !this.queuedSends.includes(own) : adopted.running)) setTaskNow();
 
     try {
       for await (const event of events) {
@@ -2628,11 +2721,21 @@ export class App {
           // one the watch dispatcher handles rather than any single task.
 
         } else {
+          const { state } = event.status;
+          // Waiting in the capsule's queue: it must not take the live frame from the task running.
+          if (join && state === "submitted") continue;
           // TaskStatusUpdateEvent — flush any pending throttled render first
           finalizeOpen();
+          // A later status says another client's question, replayed or asked earlier, is no
+          // longer waiting.
+          if (!own && state !== "input-required" && this.taskState.status === "input-required" && this.taskState.taskId === taskId && join) {
+            this.taskState =
+              this.liveTaskToken === token ? { status: "working", taskId, items: [...shown().items] } : { status: "idle" };
+            screen.hideInputRequired();
+            screen.setInputMode("active");
+          }
           setTaskNow();
 
-          const { state } = event.status;
           // A later status says a question replayed or asked earlier is no longer waiting.
           if (watch && state !== "input-required") this.clearPendingRequest(taskId);
 
@@ -2672,6 +2775,8 @@ export class App {
                 // A held wake may answer this question, once it is on screen.
                 this.pokeWakes();
               }
+              // The question stands in for nothing: say whose task asks it.
+              if (join) announce();
               this.tui.requestRender();
               break;
             }
@@ -2683,7 +2788,7 @@ export class App {
               let settledItems = reconcileAnswer(finalizeItems([...shown().items]), response);
               // Settled from the door's answer alone: the answer never streamed, so it closes the turn here.
               if (adoption?.noReplay) settledItems = withClosingAnswer(settledItems, response);
-              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "completed", durationMs: startedAt ? Date.now() - startedAt : undefined, items: settledItems, response };
+              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "completed", durationMs: startedAt ? Date.now() - startedAt : undefined, items: settledItems, response, ...unsaved };
               this.messages.push(msg);
               screen.addSettledMessage(msg);
               this.persistPresentationHistory();
@@ -2698,7 +2803,7 @@ export class App {
             case "rejected": {
               const reason = stripUntrustedFence((event.status as { reason?: string }).reason ?? "unknown");
               beforeSettle();
-              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "failed", durationMs: startedAt ? Date.now() - startedAt : undefined, reason, items: finalizeItems([...shown().items]) };
+              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "failed", durationMs: startedAt ? Date.now() - startedAt : undefined, reason, items: finalizeItems([...shown().items]), ...unsaved };
               this.messages.push(msg);
               screen.addSettledMessage(msg);
               this.persistPresentationHistory();
@@ -2719,7 +2824,7 @@ export class App {
                 break;
               }
               beforeSettle();
-              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "cancelled", durationMs: startedAt ? Date.now() - startedAt : undefined, items: finalizeItems([...shown().items]) };
+              const msg: Message = { id: `a-${taskId}`, role: "agent", taskId, finalState: "cancelled", durationMs: startedAt ? Date.now() - startedAt : undefined, items: finalizeItems([...shown().items]), ...unsaved };
               this.messages.push(msg);
               screen.addSettledMessage(msg);
               this.persistPresentationHistory();
@@ -2741,6 +2846,7 @@ export class App {
                 finalState: "failed",
                 reason: `The capsule reported a state this build of nexus does not recognise: "${raw}"`,
                 items: finalizeItems([...shown().items]),
+                ...unsaved,
               };
               this.messages.push(msg);
               screen.addSettledMessage(msg);
@@ -2764,6 +2870,7 @@ export class App {
       // settled here as interrupted, with what was seen and where its record is.
       if (adoption?.interrupt && !adoption.settled && !settled) {
         enterTranscript();
+        announce();
         const [, msg] = interruptedTurnMessages(
           { ...adoption.turn, items: withoutPending(shown().items) },
           this.opts.workdir ?? process.cwd(),
@@ -2827,8 +2934,9 @@ export class App {
   private persistPresentationHistory(): void {
     // A watch records nothing, whatever opts.workdir holds: the member is not this project's.
     if (this.opts.watch) return;
-    if (!this.opts.workdir) return;
-    const trimmed = savePresentationHistory(this.opts.workdir, this.conversationId, this.messages, this.heldTurns);
+    const workdir = this.historyWorkdir();
+    if (!workdir) return;
+    const trimmed = savePresentationHistory(workdir, this.conversationId, this.messages, this.heldTurns);
     if (trimmed && !this.presentationHistoryCapNoted) {
       this.presentationHistoryCapNoted = true;
       this.sessionScreen?.showWarning(
@@ -2847,7 +2955,8 @@ export class App {
    * conversation murmur records (the record holds every turn once it settles).
    */
   private persistOpenTurns(now = false): void {
-    if (this.opts.watch || !this.opts.workdir || !this.capsule || this.opts.resume?.conversation) return;
+    const workdir = this.historyWorkdir();
+    if (this.opts.watch || !workdir || !this.capsule || this.opts.resume?.conversation) return;
     if (this.openTurnsClosed) return;
     if (!now) {
       const wait = this.openTurnSavedAt + OPEN_TURN_SAVE_MS - Date.now();
@@ -2878,7 +2987,12 @@ export class App {
       ...(entry.startedAt !== undefined ? { startedAt: entry.startedAt } : {}),
       savedAt,
     }));
-    saveOpenTurns(this.opts.workdir, this.conversationId, turns, this.openTurnIds);
+    saveOpenTurns(workdir, this.conversationId, turns, this.openTurnIds);
+  }
+
+  /** The folder whose nexus-history files this window reads and writes. */
+  private historyWorkdir(): string | undefined {
+    return this.opts.join?.historyWorkdir ?? this.opts.workdir;
   }
 
   /** A turn that settled leaves the open file, after the history file holds it. */
@@ -2925,6 +3039,42 @@ export class App {
   }
 
   /**
+   * Open turns another window may still be following: each gets a queue for the door's
+   * replay, and nothing of this window's is taken for them.
+   */
+  private registerShownTurns(turns: readonly OpenTurn[]): Array<{ turn: OpenTurn; queue: EventQueue }> {
+    return turns.map((turn) => {
+      const queue = new EventQueue();
+      this.taskQueues.set(turn.taskId, queue);
+      this.adoptedTasks.set(turn.taskId, { turn, heardFrom: false, checked: false, settled: false, noReplay: false, interrupt: false });
+      return { turn, queue };
+    });
+  }
+
+  /** Follows the shown turns as observed tasks, each from what was saved for it. */
+  private followShownTurns(session: SessionScreen, shown: ReadonlyArray<{ turn: OpenTurn; queue: EventQueue }>): void {
+    if (shown.length === 0) return;
+    for (const { turn, queue } of shown) {
+      void this.followTask(turn.taskId, queue, undefined, {
+        seed: turn.items,
+        prompt: { id: `history-open-u-${turn.taskId}`, role: "user", text: turn.userText },
+        running: turn.state === "running",
+        ...(turn.startedAt !== undefined ? { startedAt: turn.startedAt } : {}),
+      });
+    }
+    session.setTurnActive(true);
+    this.armAdoptCheck();
+  }
+
+  private armAdoptCheck(): void {
+    this.adoptCheckTimer ??= setTimeout(() => {
+      this.adoptCheckTimer = null;
+      this.checkAdoptedTasks();
+    }, ADOPT_CHECK_MS);
+    this.adoptCheckTimer.unref?.();
+  }
+
+  /**
    * Follows the adopted turns: the running one goes into the transcript now, after the
    * resumed scrollback, and the queued ones wait in the strip until their task starts.
    * What the door's replay does not settle within ADOPT_CHECK_MS is asked about once.
@@ -2946,11 +3096,7 @@ export class App {
       });
     }
     session.setTurnActive(true);
-    this.adoptCheckTimer = setTimeout(() => {
-      this.adoptCheckTimer = null;
-      this.checkAdoptedTasks();
-    }, ADOPT_CHECK_MS);
-    this.adoptCheckTimer.unref?.();
+    this.armAdoptCheck();
   }
 
   /**
@@ -2985,6 +3131,7 @@ export class App {
     const queue = this.taskQueues.get(taskId);
     if (!queue) return;
     if (last) queue.push(last);
+    this.finishedTasks.add(taskId);
     this.taskQueues.delete(taskId);
     queue.close();
   }
@@ -3105,7 +3252,9 @@ export class App {
       ? this.scope.profile.workdir
       : this.scope.kind === "unconfined"
         ? (this.opts.workdir ?? process.cwd())
-        : undefined;
+        : this.scope.kind === "attached"
+          ? this.opts.workdir
+          : undefined;
   }
 
   /**
@@ -3217,7 +3366,8 @@ export class App {
     if (this.capsuleEnded) return { kind: "gone", reason: this.capsuleEnded.reason };
     if (!this.capsule || !this.sessionScreen) return { kind: "gone", reason: triggerWords.CAPSULE_ENDED_DETAIL };
     const task = this.taskState;
-    if (task.status === "input-required") {
+    // Another client's question is not one a wake may answer.
+    if (task.status === "input-required" && !this.observedTasks.has(task.taskId)) {
       return { kind: "input-required", taskId: task.taskId, safetyCheck: parseSafetyCheckPrompt(task.prompt) !== null };
     }
     if (this.sendsInFlight + this.observedInFlight > 0 || this.cancelling) return { kind: "busy" };
@@ -3388,7 +3538,7 @@ export class App {
    * original manifest, never the overlay or chat copy launched from it.
    */
   private browserConfigRow(): { state: BrowserRowState; onAdd: (overlay: ConfigOverlay) => void } | undefined {
-    if (this.opts.url || this.opts.watch) return undefined;
+    if (this.opts.url || this.opts.watch || this.opts.leaveOnly) return undefined;
     const manifestPath = this.opts.manifestPath ?? "murmur.yaml";
     let text: string;
     try {
@@ -3777,7 +3927,8 @@ export class App {
       });
       return;
     }
-    const taskId = this.currentTaskId;
+    // Another client's task may ask while this window's own holds the live frame.
+    const taskId = this.opts.join && this.taskState.status === "input-required" ? this.taskState.taskId : this.currentTaskId;
     const prevItems = this.taskState.status === "input-required" ? this.taskState.items : [];
     this.taskState = { status: "working", taskId, items: [...prevItems] };
     this.sessionScreen.hideInputRequired();

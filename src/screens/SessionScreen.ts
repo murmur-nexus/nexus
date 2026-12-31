@@ -69,7 +69,9 @@ export type ScopeInfo =
       harness?: HarnessGrants;
       hostPaths?: readonly ReportedHostPath[];
     }
-  | { kind: "unconfined"; requested: boolean };
+  | { kind: "unconfined"; requested: boolean }
+  // `nexus attach`: the capsule was launched elsewhere, under a manifest this window never reads.
+  | { kind: "attached" };
 
 // Marks the header as a resumed session (--continue/--resume) rather than a
 // fresh one — absent entirely for a fresh launch.
@@ -1291,6 +1293,7 @@ function buildStatusLine(
 //    enforcement is active when it is not).
 //  - local, process transport: a further line names what the manifest grants the
 //    harness, and says so when the host cannot enforce it.
+//  - attached: a single line saying the scope was set at launch.
 //  - unconfined: a single line saying there is no scope, and whether nexus asked
 //    for that or mur reports it.
 export function buildScopeLines(scope: ScopeInfo): string[] {
@@ -1301,6 +1304,9 @@ export function buildScopeLines(scope: ScopeInfo): string[] {
     return scope.requested
       ? ["scope: none — launched with --unconfined: no filesystem scope"]
       : ["scope: none — mur reports this session unconfined"];
+  }
+  if (scope.kind === "attached") {
+    return ["scope: set when the capsule was launched"];
   }
   const { profile } = scope;
   const hostPathsLine = formatHostPathsLine(scope.hostPaths ?? []);

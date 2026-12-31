@@ -106,6 +106,10 @@ export interface FakeDoor {
   requests: FakeDoorRequest[];
   /** Replaces what `ListTasks` answers from now on. */
   setTasks(tasks: readonly FakeDoorTask[]): void;
+  /** Writes `frame` to every held watch. */
+  pushWatch(frame: string): void;
+  /** Holds every `SendMessage` answer from now until the returned release is called. */
+  holdSend(): () => void;
   /** Ends every held watch: with a `capsule-closed` frame first when `closed`, else just ends the stream. */
   endWatch(opts?: { closed?: boolean }): void;
   /** How many watch connections have closed, from either end. */
@@ -241,6 +245,11 @@ export function toolCallStartedFrame(taskId: string, toolCallId: string, toolNam
   return taskStreamFrame(taskId, { frame: "tool-call-started", toolCallId, toolName });
 }
 
+/** A watch frame: the door's replay starts after the session's first event. */
+export function gapFrame(firstAvailableId = 513): string {
+  return sse(sessionFrame({ frame: "gap", firstAvailableId }));
+}
+
 // agent-card.md#list-tasks: `pageSize` "An integer from `1`. Absent: `50`. Above `100`:
 // `100`"; below `1`, or not an integer, is `-32602`.
 export const LIST_TASKS_DEFAULT_PAGE_SIZE = 50;
@@ -284,6 +293,8 @@ export function startFakeDoor(opts: FakeDoorOptions): Promise<FakeDoor> {
   const pageTokens = new Map<string, number>();
   const heldWatches = new Set<ServerResponse>();
   let closedWatches = 0;
+  /** Set while {@link FakeDoor.holdSend} holds: settles when its release is called. */
+  let sendHeld: Promise<void> | undefined;
   const authenticated = opts.token !== undefined;
   const capsuleName = opts.capsuleName ?? "fake";
   const realm = `Bearer realm="${capsuleName}"`;
@@ -381,6 +392,7 @@ export function startFakeDoor(opts: FakeDoorOptions): Promise<FakeDoor> {
         else error(-32004, "this door serves no extended agent card");
         return;
       case "SendMessage": {
+        if (sendHeld) await sendHeld;
         if (opts.sendMessageError) {
           error(opts.sendMessageError.code, opts.sendMessageError.message);
           return;
@@ -488,6 +500,17 @@ export function startFakeDoor(opts: FakeDoorOptions): Promise<FakeDoor> {
         requests,
         setTasks: (next) => {
           tasks = next;
+        },
+        pushWatch: (frame) => {
+          for (const res of heldWatches) res.write(frame);
+        },
+        holdSend: () => {
+          let release!: () => void;
+          sendHeld = new Promise<void>((done) => (release = done));
+          return () => {
+            sendHeld = undefined;
+            release();
+          };
         },
         endWatch: ({ closed = false } = {}) => {
           for (const res of [...heldWatches]) {

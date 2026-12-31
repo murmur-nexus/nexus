@@ -484,4 +484,12 @@ describe("two windows on one conversation", () => {
     }
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  test("S11: an observed turn is not saved", () => {
+    const dir = tempDir();
+    const observed = { ...richAgent("theirs", "theirs"), observed: true } as Message;
+    savePresentationHistory(dir, "ctx_test", [observed, ...exchange("a")]);
+    assert.deepEqual(readBack(dir), expected("a"));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

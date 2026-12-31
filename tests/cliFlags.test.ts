@@ -43,7 +43,7 @@ test("acff45f7: an unknown word, and no terminal", () => {
   assert.equal(unknownCommandMessage("frob"), 'nexus: unknown command "frob"');
   assert.equal(unknownCommandMessage('a "b"'), 'nexus: unknown command "a \\"b\\""');
   assert.equal(NO_TERMINAL_MESSAGE, "nexus: the nexus window needs a terminal, and stdin or stdout is not one; nothing was started");
-  assert.deepEqual(TOP_LEVEL_WORDS, ["transit", "slash", "skills", COMMAND_WORD]);
+  assert.deepEqual(TOP_LEVEL_WORDS, ["transit", "slash", "skills", "attach", COMMAND_WORD]);
 });
 
 test("hasTerminal: only when both stdin and stdout are terminals", () => {

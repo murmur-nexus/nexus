@@ -19,7 +19,7 @@ export function refusedFlagMessage(argv: readonly string[]): string | undefined 
 }
 
 /** The words after `nexus` that name a command of their own; anything else positional is refused. */
-export const TOP_LEVEL_WORDS = ["transit", "slash", "skills", COMMAND_WORD] as const;
+export const TOP_LEVEL_WORDS = ["transit", "slash", "skills", "attach", COMMAND_WORD] as const;
 
 export type TopLevelWord = (typeof TOP_LEVEL_WORDS)[number];
 

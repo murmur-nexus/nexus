@@ -15,9 +15,10 @@ terminal:
 | `nexus --help`, `nexus --version` | Print and exit 0 |
 | `nexus --formation <frm_id>` | Prints the team's members and exits 0 |
 | `nexus --resume` with no id | Prints the session list and exits 0 |
+| `nexus attach` | Prints the running capsules and exits 0 |
 | `nexus transit …`, `nexus trigger …`, `nexus slash …`, `nexus skills …` | Run as usual |
 
-`transit`, `trigger`, `slash` and `skills` are the only words nexus takes before its options. Any
+`transit`, `trigger`, `slash`, `skills` and `attach` are the only words nexus takes before its options. Any
 other word, for example `nexus frob`, prints `nexus: unknown command "frob"` and the help to stderr,
 then exits 2 without opening the window.
 
@@ -53,6 +54,74 @@ on the error screen and the manifest is unchanged. See
 | `NEXUS_DEBUG_INPUT=1` | Logs every terminal read and decoded key to `$TMPDIR/nexus-debug-<pid>.log` |
 | `NEXUS_DEBUG_RENDER=1` | Logs every frame's timing to the same file |
 | `NEXUS_TRIGGER_KEY_FILE` | The key that seals the triggers you add and approve. Default: `~/.nexus/trigger-approval.key`. See [A trigger changed outside nexus](../concepts/sessions.md#a-trigger-changed-outside-nexus) |
+
+## `nexus attach`
+
+Lists the capsules running on this machine, or opens a window on one of them. It works from any
+folder, and neither reads nor writes anything in the folder you run it in.
+
+| Command | What it does |
+|---|---|
+| `nexus attach` | Prints one row per running capsule that is in no team, then the running teams. It opens nothing |
+| `nexus attach <session>` | Opens a window on that capsule. See [A capsule started elsewhere](../concepts/sessions.md#a-capsule-started-elsewhere) |
+| `nexus attach --help`, `-h` | Prints the usage |
+
+### The list
+
+```
+@1  ses_…  coder@0.1.0  /home/me/project  2h ago  Fix the flaky login test
+@3  ses_…  nightly@1.0.0  /srv/jobs  4d ago  unreachable: it has no door
+```
+
+Each row is the capsule's ordinal, session id, name, folder, age and first prompt, newest session
+first. The ordinal counts every running capsule, team members included, so a team
+member leaves a gap. The prompt is cut to 60 characters, or reads `(no recorded prompt)`.
+
+| A row ends with | When |
+|---|---|
+| `unreachable: it has no door` | The capsule has no door to connect to, as a script capsule has none |
+| `unreachable: mur could not confirm it is serving its session` | The capsule does not answer |
+
+With no capsule to list, it prints `No capsule is running on this machine.`, or
+`No capsule outside a team is running on this machine.` above the list of teams.
+
+### Naming a session
+
+`<session>` is what `mur watch` takes:
+
+| Form | Names |
+|---|---|
+| `@1`, `@2`, … | The capsule at that ordinal |
+| `ses_…`, the full id | That session |
+| 4 or more characters from the end of a session id, in any case | The session whose id ends with them |
+
+### Refusals
+
+Each goes to stderr as `nexus attach: <message>`. A name that matches no capsule, or more than one,
+is followed by one row per candidate.
+
+| Message | When |
+|---|---|
+| `'<name>' is not a session name: use @1, a ses_ id, or its last 4 or more characters` | The name holds `/` or `:`, or ends in `.jsonl` |
+| `'<name>' is not an ordinal: use @1, @2, …` | `@` is not followed by a whole number of 1 or more |
+| `'<name>' is too short to name a session: give at least its last 4 characters` | Fewer than 4 characters |
+| `'<name>' matches <n> running capsules: give more characters` | The suffix is shared |
+| `'<name>' names no running capsule` | Nothing matches. The rows list every capsule that is in no team |
+| `No capsule is running on this machine.` | Nothing is running |
+| `<ses> is <member> of team <frm>. To watch or steer it: nexus --formation <frm>` | The session is a team member |
+| `<ses> cannot be attached to: it has no door` | The capsule has no door |
+| `<ses> cannot be attached to: it is not answering` | The capsule does not answer |
+| `could not read what <ses> is working on: <reason>` | The capsule's door did not list its tasks |
+
+When `mur` is missing or cannot list the running capsules, nexus says why and which `mur` it ran.
+
+### Exit codes
+
+| Code | When |
+|---|---|
+| `0` | The list was printed, the usage was asked for, or you left the window |
+| `1` | A refusal above, or `mur` could not list |
+| `2` | More than one name, an unknown option, or no terminal to open the window in |
 
 ## `nexus trigger`
 
