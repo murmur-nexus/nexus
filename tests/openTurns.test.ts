@@ -142,6 +142,40 @@ describe("open turns file", () => {
   });
 });
 
+describe("two windows on one conversation", () => {
+  const dir = tempDir();
+  const a = turn({ taskId: "tsk_a", state: "queued" });
+  const b = turn({ taskId: "tsk_b" });
+  const mineA = new Set(["tsk_a"]);
+  const mineB = new Set(["tsk_b"]);
+  const loaded = () => loadOpenTurns(dir, "ctx_test", []).map((t) => t.taskId);
+
+  test("a window's save keeps the turns another window has open", () => {
+    saveOpenTurns(dir, "ctx_test", [a], mineA);
+    saveOpenTurns(dir, "ctx_test", [b], mineB);
+    assert.deepEqual(loaded(), ["tsk_b", "tsk_a"]);
+    saveOpenTurns(dir, "ctx_test", [], mineA);
+    assert.deepEqual(loaded(), ["tsk_b"]);
+  });
+
+  test("the file goes once no window has a turn open", () => {
+    saveOpenTurns(dir, "ctx_test", [], mineB);
+    assert.deepEqual(fs.readdirSync(path.dirname(openFile(dir))), []);
+  });
+
+  test("over the cap, this window's items go before another window's", () => {
+    const work = tempDir();
+    saveOpenTurns(work, "ctx_test", [a], mineA);
+    saveOpenTurns(work, "ctx_test", [turn({ taskId: "tsk_b", items: [text("x".repeat(11 * 1024 * 1024))] })], mineB);
+    const [mine, other] = loadOpenTurns(work, "ctx_test", []);
+    assert.equal(mine!.taskId, "tsk_b");
+    assert.deepEqual(mine!.items, []);
+    assert.equal(mine!.itemsDropped, true);
+    assert.deepEqual(other!.items, a.items.map((item) => JSON.parse(JSON.stringify(item))));
+    assert.equal(other!.itemsDropped, undefined);
+  });
+});
+
 describe("mergeAdoptedItems", () => {
   const t1 = text("first");
   const t2 = text("second");

@@ -1,8 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { type DisplayItem, type Message, finalizeItems, withoutPending } from "./state.js";
-import { MAX_BYTES, historyDir, isDisplayItem, withValidAttachments } from "./historyFiles.js";
+import {
+  MAX_BYTES,
+  historyDir,
+  isDisplayItem,
+  readHistoryFile,
+  withHistoryLock,
+  withValidAttachments,
+  writeHistoryFile,
+} from "./historyFiles.js";
 import { isRecord } from "./util.js";
 
 /**
@@ -35,52 +42,69 @@ export interface OpenTurn {
   itemsDropped?: true;
 }
 
-interface StoredOpenTurns {
-  version: typeof VERSION;
-  contextId: string;
-  turns: OpenTurn[];
-}
-
 function openTurnsPath(workdir: string, contextId: string): string {
   const { dir, safeId } = historyDir(workdir, contextId);
   return path.join(dir, `${safeId}-${FILE_NAME}`);
 }
 
 /**
- * Replaces the file with `turns`, in execution order (the running turn first, then the
- * queued ones in send order); an empty list removes it. Over the size cap every turn is
- * written with no items rather than any turn being lost. Never throws, and never
- * creates a work folder that is gone.
+ * Saves this window's open turns. `mine` is every task id this window answers for: its
+ * entries in the file become `turns`, and those of other windows stay as they are.
+ * Without `mine` the whole file is replaced. Running turns come first, then the queued
+ * ones; with no turn left the file is removed.
+ *
+ * Over the size cap this window's turns are written with no items, and if that is not
+ * enough every turn is, rather than any turn being lost. Never throws, and never creates a
+ * work folder that is gone.
  */
-export function saveOpenTurns(workdir: string, contextId: string, turns: readonly OpenTurn[]): void {
-  let temp: string | undefined;
+export function saveOpenTurns(
+  workdir: string,
+  contextId: string,
+  turns: readonly OpenTurn[],
+  mine?: ReadonlySet<string>,
+): void {
   try {
     const file = openTurnsPath(workdir, contextId);
-    if (turns.length === 0) {
-      try { fs.unlinkSync(file); } catch { /* absent already */ }
-      return;
-    }
-    // A project folder removed while the window was open is not brought back by a save.
-    if (!fs.existsSync(workdir)) return;
-    const stored: StoredOpenTurns = {
-      version: VERSION,
-      contextId,
-      turns: turns.map((turn) => ({ ...turn, items: withoutPending(turn.items) })),
-    };
-    let body = JSON.stringify(stored);
-    if (Buffer.byteLength(body, "utf8") > MAX_BYTES) {
-      stored.turns = stored.turns.map((turn) => ({ ...turn, items: [], itemsDropped: true }));
-      body = JSON.stringify(stored);
-    }
+    if (!fs.existsSync(workdir) || (turns.length === 0 && !fs.existsSync(file))) return;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temp, body, { mode: 0o600 });
-    fs.renameSync(temp, file);
+    withHistoryLock(workdir, () => mergeOpenTurns(file, contextId, turns, mine));
   } catch {
-    if (temp) {
-      try { fs.unlinkSync(temp); } catch { /* best-effort cleanup */ }
-    }
+    // Best effort: losing the open turns must never cost the live session.
   }
+}
+
+/** The read, merge and write of `saveOpenTurns`, run under the history lock. */
+function mergeOpenTurns(
+  file: string,
+  contextId: string,
+  turns: readonly OpenTurn[],
+  mine: ReadonlySet<string> | undefined,
+): void {
+  const own = new Map(turns.map((turn) => [turn.taskId, { ...turn, items: withoutPending(turn.items) }]));
+  const saved = mine ? decodeOpenTurns(readHistoryFile(file), contextId) : [];
+  const merged = saved.flatMap((turn) => {
+    const current = own.get(turn.taskId);
+    if (current) return [current];
+    return mine?.has(turn.taskId) ? [] : [turn];
+  });
+  const known = new Set(merged.map((turn) => turn.taskId));
+  merged.push(...[...own.values()].filter((turn) => !known.has(turn.taskId)));
+  if (merged.length === 0) {
+    fs.unlinkSync(file);
+    return;
+  }
+
+  const ordered = [
+    ...merged.filter((turn) => turn.state === "running"),
+    ...merged.filter((turn) => turn.state === "queued"),
+  ];
+  const bodyOf = (list: readonly OpenTurn[]): string => JSON.stringify({ version: VERSION, contextId, turns: list });
+  const over = (body: string): boolean => Buffer.byteLength(body, "utf8") > MAX_BYTES;
+  const bare = (turn: OpenTurn): OpenTurn => ({ ...turn, items: [], itemsDropped: true });
+  let body = bodyOf(ordered);
+  if (over(body)) body = bodyOf(ordered.map((turn) => (own.has(turn.taskId) ? bare(turn) : turn)));
+  if (over(body)) body = bodyOf(ordered.map(bare));
+  writeHistoryFile(file, body);
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -109,6 +133,13 @@ function decodeTurn(value: unknown): OpenTurn | null {
   };
 }
 
+/** The turns of a parsed open-turns file, each checked on its own; none for any other shape. */
+function decodeOpenTurns(parsed: unknown, contextId: string): OpenTurn[] {
+  if (!isRecord(parsed) || parsed.version !== VERSION || parsed.contextId !== contextId) return [];
+  if (!Array.isArray(parsed.turns)) return [];
+  return parsed.turns.map(decodeTurn).filter((turn): turn is OpenTurn => turn !== null);
+}
+
 /**
  * The open turns saved for this conversation, in execution order, or `[]` when there
  * is no readable file. A turn that fails its checks is skipped, not the file; a turn
@@ -117,18 +148,9 @@ function decodeTurn(value: unknown): OpenTurn | null {
  */
 export function loadOpenTurns(workdir: string, contextId: string, settled: readonly Message[]): OpenTurn[] {
   try {
-    const file = openTurnsPath(workdir, contextId);
-    if (fs.statSync(file).size > MAX_BYTES) return [];
-    const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!isRecord(parsed) || parsed.version !== VERSION || parsed.contextId !== contextId) return [];
-    if (!Array.isArray(parsed.turns)) return [];
     const settledIds = new Set(settled.flatMap((m) => (m.role === "agent" ? [m.taskId] : [])));
-    const turns: OpenTurn[] = [];
-    for (const raw of parsed.turns) {
-      const turn = decodeTurn(raw);
-      if (turn && !settledIds.has(turn.taskId)) turns.push(turn);
-    }
-    return turns;
+    return decodeOpenTurns(readHistoryFile(openTurnsPath(workdir, contextId)), contextId)
+      .filter((turn) => !settledIds.has(turn.taskId));
   } catch {
     return [];
   }

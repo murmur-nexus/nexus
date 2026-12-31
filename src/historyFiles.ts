@@ -1,13 +1,17 @@
+import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import type { DisplayItem } from "./state.js";
 import { readAttachments } from "./attachments.js";
+import { withFileLock } from "./transit/board/fileLock.js";
 import { isRecord } from "./util.js";
 
 /**
  * What the files under `<workdir>/.murmur/nexus-history/` share: where they live, the
- * cap on their size, and how a saved display item is checked. The presentation history
- * and the open turns both read and write there, and each needs the other's reader, so the
- * shared rules sit here rather than in either.
+ * cap on their size, how one is read and written beside other windows, and how a saved
+ * display item is checked. The presentation history and the open turns both read and
+ * write there, and each needs the other's reader, so the shared rules sit here rather
+ * than in either.
  */
 
 /** The size over which a history file is neither written whole nor read. */
@@ -19,6 +23,47 @@ export function historyDir(workdir: string, contextId: string): { dir: string; s
     dir: path.join(workdir, ".murmur", "nexus-history"),
     safeId: contextId.replace(/[^a-zA-Z0-9_-]/g, "_"),
   };
+}
+
+/**
+ * Runs one read, merge and write of a history file with every other window of this
+ * project folder kept out. The lock file sits beside `nexus-history/`, not in it.
+ */
+export function withHistoryLock<T>(workdir: string, fn: () => T): T {
+  return withFileLock(path.join(workdir, ".murmur", "nexus-history.lock"), fn);
+}
+
+/**
+ * A history file's parsed JSON, or undefined when there is none to use: absent, over the
+ * cap, or not JSON. Any other read error is thrown, so that a save does not take a file it
+ * could not read for an empty one and replace it.
+ */
+export function readHistoryFile(file: string): unknown {
+  let text: string;
+  try {
+    if (fs.statSync(file).size > MAX_BYTES) return undefined;
+    text = fs.readFileSync(file, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Replaces a history file whole, so a reader never sees part of one. */
+export function writeHistoryFile(file: string, body: string): void {
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temp, body, { mode: 0o600 });
+    fs.renameSync(temp, file);
+  } catch (err) {
+    try { fs.unlinkSync(temp); } catch { /* never written */ }
+    throw err;
+  }
 }
 
 function isToolOutcome(value: unknown): boolean {

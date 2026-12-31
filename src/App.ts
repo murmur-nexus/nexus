@@ -598,9 +598,12 @@ export class App {
   private readonly openTurns = new Map<string, OpenTurnEntry>();
   private openTurnSavedAt = -Infinity;
   private openTurnSaveTimer: ReturnType<typeof setTimeout> | null = null;
-  // Set once this window wrote the file (or took it over on resume): from then on its
-  // writes replace the whole file, and an empty map removes it.
-  private openTurnsOwned = false;
+  // Every task id this window answers for in that file: those it has had open, and those
+  // it took over on resume. A write changes these entries and leaves other windows' alone.
+  private readonly openTurnIds = new Set<string>();
+  // The task ids this window knows the history file has held: a save does not add one of
+  // them again after the size cap dropped it.
+  private readonly heldTurns = new Set<string>();
   // Set by leave(): nothing is written after the window has handed back.
   private openTurnsClosed = false;
   private unregisterExitFlush: (() => void) | null = null;
@@ -1168,6 +1171,7 @@ export class App {
       for (const msg of resumeMessages) {
         this.messages.push(msg);
         session.addSettledMessage(msg);
+        if (msg.role === "agent" && !msg.replayed) this.heldTurns.add(msg.taskId);
       }
     }
     // A turn whose capsule has ended goes into the history file at once: nothing will
@@ -1180,8 +1184,9 @@ export class App {
     if (!this.opts.watch) this.unregisterExitFlush = onProcessExit(() => this.persistOpenTurns(true));
     if (!this.opts.watch) this.startTriggers(session);
     if (openTurns.length > 0) {
-      // This window takes the file over: from here it holds only the turns adopted.
-      this.openTurnsOwned = true;
+      // This window takes over every turn it loaded: from here the file holds those
+      // adopted, and the interrupted ones leave it.
+      for (const turn of openTurns) this.openTurnIds.add(turn.taskId);
       this.persistOpenTurns(true);
     }
     this.followAdoptedTurns(session, adopted);
@@ -2823,7 +2828,7 @@ export class App {
     // A watch records nothing, whatever opts.workdir holds: the member is not this project's.
     if (this.opts.watch) return;
     if (!this.opts.workdir) return;
-    const trimmed = savePresentationHistory(this.opts.workdir, this.conversationId, this.messages);
+    const trimmed = savePresentationHistory(this.opts.workdir, this.conversationId, this.messages, this.heldTurns);
     if (trimmed && !this.presentationHistoryCapNoted) {
       this.presentationHistoryCapNoted = true;
       this.sessionScreen?.showWarning(
@@ -2859,7 +2864,8 @@ export class App {
     }
     if (this.openTurnSaveTimer) { clearTimeout(this.openTurnSaveTimer); this.openTurnSaveTimer = null; }
     // A window that never had a turn open leaves the file to whoever wrote it.
-    if (this.openTurns.size === 0 && !this.openTurnsOwned) return;
+    for (const taskId of this.openTurns.keys()) this.openTurnIds.add(taskId);
+    if (this.openTurnIds.size === 0) return;
     const savedAt = Date.now();
     this.openTurnSavedAt = savedAt;
     const sessionId = this.capsule.sessionId;
@@ -2872,8 +2878,7 @@ export class App {
       ...(entry.startedAt !== undefined ? { startedAt: entry.startedAt } : {}),
       savedAt,
     }));
-    saveOpenTurns(this.opts.workdir, this.conversationId, turns);
-    this.openTurnsOwned = true;
+    saveOpenTurns(this.opts.workdir, this.conversationId, turns, this.openTurnIds);
   }
 
   /** A turn that settled leaves the open file, after the history file holds it. */

@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fork } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-import { enrichPresentationHistory, presentationHistorySummary, savePresentationHistory } from "../src/presentationHistory.js";
+import { enrichPresentationHistory, presentationHistoryMessages, presentationHistorySummary, savePresentationHistory } from "../src/presentationHistory.js";
 import { saveOpenTurns } from "../src/openTurns.js";
 import { conversationToMessages } from "../src/components/conversationToMessages.js";
 import type { Conversation } from "../src/client.js";
@@ -323,6 +325,163 @@ describe("presentation history summary", () => {
     // An open turn the history already settled is not counted twice.
     saveOpenTurns(dir, "ctx_test", [open("a-tsk_0", "settled one")]);
     assert.deepEqual(presentationHistorySummary(dir, "ctx_test"), { firstPrompt: "settled one", messageCount: 2 });
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("two windows on one conversation", () => {
+  const MIB = 1024 * 1024;
+  const CAP = 10 * MIB;
+
+  /** One turn as a window holds it: its own prompt and the answer. */
+  const exchange = (taskId: string, answer = `answer ${taskId}`): Message[] => [user(`u-${taskId}`, `prompt ${taskId}`), richAgent(taskId, answer)];
+
+  /** What reads back, as `[prompt, task id]` for each turn. */
+  function readBack(dir: string): Array<[string, string]> {
+    const messages = presentationHistoryMessages(dir, "ctx_test") ?? [];
+    const turns: Array<[string, string]> = [];
+    let prompt = "";
+    for (const message of messages) {
+      if (message.role === "user") prompt = message.text;
+      else turns.push([prompt, message.taskId]);
+    }
+    return turns;
+  }
+  const expected = (...ids: string[]): Array<[string, string]> => ids.map((id) => [`prompt ${id}`, id]);
+
+  test("two writers saving alternately keep every turn of both, once and in order", () => {
+    const dir = tempDir();
+    const a: Message[] = [];
+    const b: Message[] = [];
+    for (const [list, id] of [[a, "a1"], [b, "b1"], [a, "a2"], [b, "b2"]] as const) {
+      list.push(...exchange(id));
+      savePresentationHistory(dir, "ctx_test", list);
+    }
+    assert.deepEqual(readBack(dir), expected("a1", "b1", "a2", "b2"));
+    const ids = (presentationHistoryMessages(dir, "ctx_test") ?? []).map((m) => m.id);
+    assert.equal(new Set(ids).size, ids.length, "every message id is unique");
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a turn both windows followed is saved once", () => {
+    const dir = tempDir();
+    savePresentationHistory(dir, "ctx_test", exchange("shared"));
+    savePresentationHistory(dir, "ctx_test", [...exchange("b1"), ...exchange("shared")]);
+    assert.deepEqual(readBack(dir), expected("shared", "b1"));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("an interrupted turn is replaced in place once it finishes, and never the other way round", () => {
+    const dir = tempDir();
+    const cut: Message = { ...(richAgent("x", "half") as Extract<Message, { role: "agent" }>), finalState: "failed", interrupted: true };
+    const interrupted = [user("u-x", "prompt x"), cut];
+    savePresentationHistory(dir, "ctx_test", interrupted);
+    savePresentationHistory(dir, "ctx_test", exchange("y"));
+    savePresentationHistory(dir, "ctx_test", exchange("x", "finished"));
+    assert.deepEqual(readBack(dir), expected("x", "y"));
+    const answer = presentationHistoryMessages(dir, "ctx_test")![1];
+    assert.deepStrictEqual(answer, stored(richAgent("x", "finished")));
+
+    const before = fs.readFileSync(historyFile(dir), "utf8");
+    savePresentationHistory(dir, "ctx_test", interrupted);
+    assert.equal(fs.readFileSync(historyFile(dir), "utf8"), before);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("the cap holds across two writers and a trimmed turn does not come back", () => {
+    const dir = tempDir();
+    const writers = [
+      { messages: [] as Message[], held: new Set<string>() },
+      { messages: [] as Message[], held: new Set<string>() },
+    ];
+    const padded = "x".repeat(1.5 * MIB);
+    const saved: string[] = [];
+    let trimmed = false;
+    for (let i = 0; i < 8; i++) {
+      const writer = writers[i % 2]!;
+      const id = `t${i}`;
+      writer.messages.push(...exchange(id, padded));
+      saved.push(id);
+      trimmed = savePresentationHistory(dir, "ctx_test", writer.messages, writer.held) || trimmed;
+      assert.ok(fs.statSync(historyFile(dir)).size <= CAP);
+      const ids = readBack(dir).map(([, taskId]) => taskId);
+      assert.ok(ids.length > 0);
+      assert.deepEqual(ids, saved.slice(saved.length - ids.length), "the newest turns, in order, with no gap");
+    }
+    assert.equal(trimmed, true);
+    assert.ok(readBack(dir).length < saved.length);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a turn too large for the file leaves the others", () => {
+    const dir = tempDir();
+    savePresentationHistory(dir, "ctx_test", exchange("a"));
+    assert.equal(savePresentationHistory(dir, "ctx_test", exchange("huge", "x".repeat(11 * MIB))), true);
+    assert.deepEqual(readBack(dir), expected("a"));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a window writes what it has when the file is gone", () => {
+    const dir = tempDir();
+    const held = new Set<string>();
+    const messages = exchange("a");
+    savePresentationHistory(dir, "ctx_test", messages, held);
+    fs.rmSync(historyFile(dir));
+    messages.push(...exchange("b"));
+    savePresentationHistory(dir, "ctx_test", messages, held);
+    assert.deepEqual(readBack(dir), expected("a", "b"));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a file that cannot be read is not overwritten", (t) => {
+    const dir = tempDir();
+    savePresentationHistory(dir, "ctx_test", exchange("a"));
+    const file = historyFile(dir);
+    const before = fs.readFileSync(file);
+    const read = fs.readFileSync;
+    const mocked = t.mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+      if (args[0] === file) throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+      return read(...args);
+    });
+    const held = new Set<string>();
+    assert.equal(savePresentationHistory(dir, "ctx_test", exchange("b"), held), false);
+    mocked.mock.restore();
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.equal(held.size, 0);
+
+    savePresentationHistory(dir, "ctx_test", exchange("b"), held);
+    assert.deepEqual(readBack(dir), expected("a", "b"));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a save goes ahead when the lock cannot be taken", () => {
+    const dir = tempDir();
+    fs.mkdirSync(path.join(dir, ".murmur", "nexus-history.lock"), { recursive: true });
+    savePresentationHistory(dir, "ctx_test", exchange("a"));
+    savePresentationHistory(dir, "ctx_test", exchange("b"));
+    assert.deepEqual(readBack(dir), expected("a", "b"));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("processes saving at once lose nothing", async () => {
+    const dir = tempDir();
+    const child = fileURLToPath(new URL("./support/savedTurnsRaceChild.ts", import.meta.url));
+    const names = ["a", "b", "c", "d"];
+    const turns = 10;
+    const children = names.map((name) => fork(child, [dir, "ctx_test", name, String(turns)], { execArgv: ["--import", "tsx"] }));
+    const exits = children.map((c) => new Promise<number | null>((resolve) => c.once("exit", resolve)));
+    await Promise.all(children.map((c, i) => Promise.race([
+      new Promise<void>((resolve) => c.once("message", () => resolve())),
+      exits[i]!.then((code) => assert.fail(`child ${names[i]} exited with ${code} before it was ready`)),
+    ])));
+    for (const c of children) c.send("go");
+    assert.deepEqual(await Promise.all(exits), [0, 0, 0, 0]);
+
+    const ids = readBack(dir).map(([, taskId]) => taskId);
+    assert.equal(ids.length, names.length * turns);
+    for (const name of names) {
+      assert.deepEqual(ids.filter((id) => id.startsWith(`${name}-`)), Array.from({ length: turns }, (_, i) => `${name}-${i}`));
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
