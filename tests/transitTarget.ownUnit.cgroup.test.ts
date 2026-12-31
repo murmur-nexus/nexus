@@ -3,7 +3,7 @@
 // `nexus transit capacity`, and its kill at the `auto` limit is seen in its control group and
 // writes the learned limit. So it is when the process that launched the capsule stays in the
 // daemon's group, as `mur run --roster` does. A run left in the daemon's own group is not measured. Arguments,
-// folder and environment reach the daemon unchanged. The host is the real one, but for
+// folder and environment reach the daemon unchanged, and the unit holds no value. The host is the real one, but for
 // `loginctl`, which answers that the user lingers. The daemon is tests/support/unitDaemon.ts:
 // no mur and no model. Skips, naming why, on a host without a user manager or cgroup v2.
 import { after, test } from "node:test";
@@ -164,13 +164,47 @@ test("a run left in the daemon's own control group is not measured", { timeout: 
   assert.equal(await stopDaemonUnit({ board, project }), "gone");
 });
 
-test("the arguments, the folder and the variables reach the daemon unchanged", { timeout: 30_000 }, async (t) => {
+/** Every file below `dir` that reads, with its text. */
+function filesBelow(dir: string): [string, string][] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e): [string, string][] => {
+    const at = path.join(dir, e.name);
+    try {
+      if (e.isDirectory()) return filesBelow(at);
+      return e.isFile() ? [[at, fs.readFileSync(at, "utf8")]] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** What `systemctl --user show` prints of the board's unit. */
+function shown(board: string, ...args: string[]): string {
+  const ran = spawnSync("systemctl", ["--user", "show", ownUnitService(board), ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 10_000 });
+  assert.equal(ran.status, 0, ran.stderr);
+  return ran.stdout;
+}
+
+test("the arguments, the folder and the variables reach the daemon unchanged, and the running unit holds no value", { timeout: 30_000 }, async (t) => {
   if (skip !== null) return t.skip(skip);
   const project = path.join(scratchDir("own-unit-echo"), "a $HOME ${PATH} %h folder");
   made.push(path.dirname(project));
   fs.mkdirSync(project);
   const board = newBoard();
-  const awkward = "line one\nline 'two' \"q\" $HOME ${PATH} $$ %h \\ end ";
+  const canaries: string[] = [];
+  const holding = (before: string, after: string): string => {
+    const canary = `canary-${randomBytes(8).toString("hex")}`;
+    canaries.push(canary);
+    return before + canary + after;
+  };
+  const awkward: Record<string, string> = {
+    SPACES: holding("  ", "  "),
+    QUOTES: holding("'two' \"q\" ", " \"' "),
+    EXPANSIONS: holding("$HOME ${PATH} $$ `id` %h ", ""),
+    BACKSLASHES: holding("a\\nb \\\nnext ", " end\\"),
+    NEWLINES: holding("line one\n\nline two ", "\n"),
+    CONTROLS: holding("\ttab \u001b[31mred\u001b[0m \r ", " # not a comment"),
+    HASH: holding("# ", ""),
+  };
   const { LANG: _lang, ...env } = process.env;
   const file = path.join(project, "seen.json");
   const opts = {
@@ -179,20 +213,37 @@ test("the arguments, the folder and the variables reach the daemon unchanged", {
     presetFile: "/p $HOME ${PATH} $$ %h 'q'.yaml",
     maxCapsules: "$HOME",
     logFile: path.join(project, "daemon.log"),
-    env: { ...env, UNIT_DAEMON_MODE: "echo", UNIT_DAEMON_FILE: file, AWKWARD: awkward, EMPTY: "", "NOT-TAKEN": "x" } as NodeJS.ProcessEnv,
+    env: { ...env, UNIT_DAEMON_MODE: "hold", UNIT_DAEMON_FILE: file, ...awkward, EMPTY: "", "NOT-TAKEN": "x", NONCHARACTER: "a\uffff" } as NodeJS.ProcessEnv,
     entry: ENTRY,
     held: () => false,
   };
+  const left = ["NONCHARACTER", "NOT-TAKEN"];
   const started = await startDaemonInUnit(opts, { run: lingering });
   assert.equal(started.kind, "started", JSON.stringify(started));
-  assert.deepEqual((started as any).skipped, ["NOT-TAKEN"]);
+  assert.deepEqual((started as any).skipped, left);
   const got = await seen(file, opts.logFile, () => true);
   assert.deepEqual(got.args, daemonArgv(opts).slice(ENTRY.length));
   assert.equal(got.cwd, project);
   for (const [name, value] of Object.entries(opts.env)) {
-    if (name !== "NOT-TAKEN") assert.equal(got.env[name], value, name);
+    if (!left.includes(name)) assert.equal(got.env[name], value, name);
   }
+  for (const name of left) assert.equal(got.env[name], undefined, name);
   assert.equal(got.env.LANG, undefined, "a variable only the user manager has is not added");
+
+  // The daemon still runs: what the unit says of itself now is what anyone of this user can read.
+  assert.equal(shown(board, "-p", "Environment", "--value").trim(), "");
+  const properties = shown(board, "-a");
+  const units = filesBelow(`/run/user/${process.getuid!()}/systemd`);
+  assert.ok(units.some(([at]) => path.basename(at) === ownUnitService(board)), "the unit's own file is among those read");
+  for (const canary of canaries) {
+    assert.ok(!properties.includes(canary), "no property holds a value");
+    assert.deepEqual(units.filter(([, text]) => text.includes(canary)).map(([at]) => at), []);
+  }
+  const named = /^(\/.*) \(ignore_errors=no\)$/.exec(shown(board, "-p", "EnvironmentFiles", "--value").trim());
+  assert.ok(named !== null, "the unit names its variables file");
+  assert.equal(fs.existsSync(named[1]!), false);
+
+  process.kill(got.pid, "SIGTERM");
   assert.equal(await stopDaemonUnit({ board, project }), "gone");
   assert.match(fs.readFileSync(opts.logFile, "utf8"), /^the daemon wrote this$/m);
 });

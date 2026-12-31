@@ -542,7 +542,7 @@ async function ensureDaemon(
   if (inUnit.kind !== "started") changes.push(`started ${who}`);
   else if (inUnit.adopted) changes.push(`used the daemon already starting in ${daemonUnit}${pid === null ? "" : ` (pid ${pid})`}`);
   else changes.push(`started ${who} in ${daemonUnit}`);
-  if (inUnit.kind === "started" && inUnit.skipped.length > 0) changes.push(`started it without ${inUnit.skipped.join(", ")}, which systemd does not take as variable names`);
+  if (inUnit.kind === "started" && inUnit.skipped.length > 0) changes.push(`started it without ${inUnit.skipped.join(", ")}: systemd does not take their names or values`);
   const noUnitItem = (daemonPid: number): HandOverItem[] =>
     inUnit.kind === "unavailable" ? [noOwnUnitHandOver({ reason: inUnit.reason, detail: inUnit.detail, board, pid: daemonPid, host })] : [];
   const provisionGroup = controlGroupOf(t.procRoot, "self");

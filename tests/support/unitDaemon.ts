@@ -3,6 +3,7 @@
 // it writes what it saw, as JSON, each time anew:
 //
 // - `echo`: its arguments, its folder and its environment, then it exits.
+// - `hold`: what `echo` writes, then it waits for SIGTERM.
 // - `murmur`, `member` and `none`: it opens the installed memory-raise project `--project` names with a
 //   2 GiB host and the real cgroupReader, and runs Build's stand-in in a scope named as mur
 //   names one (`murmur`), in such a scope under a launching process that stays in the daemon's
@@ -24,10 +25,16 @@ const say = (what: Record<string, unknown>): void => {
   fs.renameSync(`${file}.new`, file);
 };
 
-if (mode === "echo") {
+if (mode === "echo" || mode === "hold") {
   process.stdout.write("the daemon wrote this\n");
+  if (mode === "hold") {
+    // Listening before it says anything, so that a signal sent on reading it is caught.
+    process.once("SIGTERM", () => process.exit(0));
+    setInterval(() => {}, 1_000);
+  }
   say({ args, cwd: process.cwd(), env: process.env });
-  process.exit(0);
+  if (mode === "echo") process.exit(0);
+  await new Promise(() => {});
 }
 
 // A signal handler alone keeps no process alive: the timer does, until the signal.

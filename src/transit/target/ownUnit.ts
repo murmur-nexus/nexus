@@ -9,11 +9,15 @@
 // which the daemon sits in: its run would share the daemon's group and go unmeasured.
 //
 // A host where the unit cannot be used is an answer, never an error: provision then starts
-// the daemon detached (../run/daemonStart.ts) and hands over a `no-own-unit` item. Only the
-// names of environment variables are ever in an argument or an answer; `systemd-run` copies
-// each value from its own environment.
+// the daemon detached (../run/daemonStart.ts) and hands over a `no-own-unit` item.
+//
+// Only the names of environment variables are ever in an argument, a unit property or an
+// answer: systemd shows a unit's properties to anyone who runs as the same user. The daemon
+// gets the values from a file in the user's runtime folder, which only that user can read and
+// which is deleted as soon as `systemd-run` has returned.
 
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -33,17 +37,17 @@ export function ownUnitService(board: string): string {
   return `${ownUnitName(board)}.service`;
 }
 
-export type NoOwnUnitReason = "no-systemd" | "no-user-manager" | "no-linger" | "unit-in-use" | "start-failed";
+export type NoOwnUnitReason = "no-systemd" | "no-user-manager" | "no-linger" | "unit-in-use" | "no-private-file" | "start-failed";
 
 export type UnitStart =
   /**
    * systemd runs the daemon. `pid`: null when it had already exited. `adopted`: another
-   * provision of this board started it. `skipped`: the names of the variables systemd does
-   * not take, which the daemon was started without.
+   * provision of this board started it. `skipped`: the names of the variables the daemon was
+   * started without, because systemd does not take their name or their value.
    */
   | { kind: "started"; pid: number | null; adopted: boolean; skipped: string[] }
   | { kind: "not-linux" }
-  /** `detail`: the program (`no-systemd`), the folder (`unit-in-use`), else what the host said. */
+  /** `detail`: the program (`no-systemd`), the folder (`unit-in-use`), where no file could be written (`no-private-file`), else what the host said. */
   | { kind: "unavailable"; reason: NoOwnUnitReason; detail: string };
 
 /** `code`: null when it ran past its timeout or did not start. `missing`: there is no such program. */
@@ -82,8 +86,10 @@ const STOP_TIMEOUT_MS = 100_000;
 const POLL_MS = 250;
 const GONE_WAIT_MS = 10_000;
 
-/** The names `systemd-run -E` takes; one other name fails the whole call. */
+/** The names systemd takes for a variable; one other name in `UnsetEnvironment=` fails the whole call. */
 const UNIT_VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** systemd refuses a whole `EnvironmentFile=` that holds one of these, and writes the value that does to the journal. */
+const NONCHARACTER = /\p{Noncharacter_Code_Point}/u;
 /** What `mur` reaches the user manager with: left as the manager sets them when the daemon's environment lacks them. */
 const MANAGER_ADDRESS = new Set(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]);
 
@@ -113,6 +119,11 @@ function failureOf(result: HostCommandResult, timeoutMs: number): string {
   const line = result.stderr.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "");
   if (line !== undefined) return line;
   return result.code === null ? `it did not end within ${timeoutMs / 1000} s` : `it exited ${result.code}`;
+}
+
+/** One line of an `EnvironmentFile=`. In double quotes systemd expands nothing, and a backslash gives these four as they are. */
+function environmentLine(name: string, value: string): string {
+  return `${name}="${value.replace(/["\\`$]/g, "\\$&")}"\n`;
 }
 
 /** What the user manager says of the unit. `live`: loaded, and neither inactive nor failed. */
@@ -190,6 +201,10 @@ export async function startDaemonInUnit(opts: UnitStartOptions, io: OwnUnitIo = 
   if (linger.missing) return { kind: "unavailable", reason: "no-systemd", detail: "loginctl" };
   if (linger.code !== 0 || linger.stdout.trim() !== "yes") return { kind: "unavailable", reason: "no-linger", detail: "" };
 
+  const names = Object.keys(daemonEnv).filter((n) => daemonEnv[n] !== undefined).sort();
+  const carried = new Set(names.filter((n) => UNIT_VARIABLE.test(n) && !NONCHARACTER.test(daemonEnv[n]!)));
+  const skipped = names.filter((n) => !carried.has(n));
+
   // The manager adds its own variables to the unit's: those the daemon would not have had are taken away again.
   const managers = await run("systemctl", ["--user", "show-environment"], { env, timeoutMs: ASK_TIMEOUT_MS });
   const unset =
@@ -198,40 +213,59 @@ export async function startDaemonInUnit(opts: UnitStartOptions, io: OwnUnitIo = 
       : managers.stdout
           .split("\n")
           .map((l) => l.slice(0, Math.max(0, l.indexOf("="))))
-          .filter((n) => UNIT_VARIABLE.test(n) && daemonEnv[n] === undefined && !MANAGER_ADDRESS.has(n));
+          .filter((n) => UNIT_VARIABLE.test(n) && !carried.has(n) && !MANAGER_ADDRESS.has(n));
 
-  const names = Object.keys(daemonEnv).filter((n) => daemonEnv[n] !== undefined).sort();
-  const skipped = names.filter((n) => !UNIT_VARIABLE.test(n));
   fs.closeSync(fs.openSync(opts.logFile, "a"));
   // systemd expands `$NAME` and `${NAME}` in the arguments, and writes `$$` as `$`; the
   // program's own path it takes as it is, and does not find one with a doubled `$`.
   const [program, ...args] = daemonArgv(opts);
-  const started = await run(
-    "systemd-run",
-    [
-      "--user",
-      // A unit that ended, even one that failed, is unloaded, so nothing is left that blocks the next start.
-      "--collect",
-      // Answers once the program was executed, so a program that cannot be is an error here.
-      "--service-type=exec",
-      `--unit=${ownUnitName(opts.board)}`,
-      `--working-directory=${opts.projectDir}`,
-      // A user service's default is `stop`: a script stage the kernel kills for memory in the
-      // daemon's own control group would then take the daemon down with it.
-      "-p",
-      "OOMPolicy=continue",
-      "-p",
-      `StandardOutput=append:${opts.logFile}`,
-      "-p",
-      `StandardError=append:${opts.logFile}`,
-      ...(unset.length === 0 ? [] : ["-p", `UnsetEnvironment=${unset.join(" ")}`]),
-      ...names.filter((n) => UNIT_VARIABLE.test(n)).flatMap((n) => ["-E", n]),
-      "--",
-      program,
-      ...args.map((a) => a.replaceAll("$", "$$$$")),
-    ],
-    { env, timeoutMs: START_TIMEOUT_MS },
-  );
+  const runtime = env.XDG_RUNTIME_DIR ?? "";
+  if (!path.isAbsolute(runtime)) return { kind: "unavailable", reason: "no-private-file", detail: "XDG_RUNTIME_DIR, which names no absolute path" };
+  // A name of its own, so that two provisions never write or delete each other's file.
+  const file = path.join(runtime, `nexus-transit-${randomUUID()}.env`);
+  let started: HostCommandResult;
+  // False when the file could not be opened: then there is none, and asking to delete it can fail too.
+  let created = true;
+  try {
+    try {
+      fs.writeFileSync(file, [...carried].map((n) => environmentLine(n, daemonEnv[n]!)).join(""), { flag: "wx", mode: 0o600 });
+    } catch (err) {
+      const { code, syscall } = err as NodeJS.ErrnoException;
+      created = syscall !== "open";
+      // Only the code: node's message is not known to hold no value.
+      return { kind: "unavailable", reason: "no-private-file", detail: `${runtime} (${code ?? "an unknown error"})` };
+    }
+    started = await run(
+      "systemd-run",
+      [
+        "--user",
+        // A unit that ended, even one that failed, is unloaded, so nothing is left that blocks the next start.
+        "--collect",
+        // Answers once the program was executed, so a program that cannot be is an error here.
+        "--service-type=exec",
+        `--unit=${ownUnitName(opts.board)}`,
+        `--working-directory=${opts.projectDir}`,
+        // A user service's default is `stop`: a script stage the kernel kills for memory in the
+        // daemon's own control group would then take the daemon down with it.
+        "-p",
+        "OOMPolicy=continue",
+        "-p",
+        `StandardOutput=append:${opts.logFile}`,
+        "-p",
+        `StandardError=append:${opts.logFile}`,
+        ...(unset.length === 0 ? [] : ["-p", `UnsetEnvironment=${unset.join(" ")}`]),
+        "-p",
+        `EnvironmentFile=${file}`,
+        "--",
+        program,
+        ...args.map((a) => a.replaceAll("$", "$$$$")),
+      ],
+      { env, timeoutMs: START_TIMEOUT_MS },
+    );
+  } finally {
+    // Any error but a missing file is thrown: a token left behind silently is worse.
+    if (created) fs.rmSync(file, { force: true });
+  }
   if (started.missing) return { kind: "unavailable", reason: "no-systemd", detail: "systemd-run" };
   const unit = await lookAt(run, opts.board, env);
   if (started.code !== 0) {
@@ -278,6 +312,8 @@ function noOwnUnitCause(reason: NoOwnUnitReason, detail: string, board: string):
       return { because: "this user's systemd user manager ends when you log out, and the daemon with it", fix: `turn lingering on (${linger})`, command: linger };
     case "unit-in-use":
       return { because: `the unit ${ownUnitService(board)} already runs for ${detail}`, fix: "tear down the board in that folder", command: `systemctl --user status ${ownUnitService(board)}` };
+    case "no-private-file":
+      return { because: `nexus could not write the daemon's variables to a private file in ${detail}`, fix: "make XDG_RUNTIME_DIR name a folder this user can write to", command: null };
     case "start-failed":
       return { because: `systemd did not start it: ${detail}`, fix: "put right what systemd names", command: null };
   }
