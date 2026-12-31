@@ -78,7 +78,7 @@ test("S7: preset-runtime-rust-sdlc installs with every parameter given, renders 
   execFileSync("git", ["init", "-q", "-b", "trunk", project]);
   const r = await installRust(project, { ...SETS, install_set1_process: "false" });
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /preset-runtime-rust-sdlc 0\.34\.4 into .* \(first install\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.34\.5 into .* \(first install\)/);
   assert.match(r.out, new RegExp(`created +${vendor.replaceAll("/", "\\/")}`));
   const transit = path.join(project, ".nexus", "transit");
   // ec4ba9a4: with install_set1_process=false only set2-http is placed; 1d394d04: no proving kit.
@@ -185,16 +185,16 @@ test("14b746ae: README.md says what a first install needs, naming what preset ne
 test("S7: the package declares every parameter with a question, and carries no installer of its own", () => {
   const pkg = readPackage(PACKAGE);
   assert.equal(pkg.name, "preset-runtime-rust-sdlc");
-  assert.equal(pkg.version, "0.34.4");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.34.4");
-  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.34\.4\./);
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.34.4");
-  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.34.4");
+  assert.equal(pkg.version, "0.34.5");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "VERSION"), "utf8").trim(), "0.34.5");
+  assert.match(fs.readFileSync(path.join(PACKAGE, "preset.yaml"), "utf8").split("\n")[0], /^# preset-runtime-rust-sdlc 0\.34\.5\./);
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").split("\n")[0], "# preset-runtime-rust-sdlc 0.34.5");
+  assert.equal(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8").match(/^## (.*)$/m)![1], "0.34.5");
   const buildOutput = fs.readFileSync(path.join(PACKAGE, "README.md"), "utf8").match(/^## Build output\n([^]*?)^## /m)![1];
   for (const list of ["Removed:", "Kept, because a later run uses it:"]) assert.ok(buildOutput.includes(`\n${list}\n\n- `), list);
   for (const named of ["regress-<key>", "vendor_dir", "build cache", "target-<key>", "clone-observe-<hash>", "target-observe-<hash>", "bundles/<card>"]) assert.ok(buildOutput.includes(named), named);
   assert.equal(pkg.requires.mur, ">=0.18.0");
-  assert.equal(pkg.requires.nexus, ">=0.14.0");
+  assert.equal(pkg.requires.nexus, ">=0.17.0");
   assert.ok(pkg.requires.nexus !== null && compareVersions(buildInfo().version.replace(/-dev$/, ""), pkg.requires.nexus.slice(">=".length)) >= 0, `this nexus (${buildInfo().version}) installs the package it ships (${pkg.requires.nexus})`);
   assert.deepEqual(pkg.conditionalFiles, [
     { path: "capsules/set1-process/", when: { install_set1_process: true } },

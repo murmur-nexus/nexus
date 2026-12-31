@@ -215,7 +215,7 @@ function oldPackage(): string {
   const text = fs
     .readFileSync(file, "utf8")
     .replace(/^ {4}auto: (cpu|memory)\n/gm, "")
-    .replace('version: "0.34.4"', 'version: "0.22.0"')
+    .replace('version: "0.34.5"', 'version: "0.22.0"')
     .replace(/(name: route_timeout_secs\n(?: {4}.*\n)*? {4}default: )3600/, "$1900");
   fs.writeFileSync(file, text);
   return dir;
@@ -231,7 +231,7 @@ test("an older record's numbers are kept, with source recorded, and Route's 900 
 
   const r = await install(PACKAGE, project, BIG);
   assert.equal(r.code, 0, `${r.out}\n${r.err}`);
-  assert.match(r.out, /preset-runtime-rust-sdlc 0\.34\.4 into .* \(upgrade from 0\.22\.0\)/);
+  assert.match(r.out, /preset-runtime-rust-sdlc 0\.34\.5 into .* \(upgrade from 0\.22\.0\)/);
   assert.match(r.out, /^ {2}route_timeout_secs +900 +recorded$/m);
   const want: Record<string, number> = { plan: 200, build: 400, review: 400, verify: 400 };
   for (const stage of STAGES) {
@@ -287,7 +287,7 @@ test("preset needs reads no host fact, and its document keeps its shape", async 
     const doc = JSON.parse(r.out);
     assert.equal(doc.schema, 4);
     assert.deepEqual(Object.keys(doc).sort(), ["capsules", "credentials", "firstInstall", "harnessLogins", "package", "reach", "requires", "schema", "systemPackages", "unresolved"]);
-    assert.deepEqual(doc.requires, { mur: ">=0.18.0", nexus: ">=0.14.0" });
+    assert.deepEqual(doc.requires, { mur: ">=0.18.0", nexus: ">=0.17.0" });
   } finally {
     if (before === undefined) delete process.env[HOST_FACTS_ENV];
     else process.env[HOST_FACTS_ENV] = before;
